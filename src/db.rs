@@ -1,0 +1,333 @@
+//! SQLite storage: schema, connection pool and custom SQL functions.
+//!
+//! Design notes:
+//! * All analytics live on disk in a single SQLite file (WAL mode). Only a small,
+//!   bounded page cache is kept in RAM per connection.
+//! * Ingest goes through a single writer thread (see `ingest::writer`) that batches
+//!   many events into one transaction, so the write path scales to thousands of
+//!   events per second without lock contention.
+//! * Reads use a small pool of connections on blocking threads.
+//! * Website and session UUIDs are mapped to integer row ids so the event table and
+//!   its indexes stay compact.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use chrono::{Datelike, TimeZone, Timelike};
+use chrono_tz::Tz;
+use regex::Regex;
+use rusqlite::functions::FunctionFlags;
+use rusqlite::{Connection, OpenFlags};
+use tokio::sync::Semaphore;
+
+use crate::error::AppError;
+
+const SCHEMA_VERSION: i64 = 1;
+
+const SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS user (
+  id INTEGER PRIMARY KEY,
+  user_id TEXT NOT NULL UNIQUE,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  password TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'user',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS website (
+  id INTEGER PRIMARY KEY,
+  website_id TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  domain TEXT,
+  allowed_domains TEXT,
+  share_id TEXT UNIQUE,
+  user_id TEXT,
+  reset_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER,
+  deleted_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS session (
+  id INTEGER PRIMARY KEY,
+  session_id TEXT NOT NULL UNIQUE,
+  website_id INTEGER NOT NULL,
+  browser TEXT,
+  os TEXT,
+  device TEXT,
+  screen TEXT,
+  language TEXT,
+  country TEXT,
+  region TEXT,
+  city TEXT,
+  distinct_id TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS session_website_created ON session(website_id, created_at);
+
+CREATE TABLE IF NOT EXISTS website_event (
+  id INTEGER PRIMARY KEY,
+  website_id INTEGER NOT NULL,
+  session_id INTEGER NOT NULL,
+  visit_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  event_type INTEGER NOT NULL DEFAULT 1,
+  url_path TEXT NOT NULL DEFAULT '',
+  url_query TEXT,
+  referrer_path TEXT,
+  referrer_query TEXT,
+  referrer_domain TEXT,
+  page_title TEXT,
+  hostname TEXT,
+  event_name TEXT,
+  tag TEXT,
+  utm_source TEXT,
+  utm_medium TEXT,
+  utm_campaign TEXT,
+  utm_content TEXT,
+  utm_term TEXT,
+  gclid TEXT,
+  fbclid TEXT,
+  msclkid TEXT,
+  ttclid TEXT,
+  li_fat_id TEXT,
+  twclid TEXT
+);
+CREATE INDEX IF NOT EXISTS website_event_website_created ON website_event(website_id, created_at);
+CREATE INDEX IF NOT EXISTS website_event_session_created ON website_event(session_id, created_at);
+
+CREATE TABLE IF NOT EXISTS event_data (
+  id INTEGER PRIMARY KEY,
+  website_id INTEGER NOT NULL,
+  event_id INTEGER NOT NULL,
+  data_key TEXT NOT NULL,
+  string_value TEXT,
+  number_value REAL,
+  date_value INTEGER,
+  data_type INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS event_data_event ON event_data(event_id);
+CREATE INDEX IF NOT EXISTS event_data_website_created ON event_data(website_id, created_at);
+
+CREATE TABLE IF NOT EXISTS session_data (
+  id INTEGER PRIMARY KEY,
+  website_id INTEGER NOT NULL,
+  session_id INTEGER NOT NULL,
+  data_key TEXT NOT NULL,
+  string_value TEXT,
+  number_value REAL,
+  date_value INTEGER,
+  data_type INTEGER NOT NULL,
+  distinct_id TEXT,
+  created_at INTEGER NOT NULL,
+  UNIQUE(session_id, data_key)
+);
+CREATE INDEX IF NOT EXISTS session_data_website_created ON session_data(website_id, created_at);
+"#;
+
+/// Opens a connection with the pragmas and SQL functions every connection needs.
+pub fn open(path: &Path, cache_kb: i64) -> rusqlite::Result<Connection> {
+    let conn = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.busy_timeout(std::time::Duration::from_secs(10))?;
+    conn.execute_batch(&format!(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA temp_store = FILE;
+         PRAGMA cache_size = -{cache_kb};
+         PRAGMA foreign_keys = OFF;"
+    ))?;
+    register_functions(&conn)?;
+    Ok(conn)
+}
+
+pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version < SCHEMA_VERSION {
+        conn.execute_batch(SCHEMA)?;
+        conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;
+    }
+    Ok(())
+}
+
+/// A tiny connection pool for the API side. Connections run on blocking threads.
+#[derive(Clone)]
+pub struct Db {
+    inner: Arc<DbInner>,
+}
+
+struct DbInner {
+    conns: Mutex<Vec<Connection>>,
+    sem: Arc<Semaphore>,
+    path: std::path::PathBuf,
+    cache_kb: i64,
+}
+
+impl Db {
+    pub fn new(path: &Path, size: usize, cache_kb: i64) -> rusqlite::Result<Self> {
+        let mut conns = Vec::with_capacity(size);
+        for _ in 0..size {
+            conns.push(open(path, cache_kb)?);
+        }
+        Ok(Db {
+            inner: Arc::new(DbInner {
+                conns: Mutex::new(conns),
+                sem: Arc::new(Semaphore::new(size)),
+                path: path.to_path_buf(),
+                cache_kb,
+            }),
+        })
+    }
+
+    /// Runs `f` with a pooled connection on a blocking thread.
+    pub async fn run<T, F>(&self, f: F) -> Result<T, AppError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Connection) -> Result<T, AppError> + Send + 'static,
+    {
+        let _permit = self.inner.sem.clone().acquire_owned().await.map_err(|_| AppError::internal("pool closed"))?;
+        let conn = self.inner.conns.lock().unwrap().pop();
+        let mut conn = match conn {
+            Some(c) => c,
+            None => open(&self.inner.path, self.inner.cache_kb)?,
+        };
+        let joined = tokio::task::spawn_blocking(move || {
+            let res = f(&mut conn);
+            (res, conn)
+        })
+        .await;
+        match joined {
+            Ok((res, conn)) => {
+                self.inner.conns.lock().unwrap().push(conn);
+                res
+            }
+            Err(e) => {
+                // Connection was lost with the panicking task; open a replacement.
+                if let Ok(c) = open(&self.inner.path, self.inner.cache_kb) {
+                    self.inner.conns.lock().unwrap().push(c);
+                }
+                Err(AppError::internal(format!("query task failed: {e}")))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Custom SQL functions
+// ---------------------------------------------------------------------------
+
+thread_local! {
+    static TZ_CACHE: RefCell<HashMap<(i64, u8, String), String>> = RefCell::new(HashMap::new());
+    static WD_CACHE: RefCell<HashMap<(i64, String), String>> = RefCell::new(HashMap::new());
+    static RE_CACHE: RefCell<HashMap<String, Option<Regex>>> = RefCell::new(HashMap::new());
+}
+
+pub fn parse_tz(tz: &str) -> Tz {
+    tz.parse::<Tz>().unwrap_or(Tz::UTC)
+}
+
+fn unit_code(unit: &str) -> u8 {
+    match unit {
+        "minute" => 0,
+        "hour" => 1,
+        "day" => 2,
+        "month" => 3,
+        "year" => 4,
+        _ => 2,
+    }
+}
+
+/// Formats a timestamp truncated to `unit` in local time of `tz`, using Umami's
+/// output format (`YYYY-MM-DDTHH:MM:00Z`, local wall-clock time).
+pub fn bucket_label(ms: i64, unit: u8, tz: &Tz) -> String {
+    let dt = match tz.timestamp_millis_opt(ms).single() {
+        Some(d) => d,
+        None => return String::new(),
+    };
+    match unit {
+        0 => format!("{:04}-{:02}-{:02}T{:02}:{:02}:00Z", dt.year(), dt.month(), dt.day(), dt.hour(), dt.minute()),
+        1 => format!("{:04}-{:02}-{:02}T{:02}:00:00Z", dt.year(), dt.month(), dt.day(), dt.hour()),
+        2 => format!("{:04}-{:02}-{:02}T00:00:00Z", dt.year(), dt.month(), dt.day()),
+        3 => format!("{:04}-{:02}-01T00:00:00Z", dt.year(), dt.month()),
+        _ => format!("{:04}-01-01T00:00:00Z", dt.year()),
+    }
+}
+
+fn register_functions(conn: &Connection) -> rusqlite::Result<()> {
+    let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
+
+    // tzb(created_at_ms, unit, timezone) -> bucket label
+    conn.create_scalar_function("tzb", 3, flags, |ctx| {
+        let ms: i64 = ctx.get(0)?;
+        let unit: String = ctx.get(1)?;
+        let tz: String = ctx.get(2)?;
+        let code = unit_code(&unit);
+        // Results only change at most once per minute, so cache per minute (or hour).
+        let granularity = if code == 0 { 60_000 } else { 900_000 };
+        let key = (ms.div_euclid(granularity), code, tz);
+        TZ_CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            if let Some(v) = c.get(&key) {
+                return Ok(v.clone());
+            }
+            if c.len() > 20_000 {
+                c.clear();
+            }
+            let label = bucket_label(ms, code, &parse_tz(&key.2));
+            c.insert(key, label.clone());
+            Ok(label)
+        })
+    })?;
+
+    // wdh(created_at_ms, timezone) -> "<weekday 0=Sun>:<HH>"
+    conn.create_scalar_function("wdh", 2, flags, |ctx| {
+        let ms: i64 = ctx.get(0)?;
+        let tz: String = ctx.get(1)?;
+        let key = (ms.div_euclid(900_000), tz);
+        WD_CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            if let Some(v) = c.get(&key) {
+                return Ok(v.clone());
+            }
+            if c.len() > 20_000 {
+                c.clear();
+            }
+            let tzv = parse_tz(&key.1);
+            let label = match tzv.timestamp_millis_opt(ms).single() {
+                Some(dt) => format!("{}:{:02}", dt.weekday().num_days_from_sunday(), dt.hour()),
+                None => String::new(),
+            };
+            c.insert(key, label.clone());
+            Ok(label)
+        })
+    })?;
+
+    // regexp(pattern, value) — enables the `REGEXP` operator (case-insensitive like Umami's ~*).
+    conn.create_scalar_function("regexp", 2, flags, |ctx| {
+        let pattern: String = ctx.get(0)?;
+        let value: Option<String> = ctx.get(1)?;
+        let Some(value) = value else { return Ok(false) };
+        RE_CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.len() > 256 {
+                c.clear();
+            }
+            let re = c
+                .entry(pattern.clone())
+                .or_insert_with(|| Regex::new(&format!("(?i){pattern}")).ok());
+            Ok(re.as_ref().map(|r| r.is_match(&value)).unwrap_or(false))
+        })
+    })?;
+
+    Ok(())
+}
+
+pub fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}

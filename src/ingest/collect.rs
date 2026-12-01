@@ -1,0 +1,383 @@
+//! `POST /api/send` and `POST /api/batch` — wire compatible with Umami's tracker.
+
+use std::net::{IpAddr, SocketAddr};
+
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::{ConnectInfo, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use chrono::{DateTime, TimeZone, Utc};
+use percent_encoding::percent_decode_str;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::{EVENT_TYPE_CUSTOM, EVENT_TYPE_PAGEVIEW, EventRow, SessionRow, WriteOp, flatten_data, opt_trunc, truncate, ua};
+use crate::crypto::{self, visit_int};
+use crate::state::AppState;
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+struct CacheToken {
+    #[serde(rename = "websiteId")]
+    website_id: String,
+    #[serde(rename = "sessionId")]
+    session_id: String,
+    #[serde(rename = "visitId")]
+    visit_id: String,
+    iat: i64,
+    #[serde(default)]
+    t: String,
+}
+
+const CACHE_TYPE: &str = "c";
+
+enum Outcome {
+    Ok { cache: String, session_id: String, visit_id: String },
+    Ignored(Value),
+    Error(StatusCode, Value),
+}
+
+fn str_field(p: &serde_json::Map<String, Value>, key: &str) -> Option<String> {
+    match p.get(key)? {
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
+fn client_ip(state: &AppState, headers: &HeaderMap, peer: Option<SocketAddr>) -> Option<IpAddr> {
+    let mut candidates: Vec<&str> = Vec::new();
+    if let Some(h) = &state.config.client_ip_header {
+        candidates.push(h.as_str());
+    }
+    candidates.extend([
+        "true-client-ip",
+        "cf-connecting-ip",
+        "fastly-client-ip",
+        "x-nf-client-connection-ip",
+        "do-connecting-ip",
+        "x-real-ip",
+        "x-appengine-user-ip",
+        "x-forwarded-for",
+        "forwarded",
+        "x-client-ip",
+        "x-cluster-client-ip",
+        "x-forwarded",
+    ]);
+    for name in candidates {
+        let Some(v) = headers.get(name).and_then(|v| v.to_str().ok()) else { continue };
+        let first = if name == "forwarded" {
+            v.split([';', ',']).find_map(|p| p.trim().strip_prefix("for=")).unwrap_or("")
+        } else {
+            v.split(',').next().unwrap_or("")
+        };
+        if let Some(ip) = parse_ip(first) {
+            return Some(ip);
+        }
+    }
+    peer.map(|p| normalize_ip(p.ip()))
+}
+
+fn normalize_ip(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(ip),
+        v4 => v4,
+    }
+}
+
+fn parse_ip(raw: &str) -> Option<IpAddr> {
+    let s = raw.trim().trim_matches('"');
+    if let Ok(ip) = s.parse::<IpAddr>() {
+        return Some(normalize_ip(ip));
+    }
+    if let Ok(sa) = s.parse::<SocketAddr>() {
+        return Some(normalize_ip(sa.ip()));
+    }
+    let s = s.trim_start_matches('[');
+    let s = s.split(']').next().unwrap_or(s);
+    s.parse::<IpAddr>().ok().map(normalize_ip)
+}
+
+fn ip_blocked(state: &AppState, ip: Option<IpAddr>) -> bool {
+    let Some(ip) = ip else { return false };
+    state.config.ignore_ips.iter().any(|net| net.contains(&ip))
+        || state.config.ignore_ips_exact.iter().any(|s| s == &ip.to_string())
+}
+
+fn decode_uri(s: &str) -> String {
+    percent_decode_str(s).decode_utf8().map(|c| c.into_owned()).unwrap_or_else(|_| s.to_string())
+}
+
+fn strip_www(h: &str) -> String {
+    h.strip_prefix("www.").unwrap_or(h).to_string()
+}
+
+fn origin_host(headers: &HeaderMap) -> Option<String> {
+    let origin = headers.get("origin").and_then(|v| v.to_str().ok())?;
+    if origin == "null" {
+        return None;
+    }
+    url::Url::parse(origin).ok()?.host_str().map(str::to_string)
+}
+
+async fn process(
+    state: &AppState,
+    headers: &HeaderMap,
+    peer: Option<SocketAddr>,
+    kind: &str,
+    payload: &serde_json::Map<String, Value>,
+    cache_header: Option<&str>,
+) -> Outcome {
+    let Some(website_uuid) = str_field(payload, "website") else {
+        return Outcome::Error(StatusCode::BAD_REQUEST, json!({ "error": { "message": "Missing website." } }));
+    };
+    let Some(website) = state.website(&website_uuid) else {
+        return Outcome::Error(StatusCode::BAD_REQUEST, json!({ "error": { "message": "Website not found." } }));
+    };
+
+    match kind {
+        "event" | "identify" => {}
+        // Performance, errors and replays are intentionally not supported; accept and drop them
+        // so Umami trackers configured with those features keep working.
+        _ => return Outcome::Ignored(json!({ "ok": true })),
+    }
+
+    let hostname = opt_trunc(str_field(payload, "hostname").as_deref(), 100);
+
+    // Optional domain allow-list for leaked website ids.
+    if !website.allowed_domains.is_empty() {
+        let host_ok = hostname.as_deref().map(|h| website.host_allowed(h)).unwrap_or(false);
+        let origin_ok = origin_host(headers).map(|h| website.host_allowed(&h)).unwrap_or(true);
+        if !host_ok || !origin_ok {
+            return Outcome::Error(StatusCode::FORBIDDEN, json!({ "disabled": true }));
+        }
+    }
+
+    let user_agent = str_field(payload, "userAgent")
+        .or_else(|| headers.get("user-agent").and_then(|v| v.to_str().ok()).map(str::to_string))
+        .unwrap_or_default();
+
+    if !state.config.disable_bot_check && ua::is_bot(&user_agent) {
+        return Outcome::Ignored(json!({ "beep": "boop" }));
+    }
+
+    let ip = str_field(payload, "ip").and_then(|s| parse_ip(&s)).or_else(|| client_ip(state, headers, peer));
+    if ip_blocked(state, ip) {
+        return Outcome::Error(StatusCode::FORBIDDEN, json!({ "error": { "message": "Forbidden" } }));
+    }
+
+    let now = Utc::now();
+    let historical = payload.get("timestamp").and_then(Value::as_f64);
+    let created_at: DateTime<Utc> = historical
+        .and_then(|t| Utc.timestamp_millis_opt((t * 1000.0) as i64).single())
+        .unwrap_or(now);
+
+    let screen = opt_trunc(str_field(payload, "screen").as_deref(), 11);
+    let language = opt_trunc(str_field(payload, "language").as_deref(), 35);
+    let distinct_id = opt_trunc(str_field(payload, "id").as_deref(), 50);
+    let location = if str_field(payload, "ip").is_some() {
+        state.geo.lookup(ip, &HeaderMap::new())
+    } else {
+        state.geo.lookup(ip, headers)
+    };
+    let browser = str_field(payload, "browser").or_else(|| ua::browser_name(&user_agent).map(str::to_string));
+    let os = str_field(payload, "os").or_else(|| ua::os_name(&user_agent).map(str::to_string));
+    let device = str_field(payload, "device").unwrap_or_else(|| ua::device(&user_agent, screen.as_deref()).to_string());
+
+    // ----- Session & visit (same derivation as Umami) -----
+    let cache: Option<CacheToken> = cache_header
+        .and_then(|h| state.secrets.verify::<CacheToken>(h))
+        .filter(|c| c.t == CACHE_TYPE && c.website_id.eq_ignore_ascii_case(&website.uuid));
+
+    let ip_str = ip.map(|i| i.to_string()).unwrap_or_default();
+    let base_salt = crypto::session_salt(state.config.salt_rotation.as_deref(), created_at);
+    let session_salt = match (state.config.enable_client_salt, str_field(payload, "salt")) {
+        (true, Some(s)) if !s.is_empty() => crypto::hash(&[&base_salt, &s]),
+        _ => base_salt,
+    };
+    let visit_salt = crypto::visit_salt(created_at);
+    let fingerprint_session = state.secrets.uuid(&[&website.uuid, &ip_str, &user_agent, &session_salt, ""]).to_string();
+    let mut session_id = match &distinct_id {
+        Some(d) => state.secrets.uuid(&[&website.uuid, &ip_str, &user_agent, &session_salt, d]).to_string(),
+        None => fingerprint_session.clone(),
+    };
+    // A visitor who identifies mid-session keeps their anonymous session.
+    if let Some(c) = &cache
+        && distinct_id.is_some() && c.session_id == fingerprint_session {
+            session_id = fingerprint_session.clone();
+        }
+    let session_drift = cache.as_ref().map(|c| c.session_id != session_id).unwrap_or(false);
+    let now_s = now.timestamp();
+    let mut visit_id = cache
+        .as_ref()
+        .map(|c| c.visit_id.clone())
+        .unwrap_or_else(|| state.secrets.uuid(&[&session_id, &visit_salt]).to_string());
+    let mut iat = cache.as_ref().map(|c| c.iat).unwrap_or(now_s);
+    if session_drift || (historical.is_none() && now_s - iat > 1800) {
+        visit_id = state.secrets.uuid(&[&session_id, &visit_salt]).to_string();
+        iat = now_s;
+    }
+    let visit_uuid = uuid::Uuid::parse_str(&visit_id).unwrap_or_else(|_| uuid::Uuid::new_v4());
+
+    let session = SessionRow {
+        uuid: session_id.clone(),
+        website: website.id,
+        browser: opt_trunc(browser.as_deref(), 20),
+        os: opt_trunc(os.as_deref(), 20),
+        device: opt_trunc(Some(&device), 20),
+        screen,
+        language,
+        country: opt_trunc(location.country.as_deref(), 2),
+        region: opt_trunc(location.region.as_deref(), 20),
+        city: opt_trunc(location.city.as_deref(), 50),
+        distinct_id: distinct_id.clone(),
+        created_at: created_at.timestamp_millis(),
+    };
+
+    let op = if kind == "event" {
+        let base = format!("https://{}", hostname.as_deref().unwrap_or("localhost"));
+        let base_url = url::Url::parse(&base).unwrap_or_else(|_| url::Url::parse("https://localhost").unwrap());
+        let raw_url = str_field(payload, "url").unwrap_or_else(|| "/".into());
+        let current = base_url.join(&raw_url).unwrap_or_else(|_| base_url.clone());
+
+        let mut url_path = if current.path() == "/undefined" {
+            String::new()
+        } else {
+            format!("{}{}", current.path(), current.fragment().map(|f| format!("#{f}")).unwrap_or_default())
+        };
+        if state.config.remove_trailing_slash && url_path.len() > 1 {
+            let (p, frag) = match url_path.find('#') {
+                Some(i) => (url_path[..i].to_string(), url_path[i..].to_string()),
+                None => (url_path.clone(), String::new()),
+            };
+            if p.len() > 1 && p.ends_with('/') {
+                url_path = format!("{}{}", p.trim_end_matches('/'), frag);
+            }
+        }
+        let url_query = current.query().unwrap_or("").to_string();
+        let url_domain = strip_www(current.host_str().unwrap_or(""));
+        let param = |name: &str| {
+            current.query_pairs().find(|(k, _)| k == name).map(|(_, v)| truncate(&v, 255)).filter(|v| !v.is_empty())
+        };
+
+        let mut referrer_path = None;
+        let mut referrer_query = None;
+        let mut referrer_domain = None;
+        if let Some(referrer) = str_field(payload, "referrer").filter(|r| !r.is_empty()) {
+            let event_domain = hostname.as_deref().map(strip_www).unwrap_or_else(|| url_domain.clone());
+            let ref_base = url::Url::parse(&format!("https://{event_domain}")).unwrap_or(base_url.clone());
+            if let Ok(r) = ref_base.join(&referrer) {
+                referrer_path = Some(decode_uri(r.path()));
+                referrer_query = r.query().map(str::to_string).filter(|q| !q.is_empty());
+                let d = strip_www(r.host_str().unwrap_or(""));
+                if d != event_domain && !d.is_empty() {
+                    referrer_domain = Some(d);
+                }
+            }
+        }
+
+        let name = opt_trunc(str_field(payload, "name").as_deref(), 50);
+        let title = str_field(payload, "title").map(|t| decode_uri(&t));
+        let data = payload.get("data").map(flatten_data).unwrap_or_default();
+
+        WriteOp::Event {
+            event: EventRow {
+                website: website.id,
+                visit: visit_int(&visit_uuid),
+                created_at: created_at.timestamp_millis(),
+                event_type: if name.is_some() { EVENT_TYPE_CUSTOM } else { EVENT_TYPE_PAGEVIEW },
+                url_path: truncate(&decode_uri(&url_path), 500),
+                url_query: opt_trunc(Some(&url_query), 500),
+                referrer_path: opt_trunc(referrer_path.as_deref(), 500),
+                referrer_query: opt_trunc(referrer_query.as_deref(), 500),
+                referrer_domain: opt_trunc(referrer_domain.as_deref(), 500),
+                page_title: opt_trunc(title.as_deref(), 500),
+                hostname: hostname.clone().or_else(|| Some(url_domain.clone()).filter(|d| !d.is_empty())),
+                event_name: name,
+                tag: opt_trunc(str_field(payload, "tag").as_deref(), 50),
+                utm: [param("utm_source"), param("utm_medium"), param("utm_campaign"), param("utm_content"), param("utm_term")],
+                click_ids: [param("gclid"), param("fbclid"), param("msclkid"), param("ttclid"), param("li_fat_id"), param("twclid")],
+            },
+            session,
+            data,
+        }
+    } else {
+        let data = payload.get("data").map(flatten_data).unwrap_or_default();
+        WriteOp::Identify { session, data }
+    };
+
+    if state.writer.send(op).await.is_err() {
+        return Outcome::Error(StatusCode::SERVICE_UNAVAILABLE, json!({ "error": { "message": "Shutting down" } }));
+    }
+
+    let token = state.secrets.sign(&CacheToken {
+        website_id: website.uuid.clone(),
+        session_id: session_id.clone(),
+        visit_id: visit_id.clone(),
+        iat,
+        t: CACHE_TYPE.into(),
+    });
+    Outcome::Ok { cache: token, session_id, visit_id }
+}
+
+fn parse_body(body: &Bytes) -> Option<Value> {
+    serde_json::from_slice(body).ok()
+}
+
+fn split(v: &Value) -> Option<(&str, &serde_json::Map<String, Value>)> {
+    let kind = v.get("type")?.as_str()?;
+    let payload = v.get("payload")?.as_object()?;
+    Some((kind, payload))
+}
+
+pub async fn send(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let Some(v) = parse_body(&body) else {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": { "message": "Invalid JSON." } }))).into_response();
+    };
+    let Some((kind, payload)) = split(&v) else {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": { "message": "Invalid payload." } }))).into_response();
+    };
+    let cache = headers.get("x-umami-cache").and_then(|v| v.to_str().ok()).map(str::to_string);
+    match process(&state, &headers, Some(peer), kind, payload, cache.as_deref()).await {
+        Outcome::Ok { cache, session_id, visit_id } => {
+            Json(json!({ "cache": cache, "sessionId": session_id, "visitId": visit_id })).into_response()
+        }
+        Outcome::Ignored(v) => Json(v).into_response(),
+        Outcome::Error(status, v) => (status, Json(v)).into_response(),
+    }
+}
+
+/// Umami's batch endpoint: an array of `{ type, payload }` objects.
+pub async fn batch(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let Some(Value::Array(items)) = parse_body(&body) else {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": { "message": "Expected an array." } }))).into_response();
+    };
+    let size = items.len();
+    let mut processed = 0;
+    let mut errors = Vec::new();
+    let cache: Option<String> = headers.get("x-umami-cache").and_then(|v| v.to_str().ok()).map(str::to_string);
+    for (index, item) in items.iter().take(1000).enumerate() {
+        let Some((kind, payload)) = split(item) else {
+            errors.push(json!({ "index": index, "response": { "message": "Invalid payload." } }));
+            continue;
+        };
+        match process(&state, &headers, Some(peer), kind, payload, cache.as_deref()).await {
+            Outcome::Ok { .. } => processed += 1,
+            Outcome::Ignored(_) => processed += 1,
+            Outcome::Error(_, v) => errors.push(json!({ "index": index, "response": v })),
+        }
+    }
+    Json(json!({ "size": size, "processed": processed, "errors": errors.len(), "details": errors }))
+        .into_response()
+}

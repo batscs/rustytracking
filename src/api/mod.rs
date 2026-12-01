@@ -1,0 +1,54 @@
+pub mod analytics;
+pub mod auth;
+pub mod events;
+pub mod filters;
+pub mod sessions;
+pub mod users;
+pub mod websites;
+
+use axum::Router;
+use axum::routing::{get, post};
+use serde_json::json;
+
+use crate::state::AppState;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/heartbeat", get(|| async { axum::Json(json!({ "ok": true })) }))
+        // auth
+        .route("/api/auth/login", post(auth::login))
+        .route("/api/auth/logout", post(auth::logout))
+        .route("/api/auth/verify", get(auth::verify).post(auth::verify))
+        .route("/api/me", get(auth::me))
+        .route("/api/me/password", post(auth::change_password))
+        // users (admin)
+        .route("/api/users", get(users::list).post(users::create))
+        .route("/api/users/{id}", post(users::update).delete(users::delete))
+        // websites
+        .route("/api/websites", get(websites::list).post(websites::create))
+        .route("/api/me/websites", get(websites::list))
+        .route("/api/websites/{id}", get(websites::get).post(websites::update).delete(websites::delete))
+        .route("/api/websites/{id}/reset", post(websites::reset))
+        // analytics
+        .route("/api/websites/{id}/active", get(analytics::active))
+        .route("/api/websites/{id}/stats", get(analytics::stats))
+        .route("/api/websites/{id}/pageviews", get(analytics::pageviews))
+        .route("/api/websites/{id}/metrics", get(analytics::metrics))
+        .route("/api/websites/{id}/daterange", get(analytics::daterange))
+        .route("/api/websites/{id}/values", get(analytics::values))
+        .route("/api/realtime/{id}", get(analytics::realtime))
+        // events
+        .route("/api/websites/{id}/events", get(events::list))
+        .route("/api/websites/{id}/events/series", get(events::series))
+        .route("/api/websites/{id}/events/stats", get(events::stats))
+        .route("/api/websites/{id}/event-data/properties", get(events::data_properties))
+        .route("/api/websites/{id}/event-data/values", get(events::data_values))
+        .route("/api/websites/{id}/event-data/{event_id}", get(events::event_data))
+        // sessions
+        .route("/api/websites/{id}/sessions", get(sessions::list))
+        .route("/api/websites/{id}/sessions/stats", get(sessions::stats))
+        .route("/api/websites/{id}/sessions/weekly", get(sessions::weekly))
+        .route("/api/websites/{id}/sessions/{sid}", get(sessions::detail))
+        .route("/api/websites/{id}/sessions/{sid}/activity", get(sessions::activity))
+        .route("/api/websites/{id}/sessions/{sid}/properties", get(sessions::properties))
+}

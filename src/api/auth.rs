@@ -1,0 +1,229 @@
+//! Authentication: bcrypt passwords (compatible with Umami's user table) and
+//! HMAC-signed bearer tokens bound to the password hash.
+
+use axum::Json;
+use axum::extract::{FromRequestParts, State};
+use axum::http::request::Parts;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::crypto;
+use crate::db::now_ms;
+use crate::error::{ApiResult, AppError};
+use crate::state::AppState;
+
+const TOKEN_TTL_MS: i64 = 30 * 24 * 3600 * 1000;
+
+static DUMMY_HASH: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| bcrypt::hash("not-a-real-password", 10).unwrap_or_default());
+
+#[derive(Serialize, Deserialize)]
+struct AuthClaims {
+    uid: String,
+    pwd: String,
+    exp: i64,
+    t: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AuthUser {
+    pub id: String,
+    pub username: String,
+    pub role: String,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+}
+
+impl AuthUser {
+    pub fn is_admin(&self) -> bool {
+        self.role == "admin"
+    }
+    pub fn to_json(&self) -> Value {
+        json!({
+            "id": self.id,
+            "username": self.username,
+            "role": self.role,
+            "createdAt": self.created_at,
+            "isAdmin": self.is_admin(),
+        })
+    }
+}
+
+pub fn iso(ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms)
+        .map(|d| d.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+        .unwrap_or_default()
+}
+
+fn pwd_fingerprint(hash: &str) -> String {
+    crypto::hash(&[hash])[..16].to_string()
+}
+
+pub fn hash_password(password: &str) -> Result<String, AppError> {
+    bcrypt::hash(password, 10).map_err(|e| AppError::internal(format!("hash failed: {e}")))
+}
+
+/// Looks a user up by id and returns (user, password hash).
+pub fn load_user(conn: &rusqlite::Connection, user_id: &str) -> rusqlite::Result<Option<(AuthUser, String)>> {
+    use rusqlite::OptionalExtension;
+    conn.query_row(
+        "SELECT user_id, username, role, created_at, password FROM user WHERE user_id = ?1",
+        [user_id],
+        |r| {
+            Ok((
+                AuthUser { id: r.get(0)?, username: r.get(1)?, role: r.get(2)?, created_at: iso(r.get(3)?) },
+                r.get::<_, String>(4)?,
+            ))
+        },
+    )
+    .optional()
+}
+
+impl FromRequestParts<AppState> for AuthUser {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        let token = parts
+            .headers
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
+            .map(str::trim)
+            .ok_or_else(AppError::unauthorized)?;
+        let claims: AuthClaims = state.secrets.verify(token).ok_or_else(AppError::unauthorized)?;
+        if claims.t != "a" || claims.exp < now_ms() {
+            return Err(AppError::unauthorized());
+        }
+        let uid = claims.uid.clone();
+        let found = state.db.run(move |conn| Ok(load_user(conn, &uid)?)).await?;
+        match found {
+            Some((user, hash)) if pwd_fingerprint(&hash) == claims.pwd => Ok(user),
+            _ => Err(AppError::unauthorized()),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct LoginBody {
+    username: String,
+    password: String,
+}
+
+fn issue_token(state: &AppState, user: &AuthUser, hash: &str) -> String {
+    state.secrets.sign(&AuthClaims {
+        uid: user.id.clone(),
+        pwd: pwd_fingerprint(hash),
+        exp: now_ms() + TOKEN_TTL_MS,
+        t: "a".into(),
+    })
+}
+
+pub async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -> ApiResult<Json<Value>> {
+    let username = body.username.trim().to_string();
+    let found = state
+        .db
+        .run(move |conn| {
+            use rusqlite::OptionalExtension;
+            let id: Option<String> = conn
+                .query_row("SELECT user_id FROM user WHERE username = ?1", [&username], |r| r.get(0))
+                .optional()?;
+            match id {
+                Some(id) => Ok(load_user(conn, &id)?),
+                None => Ok(None),
+            }
+        })
+        .await?;
+
+    let password = body.password;
+    let (user, hash) = match found {
+        Some((user, hash)) => {
+            let h = hash.clone();
+            let ok = tokio::task::spawn_blocking(move || bcrypt::verify(password, &h).unwrap_or(false))
+                .await
+                .unwrap_or(false);
+            if !ok {
+                return Err(AppError::unauthorized().with_code("incorrect-username-password"));
+            }
+            (user, hash)
+        }
+        None => {
+            // Spend comparable time to avoid leaking which usernames exist.
+            let _ = tokio::task::spawn_blocking(move || bcrypt::verify(password, &DUMMY_HASH)).await;
+            return Err(AppError::unauthorized().with_code("incorrect-username-password"));
+        }
+    };
+
+    let token = issue_token(&state, &user, &hash);
+    Ok(Json(json!({ "token": token, "user": user.to_json() })))
+}
+
+pub async fn logout() -> Json<Value> {
+    Json(json!({ "ok": true }))
+}
+
+pub async fn verify(user: AuthUser) -> Json<Value> {
+    Json(user.to_json())
+}
+
+pub async fn me(user: AuthUser) -> Json<Value> {
+    Json(user.to_json())
+}
+
+#[derive(Deserialize)]
+pub struct PasswordBody {
+    #[serde(rename = "currentPassword")]
+    current_password: String,
+    #[serde(rename = "newPassword")]
+    new_password: String,
+}
+
+pub async fn change_password(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<PasswordBody>,
+) -> ApiResult<Json<Value>> {
+    if body.new_password.len() < 8 {
+        return Err(AppError::bad_request("Password must be at least 8 characters."));
+    }
+    let uid = user.id.clone();
+    let (_, hash) = state
+        .db
+        .run(move |conn| Ok(load_user(conn, &uid)?))
+        .await?
+        .ok_or_else(AppError::unauthorized)?;
+    let current = body.current_password;
+    let ok = tokio::task::spawn_blocking(move || bcrypt::verify(current, &hash).unwrap_or(false))
+        .await
+        .unwrap_or(false);
+    if !ok {
+        return Err(AppError::bad_request("Current password is incorrect.").with_code("incorrect-current-password"));
+    }
+    let new_hash = hash_password(&body.new_password)?;
+    let uid = user.id.clone();
+    let h = new_hash.clone();
+    state
+        .db
+        .run(move |conn| {
+            conn.execute("UPDATE user SET password = ?2, updated_at = ?3 WHERE user_id = ?1", rusqlite::params![uid, h, now_ms()])?;
+            Ok(())
+        })
+        .await?;
+    // Old tokens are invalid now; hand out a fresh one.
+    let token = issue_token(&state, &user, &new_hash);
+    Ok(Json(json!({ "ok": true, "token": token })))
+}
+
+/// Creates the initial admin account (admin / DEFAULT_ADMIN_PASSWORD, "umami" like Umami)
+/// when the user table is empty.
+pub fn ensure_admin(conn: &rusqlite::Connection, password: &str) -> Result<(), AppError> {
+    let count: i64 = conn.query_row("SELECT count(*) FROM user", [], |r| r.get(0))?;
+    if count == 0 {
+        let hash = hash_password(password)?;
+        conn.execute(
+            "INSERT INTO user (user_id, username, password, role, created_at) VALUES (?1, 'admin', ?2, 'admin', ?3)",
+            rusqlite::params![uuid::Uuid::new_v4().to_string(), hash, now_ms()],
+        )?;
+        tracing::warn!("created default user 'admin' — log in and change the password");
+    }
+    Ok(())
+}

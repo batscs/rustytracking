@@ -1,0 +1,99 @@
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
+
+use tokio::sync::mpsc;
+
+use crate::config::Config;
+use crate::crypto::Secrets;
+use crate::db::Db;
+use crate::error::AppError;
+use crate::ingest::WriteOp;
+use crate::ingest::geo::Geo;
+
+/// Website metadata kept in memory for fast ingest checks. Websites are few and small.
+#[derive(Clone, Debug)]
+pub struct WebsiteInfo {
+    pub id: i64,
+    pub uuid: String,
+    pub user_id: Option<String>,
+    pub allowed_domains: Vec<String>,
+    pub reset_at: Option<i64>,
+}
+
+impl WebsiteInfo {
+    /// Checks a hostname against the optional allow-list.
+    /// `example.com` matches `example.com` and `www.example.com`;
+    /// `*.example.com` matches the apex and every subdomain.
+    pub fn host_allowed(&self, host: &str) -> bool {
+        if self.allowed_domains.is_empty() {
+            return true;
+        }
+        let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+        let host = host.split(':').next().unwrap_or("");
+        self.allowed_domains.iter().any(|pattern| {
+            if let Some(base) = pattern.strip_prefix("*.") {
+                host == base || host.ends_with(&format!(".{base}"))
+            } else {
+                host == pattern || host.strip_prefix("www.") == Some(pattern.as_str())
+            }
+        })
+    }
+}
+
+pub fn parse_allowed_domains(raw: Option<&str>) -> Vec<String> {
+    raw.unwrap_or("")
+        .split([',', '\n', ' ', ';'])
+        .map(|s| {
+            let s = s.trim().to_ascii_lowercase();
+            let s = s.trim_start_matches("https://").trim_start_matches("http://");
+            s.split('/').next().unwrap_or("").to_string()
+        })
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+pub struct AppStateInner {
+    pub config: Config,
+    pub db: Db,
+    pub secrets: Secrets,
+    pub geo: Geo,
+    pub writer: mpsc::Sender<WriteOp>,
+    pub websites: RwLock<HashMap<String, WebsiteInfo>>,
+    pub tracker_js: String,
+}
+
+pub type AppState = Arc<AppStateInner>;
+
+impl AppStateInner {
+    pub fn website(&self, uuid: &str) -> Option<WebsiteInfo> {
+        self.websites.read().unwrap().get(&uuid.to_ascii_lowercase()).cloned()
+    }
+
+
+    pub async fn reload_websites(&self) -> Result<(), AppError> {
+        let list = self
+            .db
+            .run(|conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT id, website_id, user_id, allowed_domains, reset_at FROM website WHERE deleted_at IS NULL",
+                )?;
+                let rows = stmt
+                    .query_map([], |r| {
+                        let allowed: Option<String> = r.get(3)?;
+                        Ok(WebsiteInfo {
+                            id: r.get(0)?,
+                            uuid: r.get::<_, String>(1)?.to_ascii_lowercase(),
+                            user_id: r.get(2)?,
+                            allowed_domains: parse_allowed_domains(allowed.as_deref()),
+                            reset_at: r.get(4)?,
+                        })
+                    })?
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(rows)
+            })
+            .await?;
+        let map = list.into_iter().map(|w| (w.uuid.clone(), w)).collect();
+        *self.websites.write().unwrap() = map;
+        Ok(())
+    }
+}

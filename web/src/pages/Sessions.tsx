@@ -1,0 +1,344 @@
+import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams, useLocation } from 'react-router-dom';
+import { useApi } from '../api';
+import { WebsiteControls, WeeklyTraffic } from '../components/controls';
+import { MetricsBar } from '../components/metrics';
+import { Avatar, Empty, ErrorMessage, Loading, Modal, Tabs } from '../components/ui';
+import {
+  Flag,
+  browserLabel,
+  countryName,
+  deviceLabel,
+  formatNumber,
+  formatShortTime,
+  languageName,
+  osIcon,
+  osLabel,
+  regionName,
+  useSubdivisions,
+} from '../format';
+import { timeAgo } from '../dates';
+import { useDashboard } from '../hooks';
+
+type SessionRow = {
+  id: string;
+  browser: string | null;
+  os: string | null;
+  device: string | null;
+  country: string | null;
+  region: string | null;
+  city: string | null;
+  distinctId: string | null;
+  firstAt: string;
+  lastAt: string;
+  visits: number;
+  views: number;
+  events: number;
+};
+
+export function Sessions() {
+  const { websiteId = '', sessionId } = useParams();
+  const { query } = useDashboard(websiteId);
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [debounced, setDebounced] = useState('');
+  const navigate = useNavigate();
+  const location = useLocation();
+  useSubdivisions();
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebounced(search);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const { data: stats } = useApi(`/websites/${websiteId}/sessions/stats`, query);
+  const { data, loading, error } = useApi<{ data: SessionRow[]; count: number; pageSize: number }>(
+    `/websites/${websiteId}/sessions`,
+    { ...query, page, pageSize: 25, search: debounced },
+  );
+
+  const metrics = useMemo(
+    () =>
+      stats
+        ? [
+            { label: 'Visitors', value: stats.visitors.value },
+            { label: 'Visits', value: stats.visits.value },
+            { label: 'Views', value: stats.pageviews.value },
+            { label: 'Events', value: stats.events.value },
+            { label: 'Countries', value: stats.countries.value },
+          ]
+        : null,
+    [stats],
+  );
+  const pages = data ? Math.max(1, Math.ceil(data.count / data.pageSize)) : 1;
+
+  return (
+    <div className="page">
+      <WebsiteControls websiteId={websiteId} />
+      <MetricsBar metrics={metrics} />
+      <div className="grid two-one">
+        <section className="panel">
+          <div className="panel-head">
+            <h2 className="panel-title">Sessions</h2>
+            <input className="search-input" placeholder="Search" value={search} onChange={e => setSearch(e.target.value)} />
+          </div>
+          <ErrorMessage error={error} />
+          {!data && loading && <Loading />}
+          {data && data.data.length === 0 && <Empty />}
+          {data && data.data.length > 0 && (
+            <div className="table-wrap">
+              <table className="table sessions-table">
+                <thead>
+                  <tr>
+                    <th>Session</th>
+                    <th className="num">Visits</th>
+                    <th className="num">Views</th>
+                    <th className="num">Events</th>
+                    <th>Location</th>
+                    <th>Environment</th>
+                    <th>Last seen</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.data.map(s => (
+                    <tr key={s.id} className="clickable" onClick={() => navigate(`/websites/${websiteId}/sessions/${s.id}${location.search}`)}>
+                      <td>
+                        <span className="session-cell">
+                          <Avatar seed={s.id} size={28} />
+                          <span className="mono small">{s.distinctId || s.id.slice(0, 8)}</span>
+                        </span>
+                      </td>
+                      <td className="num">{formatNumber(s.visits)}</td>
+                      <td className="num">{formatNumber(s.views)}</td>
+                      <td className="num">{formatNumber(s.events)}</td>
+                      <td>
+                        <span className="metric-label">
+                          <Flag code={s.country} />
+                          {s.city || countryName(s.country)}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="env-icons">
+                          <img src={`/images/browser/${s.browser || 'unknown'}.png`} alt="" title={browserLabel(s.browser)} />
+                          <img src={`/images/os/${osIcon(s.os || 'unknown')}.png`} alt="" title={osLabel(s.os)} />
+                          <img src={`/images/device/${s.device || 'unknown'}.png`} alt="" title={deviceLabel(s.device)} />
+                        </span>
+                      </td>
+                      <td className="muted nowrap">{timeAgo(s.lastAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {pages > 1 && (
+            <div className="pager">
+              <button className="button small" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>
+                ‹ Prev
+              </button>
+              <span className="muted small">
+                Page {page} of {pages} · {formatNumber(data?.count ?? 0)} sessions
+              </span>
+              <button className="button small" disabled={page >= pages} onClick={() => setPage(p => p + 1)}>
+                Next ›
+              </button>
+            </div>
+          )}
+        </section>
+        <section className="panel">
+          <h2 className="panel-title">Weekly traffic</h2>
+          <WeeklyTraffic websiteId={websiteId} />
+        </section>
+      </div>
+      {sessionId && (
+        <SessionModal
+          websiteId={websiteId}
+          sessionId={sessionId}
+          onClose={() => navigate(`/websites/${websiteId}/sessions${location.search}`)}
+        />
+      )}
+    </div>
+  );
+}
+
+type Activity = {
+  createdAt: string;
+  urlPath: string;
+  urlQuery: string | null;
+  eventId: string;
+  eventType: number;
+  eventName: string | null;
+  visitId: string;
+  hasData: boolean;
+  pageTitle: string | null;
+  referrerDomain: string | null;
+};
+
+function EventDataView({ websiteId, eventId }: { websiteId: string; eventId: string }) {
+  const { data } = useApi<{ dataKey: string; stringValue: string | null }[]>(`/websites/${websiteId}/event-data/${eventId}`);
+  if (!data) return <Loading />;
+  return (
+    <div className="event-data">
+      {data.map(d => (
+        <div key={d.dataKey} className="event-data-row">
+          <span className="muted">{d.dataKey}</span>
+          <span className="mono">{d.stringValue}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ActivityList({ websiteId, sessionId }: { websiteId: string; sessionId: string }) {
+  // Fixed once per mount; a fresh Date.now() on every render would refetch endlessly.
+  const [endAt] = useState(() => Date.now());
+  const { data, loading } = useApi<Activity[]>(`/websites/${websiteId}/sessions/${sessionId}/activity`, {
+    startAt: 0,
+    endAt,
+  });
+  const [open, setOpen] = useState<string | null>(null);
+  if (!data && loading) return <Loading />;
+  if (!data?.length) return <Empty />;
+
+  let lastDay = '';
+  let lastVisit = '';
+  return (
+    <div className="activity">
+      {data.map(a => {
+        const d = new Date(a.createdAt);
+        const day = d.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+        const showDay = day !== lastDay;
+        const newVisit = a.visitId !== lastVisit && lastVisit !== '';
+        lastDay = day;
+        lastVisit = a.visitId;
+        return (
+          <div key={a.eventId}>
+            {showDay && <h3 className="activity-day">{day}</h3>}
+            {newVisit && !showDay && <div className="activity-visit-sep" />}
+            <div className="activity-row">
+              <span className={`activity-dot ${a.eventType === 2 ? 'event' : ''}`} />
+              <span className="activity-time">{d.toLocaleTimeString()}</span>
+              {a.eventType === 2 ? (
+                <span>
+                  <span className="muted">Triggered event</span> <b>{a.eventName}</b>
+                  {a.hasData && (
+                    <button className="link-button small" onClick={() => setOpen(open === a.eventId ? null : a.eventId)}>
+                      {open === a.eventId ? 'hide data' : 'show data'}
+                    </button>
+                  )}
+                </span>
+              ) : (
+                <span title={a.pageTitle ?? ''}>
+                  <span className="muted">Viewed page</span> <b>{a.urlPath}</b>
+                  {a.urlQuery && <span className="muted small">?{a.urlQuery}</span>}
+                  {a.referrerDomain && <span className="muted small"> from {a.referrerDomain}</span>}
+                </span>
+              )}
+            </div>
+            {open === a.eventId && <EventDataView websiteId={websiteId} eventId={a.eventId} />}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Properties({ websiteId, sessionId }: { websiteId: string; sessionId: string }) {
+  const { data } = useApi<{ dataKey: string; stringValue: string | null }[]>(
+    `/websites/${websiteId}/sessions/${sessionId}/properties`,
+  );
+  if (!data) return <Loading />;
+  if (!data.length) return <Empty>No properties. Use umami.identify() to attach data to a session.</Empty>;
+  return (
+    <div className="event-data">
+      {data.map(d => (
+        <div key={d.dataKey} className="event-data-row">
+          <span className="muted">{d.dataKey}</span>
+          <span className="mono">{d.stringValue}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function SessionModal({ websiteId, sessionId, onClose }: { websiteId: string; sessionId: string; onClose: () => void }) {
+  const { data: s, error } = useApi(`/websites/${websiteId}/sessions/${sessionId}`);
+  const [tab, setTab] = useState<'activity' | 'properties'>('activity');
+  useSubdivisions();
+
+  return (
+    <Modal onClose={onClose} wide>
+      {error && <ErrorMessage error={error} />}
+      {!s && !error && <Loading />}
+      {s && (
+        <div className="session-detail">
+          <div className="session-head">
+            <Avatar seed={s.id} size={96} />
+            <div>
+              <div className="label">ID</div>
+              <code className="session-id">{s.id}</code>
+            </div>
+          </div>
+          <div className="metrics-bar compact">
+            <div className="metric-card">
+              <div className="metric-card-label">Visits</div>
+              <div className="metric-card-value">{formatNumber(s.visits)}</div>
+            </div>
+            <div className="metric-card">
+              <div className="metric-card-label">Views</div>
+              <div className="metric-card-value">{formatNumber(s.views)}</div>
+            </div>
+            <div className="metric-card">
+              <div className="metric-card-label">Events</div>
+              <div className="metric-card-value">{formatNumber(s.events)}</div>
+            </div>
+            <div className="metric-card">
+              <div className="metric-card-label">Visit duration</div>
+              <div className="metric-card-value">{formatShortTime(s.visits ? s.totaltime / s.visits : 0)}</div>
+            </div>
+          </div>
+          <div className="session-info">
+            <Info label="Distinct ID" value={s.distinctId || '—'} />
+            <Info label="Last seen" value={s.lastAt ? timeAgo(s.lastAt) : '—'} title={s.lastAt} />
+            <Info label="First seen" value={s.firstAt ? timeAgo(s.firstAt) : '—'} title={s.firstAt} />
+            <Info label="Country" value={<span className="metric-label"><Flag code={s.country} />{s.country ? countryName(s.country) : '—'}</span>} />
+            <Info label="Region" value={s.region ? regionName(s.region) : '—'} />
+            <Info label="City" value={s.city || '—'} />
+            <Info label="Browser" value={<span className="metric-label"><img className="metric-icon" src={`/images/browser/${s.browser || 'unknown'}.png`} alt="" />{browserLabel(s.browser)}</span>} />
+            <Info label="OS" value={<span className="metric-label"><img className="metric-icon" src={`/images/os/${osIcon(s.os || 'unknown')}.png`} alt="" />{osLabel(s.os)}</span>} />
+            <Info label="Device" value={<span className="metric-label"><img className="metric-icon" src={`/images/device/${s.device || 'unknown'}.png`} alt="" />{deviceLabel(s.device)}</span>} />
+            <Info label="Screen" value={s.screen || '—'} />
+            <Info label="Language" value={s.language ? languageName(s.language) : '—'} />
+            <Info label="Referrer" value={s.referrerDomain || 'Direct'} />
+          </div>
+          <Tabs
+            tabs={[
+              { id: 'activity', label: 'Activity' },
+              { id: 'properties', label: 'Properties' },
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
+          {tab === 'activity' ? <ActivityList websiteId={websiteId} sessionId={sessionId} /> : <Properties websiteId={websiteId} sessionId={sessionId} />}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function Info({ label, value, title }: { label: string; value: ReactNode; title?: string }) {
+  return (
+    <div className="info" title={title}>
+      <div className="label">{label}</div>
+      <div>{value}</div>
+    </div>
+  );
+}
+
+export function SessionLink({ websiteId, sessionId, children }: { websiteId: string; sessionId: string; children: ReactNode }) {
+  const location = useLocation();
+  return <Link to={`/websites/${websiteId}/sessions/${sessionId}${location.search}`}>{children}</Link>;
+}

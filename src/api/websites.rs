@@ -1,0 +1,204 @@
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use rusqlite::{OptionalExtension, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+
+use super::auth::{AuthUser, iso};
+use crate::db::now_ms;
+use crate::error::{ApiResult, AppError};
+use crate::ingest::WriteOp;
+use crate::state::{AppState, WebsiteInfo, parse_allowed_domains};
+
+/// Resolves a website the user may access.
+pub fn website_for(state: &AppState, user: &AuthUser, id: &str) -> Result<WebsiteInfo, AppError> {
+    let w = state.website(id).ok_or_else(AppError::not_found)?;
+    if user.is_admin() || w.user_id.as_deref() == Some(user.id.as_str()) {
+        Ok(w)
+    } else {
+        Err(AppError::unauthorized())
+    }
+}
+
+const COLUMNS: &str = "website_id, name, domain, share_id, reset_at, user_id, created_at, updated_at, allowed_domains";
+
+fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+    let allowed: Option<String> = r.get(8)?;
+    Ok(json!({
+        "id": r.get::<_, String>(0)?,
+        "name": r.get::<_, String>(1)?,
+        "domain": r.get::<_, Option<String>>(2)?,
+        "shareId": r.get::<_, Option<String>>(3)?,
+        "resetAt": r.get::<_, Option<i64>>(4)?.map(iso),
+        "userId": r.get::<_, Option<String>>(5)?,
+        "createdAt": iso(r.get(6)?),
+        "updatedAt": r.get::<_, Option<i64>>(7)?.map(iso),
+        "allowedDomains": parse_allowed_domains(allowed.as_deref()),
+    }))
+}
+
+pub async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<HashMap<String, String>>) -> ApiResult<Json<Value>> {
+    let page: i64 = q.get("page").and_then(|v| v.parse().ok()).filter(|v| *v > 0).unwrap_or(1);
+    let page_size: i64 = q.get("pageSize").and_then(|v| v.parse().ok()).filter(|v| *v > 0).unwrap_or(100).min(1000);
+    let search = q.get("search").map(|s| format!("%{}%", s.trim())).unwrap_or_else(|| "%".into());
+    let admin = user.is_admin();
+    let uid = user.id.clone();
+    let out = state
+        .db
+        .run(move |conn| {
+            let cond = "deleted_at IS NULL AND (?1 OR user_id = ?2) AND (name LIKE ?3 OR coalesce(domain, '') LIKE ?3)";
+            let count: i64 =
+                conn.query_row(&format!("SELECT count(*) FROM website WHERE {cond}"), params![admin, uid, search], |r| r.get(0))?;
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {COLUMNS} FROM website WHERE {cond} ORDER BY name COLLATE NOCASE LIMIT ?4 OFFSET ?5"
+            ))?;
+            let data = stmt
+                .query_map(params![admin, uid, search, page_size, (page - 1) * page_size], row_json)?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(json!({ "data": data, "count": count, "page": page, "pageSize": page_size }))
+        })
+        .await?;
+    Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+pub struct WebsiteBody {
+    name: Option<String>,
+    domain: Option<String>,
+    /// Optional explicit id, e.g. to keep the id of an existing Umami website.
+    id: Option<String>,
+    #[serde(rename = "allowedDomains")]
+    allowed_domains: Option<Value>,
+    #[serde(rename = "shareId")]
+    share_id: Option<Value>,
+}
+
+fn allowed_to_string(v: &Option<Value>) -> Option<Option<String>> {
+    match v {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(Value::String(s)) => Some(Some(parse_allowed_domains(Some(s)).join("\n")).filter(|s| !s.is_empty())),
+        Some(Value::Array(a)) => {
+            let joined = a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join("\n");
+            Some(Some(parse_allowed_domains(Some(&joined)).join("\n")).filter(|s| !s.is_empty()))
+        }
+        _ => None,
+    }
+}
+
+fn clean_domain(d: &str) -> String {
+    let d = d.trim().to_ascii_lowercase();
+    let d = d.trim_start_matches("https://").trim_start_matches("http://");
+    d.split('/').next().unwrap_or("").to_string()
+}
+
+pub async fn create(State(state): State<AppState>, user: AuthUser, Json(body): Json<WebsiteBody>) -> ApiResult<Json<Value>> {
+    let name = body.name.clone().map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).ok_or_else(|| AppError::bad_request("Name is required"))?;
+    let id = match body.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(id) => uuid::Uuid::parse_str(id).map_err(|_| AppError::bad_request("Invalid website id"))?.to_string(),
+        None => uuid::Uuid::new_v4().to_string(),
+    };
+    let domain = body.domain.as_deref().map(clean_domain).filter(|d| !d.is_empty());
+    let allowed = allowed_to_string(&body.allowed_domains).flatten();
+    let uid = user.id.clone();
+    let wid = id.clone();
+    let out = state
+        .db
+        .run(move |conn| {
+            let exists: Option<i64> = conn.query_row("SELECT id FROM website WHERE website_id = ?1", [&wid], |r| r.get(0)).optional()?;
+            if exists.is_some() {
+                return Err(AppError::bad_request("A website with this id already exists"));
+            }
+            conn.execute(
+                "INSERT INTO website (website_id, name, domain, allowed_domains, user_id, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![wid, name, domain, allowed, uid, now_ms()],
+            )?;
+            Ok(conn.query_row(&format!("SELECT {COLUMNS} FROM website WHERE website_id = ?1"), [&wid], row_json)?)
+        })
+        .await?;
+    state.reload_websites().await?;
+    Ok(Json(out))
+}
+
+pub async fn get(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let w = website_for(&state, &user, &id)?;
+    let out = state
+        .db
+        .run(move |conn| Ok(conn.query_row(&format!("SELECT {COLUMNS} FROM website WHERE id = ?1"), [w.id], row_json)?))
+        .await?;
+    Ok(Json(out))
+}
+
+pub async fn update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<WebsiteBody>,
+) -> ApiResult<Json<Value>> {
+    let w = website_for(&state, &user, &id)?;
+    let name = body.name.clone().map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+    let domain = body.domain.as_deref().map(clean_domain);
+    let allowed = allowed_to_string(&body.allowed_domains);
+    let share = match &body.share_id {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(Value::Bool(true)) => Some(Some(crate::crypto::random_token(8))),
+        Some(Value::Bool(false)) => Some(None),
+        Some(Value::String(s)) if s.is_empty() => Some(None),
+        Some(Value::String(s)) => Some(Some(s.clone())),
+        _ => None,
+    };
+    let out = state
+        .db
+        .run(move |conn| {
+            if let Some(n) = name {
+                conn.execute("UPDATE website SET name = ?2 WHERE id = ?1", params![w.id, n])?;
+            }
+            if let Some(d) = domain {
+                conn.execute("UPDATE website SET domain = ?2 WHERE id = ?1", params![w.id, Some(d).filter(|d| !d.is_empty())])?;
+            }
+            if let Some(a) = allowed {
+                conn.execute("UPDATE website SET allowed_domains = ?2 WHERE id = ?1", params![w.id, a])?;
+            }
+            if let Some(s) = share {
+                conn.execute("UPDATE website SET share_id = ?2 WHERE id = ?1", params![w.id, s])?;
+            }
+            conn.execute("UPDATE website SET updated_at = ?2 WHERE id = ?1", params![w.id, now_ms()])?;
+            Ok(conn.query_row(&format!("SELECT {COLUMNS} FROM website WHERE id = ?1"), [w.id], row_json)?)
+        })
+        .await?;
+    state.reload_websites().await?;
+    Ok(Json(out))
+}
+
+pub async fn delete(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let w = website_for(&state, &user, &id)?;
+    let wid = w.id;
+    state
+        .db
+        .run(move |conn| {
+            conn.execute("UPDATE website SET deleted_at = ?2 WHERE id = ?1", params![wid, now_ms()])?;
+            Ok(())
+        })
+        .await?;
+    state.reload_websites().await?;
+    // Data removal happens in the writer thread, in chunks.
+    let _ = state.writer.send(WriteOp::Purge { website: wid, delete_website: true }).await;
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn reset(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let w = website_for(&state, &user, &id)?;
+    let wid = w.id;
+    state
+        .db
+        .run(move |conn| {
+            conn.execute("UPDATE website SET reset_at = ?2 WHERE id = ?1", params![wid, now_ms()])?;
+            Ok(())
+        })
+        .await?;
+    state.reload_websites().await?;
+    let _ = state.writer.send(WriteOp::Purge { website: wid, delete_website: false }).await;
+    Ok(Json(json!({ "ok": true })))
+}
