@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 
 use crate::error::AppError;
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS user (
@@ -147,12 +147,43 @@ pub fn open(path: &Path, cache_kb: i64) -> rusqlite::Result<Connection> {
     Ok(conn)
 }
 
+/// v2: discovered (pending) websites, key/value settings and import bookkeeping.
+const SCHEMA_V2: &str = r#"
+ALTER TABLE website ADD COLUMN pending INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS setting (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+"#;
+
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if version < SCHEMA_VERSION {
+    if version < 1 {
         conn.execute_batch(SCHEMA)?;
+    }
+    if version < 2 {
+        conn.execute_batch(SCHEMA_V2)?;
+    }
+    if version < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;
     }
+    Ok(())
+}
+
+pub fn get_kv(conn: &Connection, table: &str, key: &str) -> rusqlite::Result<Option<String>> {
+    use rusqlite::OptionalExtension;
+    conn.query_row(&format!("SELECT value FROM {table} WHERE key = ?1"), [key], |r| r.get(0)).optional()
+}
+
+pub fn set_kv(conn: &Connection, table: &str, key: &str, value: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        &format!("INSERT INTO {table} (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value"),
+        [key, value],
+    )?;
     Ok(())
 }
 

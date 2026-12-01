@@ -3,6 +3,7 @@ pub mod auth;
 pub mod events;
 pub mod filters;
 pub mod sessions;
+pub mod settings;
 pub mod users;
 pub mod websites;
 
@@ -29,6 +30,12 @@ pub fn router() -> Router<AppState> {
         .route("/api/me/websites", get(websites::list))
         .route("/api/websites/{id}", get(websites::get).post(websites::update).delete(websites::delete))
         .route("/api/websites/{id}/reset", post(websites::reset))
+        .route("/api/websites/discovered", get(websites::discovered))
+        .route("/api/websites/{id}/approve", post(websites::approve))
+        .route("/api/websites/{id}/dismiss", post(websites::dismiss))
+        // settings & migration
+        .route("/api/settings", get(settings::get).post(settings::update))
+        .route("/api/import/status", get(settings::import_status))
         // analytics
         .route("/api/websites/{id}/active", get(analytics::active))
         .route("/api/websites/{id}/stats", get(analytics::stats))

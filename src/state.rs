@@ -1,5 +1,6 @@
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 
 use tokio::sync::mpsc;
 
@@ -18,6 +19,8 @@ pub struct WebsiteInfo {
     pub user_id: Option<String>,
     pub allowed_domains: Vec<String>,
     pub reset_at: Option<i64>,
+    /// Discovered via "discover website IDs" mode and not yet approved.
+    pub pending: bool,
 }
 
 impl WebsiteInfo {
@@ -60,6 +63,11 @@ pub struct AppStateInner {
     pub writer: mpsc::Sender<WriteOp>,
     pub websites: RwLock<HashMap<String, WebsiteInfo>>,
     pub tracker_js: String,
+    /// Accept unknown website IDs and register them as pending websites.
+    pub discover: AtomicBool,
+    /// Serializes creation of discovered websites.
+    pub discover_lock: tokio::sync::Mutex<()>,
+    pub import_status: Mutex<crate::import::ImportStatus>,
 }
 
 pub type AppState = Arc<AppStateInner>;
@@ -69,13 +77,20 @@ impl AppStateInner {
         self.websites.read().unwrap().get(&uuid.to_ascii_lowercase()).cloned()
     }
 
+    pub fn discover_enabled(&self) -> bool {
+        self.discover.load(Ordering::Relaxed)
+    }
+
+    pub fn set_discover(&self, on: bool) {
+        self.discover.store(on, Ordering::Relaxed)
+    }
 
     pub async fn reload_websites(&self) -> Result<(), AppError> {
         let list = self
             .db
             .run(|conn| {
                 let mut stmt = conn.prepare(
-                    "SELECT id, website_id, user_id, allowed_domains, reset_at FROM website WHERE deleted_at IS NULL",
+                    "SELECT id, website_id, user_id, allowed_domains, reset_at, pending FROM website WHERE deleted_at IS NULL",
                 )?;
                 let rows = stmt
                     .query_map([], |r| {
@@ -86,6 +101,7 @@ impl AppStateInner {
                             user_id: r.get(2)?,
                             allowed_domains: parse_allowed_domains(allowed.as_deref()),
                             reset_at: r.get(4)?,
+                            pending: r.get::<_, i64>(5)? != 0,
                         })
                     })?
                     .collect::<Result<Vec<_>, _>>()?;

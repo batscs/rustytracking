@@ -13,8 +13,13 @@ services:
       # DATA_RETENTION_DAYS: 730
       # TRACKER_SCRIPT_NAME: script.js,stats.js
       # IGNORE_IP: 203.0.113.7,10.0.0.0/8
+      # Migrating from Umami: reuse Umami's APP_SECRET to keep visitor sessions, and
+      # temporarily accept unknown website IDs for approval in Settings.
+      # DISCOVER_WEBSITES: "true"
     volumes:
       - rustytracking-data:/app/data
+      # Umami history: put a plain pg_dump (umami.sql or umami.sql.gz) into ./umami-import
+      # - ./umami-import:/app/import:ro
     deploy:
       resources:
         limits:

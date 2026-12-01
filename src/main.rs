@@ -3,12 +3,14 @@ mod config;
 mod crypto;
 mod db;
 mod error;
+mod import;
 mod ingest;
 mod state;
 mod web;
 
 use std::net::SocketAddr;
-use std::sync::{Arc, RwLock};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use axum::Router;
@@ -81,8 +83,30 @@ async fn main() {
         writer,
         websites: RwLock::new(Default::default()),
         tracker_js,
+        discover: AtomicBool::new(false),
+        discover_lock: tokio::sync::Mutex::new(()),
+        import_status: Mutex::new(import::ImportStatus { state: "idle".into(), ..Default::default() }),
     });
     state.reload_websites().await.expect("load websites");
+
+    // "Discover website IDs" mode: stored setting, falling back to DISCOVER_WEBSITES.
+    let default_discover = config.discover_websites;
+    let discover = state
+        .db
+        .run(move |conn| {
+            Ok(db::get_kv(conn, "setting", api::settings::DISCOVER_KEY)?.map(|v| v == "1").unwrap_or(default_discover))
+        })
+        .await
+        .unwrap_or(default_discover);
+    state.set_discover(discover);
+    if discover {
+        tracing::info!("website discovery mode is enabled");
+    }
+
+    // One-time Umami migration from a mounted pg_dump.
+    if let Some(path) = &config.umami_import_path {
+        import::spawn(state.clone(), path.clone(), writer_cache_kb);
+    }
 
     // Optional data retention, checked every 6 hours.
     if let Some(days) = config.retention_days {

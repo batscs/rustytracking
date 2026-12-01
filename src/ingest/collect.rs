@@ -14,7 +14,51 @@ use serde_json::{Value, json};
 
 use super::{EVENT_TYPE_CUSTOM, EVENT_TYPE_PAGEVIEW, EventRow, SessionRow, WriteOp, flatten_data, opt_trunc, truncate, ua};
 use crate::crypto::{self, visit_int};
-use crate::state::AppState;
+use crate::state::{AppState, WebsiteInfo};
+
+/// Upper bound of unapproved discovered websites, so a public endpoint cannot be used
+/// to create unlimited websites while discovery mode is on.
+const MAX_PENDING_WEBSITES: i64 = 50;
+
+/// "Discover website IDs" mode: an unknown (but well-formed) website ID is registered as a
+/// pending website and its data is stored right away, so nothing is lost until an admin
+/// approves or dismisses it in Settings.
+async fn discover_website(state: &AppState, raw_id: &str, hostname: Option<String>) -> Option<WebsiteInfo> {
+    if !state.discover_enabled() {
+        return None;
+    }
+    let id = uuid::Uuid::parse_str(raw_id.trim()).ok()?.to_string();
+    let _guard = state.discover_lock.lock().await;
+    if let Some(w) = state.website(&id) {
+        return Some(w);
+    }
+    let host = hostname
+        .map(|h| truncate(h.trim().trim_start_matches("www.").to_ascii_lowercase().as_str(), 100))
+        .filter(|h| !h.is_empty());
+    let wid = id.clone();
+    let created = state
+        .db
+        .run(move |conn| {
+            let pending: i64 =
+                conn.query_row("SELECT count(*) FROM website WHERE pending = 1 AND deleted_at IS NULL", [], |r| r.get(0))?;
+            if pending >= MAX_PENDING_WEBSITES {
+                return Ok(false);
+            }
+            // A dismissed website keeps its (soft-deleted) row, so it is not rediscovered.
+            let n = conn.execute(
+                "INSERT OR IGNORE INTO website (website_id, name, domain, pending, created_at) VALUES (?1, ?2, ?3, 1, ?4)",
+                rusqlite::params![wid, host.clone().unwrap_or_else(|| "Discovered website".into()), host, crate::db::now_ms()],
+            )?;
+            Ok(n == 1)
+        })
+        .await
+        .ok()?;
+    if created {
+        tracing::info!("discovered new website id {id}");
+        state.reload_websites().await.ok()?;
+    }
+    state.website(&id)
+}
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 struct CacheToken {
@@ -132,8 +176,18 @@ async fn process(
     let Some(website_uuid) = str_field(payload, "website") else {
         return Outcome::Error(StatusCode::BAD_REQUEST, json!({ "error": { "message": "Missing website." } }));
     };
-    let Some(website) = state.website(&website_uuid) else {
-        return Outcome::Error(StatusCode::BAD_REQUEST, json!({ "error": { "message": "Website not found." } }));
+    let website = match state.website(&website_uuid) {
+        // Unapproved discovered websites only collect while discovery mode is on.
+        Some(w) if w.pending && !state.discover_enabled() => {
+            return Outcome::Error(StatusCode::BAD_REQUEST, json!({ "error": { "message": "Website not found." } }));
+        }
+        Some(w) => w,
+        None => match discover_website(state, &website_uuid, str_field(payload, "hostname")).await {
+            Some(w) => w,
+            None => {
+                return Outcome::Error(StatusCode::BAD_REQUEST, json!({ "error": { "message": "Website not found." } }));
+            }
+        },
     };
 
     match kind {

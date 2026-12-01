@@ -125,6 +125,7 @@ export function WebsitesSettings() {
           + Add website
         </button>
       </div>
+      {getStoredUser()?.isAdmin && <Migration onChange={reload} />}
       <ErrorMessage error={error} />
       {!data && loading && <Loading />}
       {data && data.data.length === 0 && <Empty>No websites yet.</Empty>}
@@ -167,6 +168,167 @@ export function WebsitesSettings() {
               navigate(`/settings/websites/${w.id}?tab=code`);
             }}
           />
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+type Discovered = {
+  id: string;
+  hostname: string | null;
+  firstSeen: string;
+  lastSeen: string | null;
+  events: number;
+  visitors: number;
+};
+
+type ImportStatus = {
+  state: 'idle' | 'running' | 'done' | 'error';
+  file: string | null;
+  step: string | null;
+  websites: number;
+  sessions: number;
+  events: number;
+  message: string | null;
+};
+
+function ImportBanner() {
+  const [poll, setPoll] = useState<number | undefined>(5000);
+  const { data } = useApi<ImportStatus>('/import/status', undefined, poll);
+  useEffect(() => {
+    if (data && data.state !== 'running') setPoll(undefined);
+  }, [data]);
+  if (!data || data.state === 'idle') return null;
+  const counts = `${data.websites} websites, ${data.sessions.toLocaleString()} sessions, ${data.events.toLocaleString()} events`;
+  return (
+    <div className={`banner ${data.state}`}>
+      <b>Umami import</b>{' '}
+      {data.state === 'running' && <>running ({data.step}) — {counts} so far…</>}
+      {data.state === 'done' && (
+        <>
+          finished. {data.message} {data.events > 0 && `Imported ${counts}.`}
+        </>
+      )}
+      {data.state === 'error' && <>failed: {data.message}</>}
+      {data.file && <div className="muted small mono">{data.file}</div>}
+    </div>
+  );
+}
+
+function Migration({ onChange }: { onChange: () => void }) {
+  const { data: settings, reload: reloadSettings } = useApi<{ discoverWebsites: boolean }>('/settings');
+  const discover = !!settings?.discoverWebsites;
+  const { data: found, reload } = useApi<Discovered[]>('/websites/discovered', undefined, discover ? 10_000 : undefined);
+  const [approving, setApproving] = useState<Discovered | null>(null);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      await post('/settings', { discoverWebsites: !discover });
+      reloadSettings();
+      reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const dismiss = async (d: Discovered) => {
+    const label = d.hostname || d.id;
+    if (confirm(`Dismiss ${label}? Its collected data is deleted and the ID is ignored from now on.`)) {
+      await post(`/websites/${d.id}/dismiss`);
+      reload();
+    }
+  };
+
+  return (
+    <div className="migration">
+      <ImportBanner />
+      <div className="discover-row">
+        <div>
+          <b>Discover website IDs</b>
+          <div className="muted small">
+            Accept events for unknown website IDs and list them below for approval. Turn this on while you point your old
+            Umami domain at rustytracking; data is kept from the first request. Turn it off when you are done.
+          </div>
+        </div>
+        <label className="switch" title={discover ? 'On' : 'Off'}>
+          <input type="checkbox" checked={discover} disabled={busy || !settings} onChange={toggle} />
+          <span className="slider" />
+        </label>
+      </div>
+      {found && found.length > 0 && (
+        <div className="discovered">
+          <h3>Discovered websites</h3>
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Hostname</th>
+                  <th>Website ID</th>
+                  <th className="num">Visitors</th>
+                  <th className="num">Events</th>
+                  <th>Last seen</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {found.map(d => (
+                  <tr key={d.id}>
+                    <td>
+                      <b>{d.hostname || 'unknown'}</b>
+                    </td>
+                    <td className="mono small">{d.id}</td>
+                    <td className="num">{d.visitors.toLocaleString()}</td>
+                    <td className="num">{d.events.toLocaleString()}</td>
+                    <td className="muted nowrap">{d.lastSeen ? new Date(d.lastSeen).toLocaleString() : '—'}</td>
+                    <td className="right nowrap">
+                      <button
+                        className="button small primary"
+                        onClick={() => {
+                          setApproving(d);
+                          setName(d.hostname || '');
+                        }}
+                      >
+                        Approve
+                      </button>{' '}
+                      <button className="button small" onClick={() => dismiss(d)}>
+                        Dismiss
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+      {approving && (
+        <Modal onClose={() => setApproving(null)}>
+          <form
+            className="form"
+            onSubmit={async e => {
+              e.preventDefault();
+              await post(`/websites/${approving.id}/approve`, { name, domain: approving.hostname ?? undefined });
+              setApproving(null);
+              reload();
+              onChange();
+            }}
+          >
+            <h2>Approve website</h2>
+            <p className="muted">
+              <span className="mono small">{approving.id}</span>
+              <br />
+              The {approving.visitors} visitors and {approving.events} events collected so far are kept.
+            </p>
+            <label>
+              Name
+              <input value={name} onChange={e => setName(e.target.value)} required autoFocus />
+            </label>
+            <button className="button primary">Approve and track</button>
+          </form>
         </Modal>
       )}
     </div>

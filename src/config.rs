@@ -28,6 +28,10 @@ pub struct Config {
     pub default_admin_password: String,
     pub sqlite_cache_mb: i64,
     pub read_connections: usize,
+    /// File or folder with a plain `pg_dump` of an Umami database to import once.
+    pub umami_import_path: Option<PathBuf>,
+    /// Initial value of the "discover website IDs" setting (the dashboard setting wins once saved).
+    pub discover_websites: bool,
 }
 
 fn env(name: &str) -> Option<String> {
@@ -81,7 +85,13 @@ impl Config {
             .find(|p| p.exists())
         });
 
+        let umami_import_path = env("UMAMI_IMPORT_PATH").map(PathBuf::from).or_else(|| {
+            [PathBuf::from("/app/import"), data_dir.join("import")].into_iter().find(|p| p.exists())
+        });
+
         Config {
+            umami_import_path,
+            discover_websites: env_flag("DISCOVER_WEBSITES"),
             host: env("HOSTNAME").filter(|h| h.parse::<std::net::IpAddr>().is_ok()).unwrap_or_else(|| "0.0.0.0".into()),
             port: env("PORT").and_then(|p| p.parse().ok()).unwrap_or(3000),
             app_secret: env("APP_SECRET").unwrap_or_default(),

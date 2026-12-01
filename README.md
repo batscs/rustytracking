@@ -52,13 +52,58 @@ to `main` and on `v*` tags.
 
 ## Migrating from Umami
 
-1. Start rustytracking on the domain (or a new one) your Umami ran on.
-2. For each Umami website, click **Add website** and paste the existing Umami
-   **website ID** into the optional *Website ID* field.
-3. Switch DNS / your reverse proxy to rustytracking. Existing snippets keep working
-   unchanged, including custom `TRACKER_SCRIPT_NAME` and `COLLECT_API_ENDPOINT`.
+rustytracking can replace the container behind `umami.example.com` without touching
+any tracked website. Website IDs, the tracker URL and the `/api/send` protocol stay
+the same.
 
-Historical Umami data is not imported (yet).
+### 1. Import your history (optional)
+
+Create a plain SQL dump of the Umami PostgreSQL database (Umami v2 or v3):
+
+```bash
+mkdir umami-import
+docker compose exec -T db pg_dump -U umami umami | gzip > umami-import/umami.sql.gz
+```
+
+Mount the folder at `/app/import` (or set `UMAMI_IMPORT_PATH` to a file or folder):
+
+```yaml
+    volumes:
+      - rustytracking-data:/app/data
+      - ./umami-import:/app/import:ro
+```
+
+On start, rustytracking imports users (logins keep working, the hashes are
+compatible), websites (same IDs), sessions, page views, custom events, event data and
+session data in the background while it already accepts traffic. Progress is shown in
+**Settings → Websites** and in the logs. Each dump file is imported once; an
+interrupted import resumes where it stopped. Performance, link and pixel events are
+skipped. Plain dumps (`.sql` or `.sql.gz`) are supported, custom-format dumps (`-Fc`)
+are not.
+
+### 2. Keep visitors in the same sessions
+
+Set `APP_SECRET` to the value your Umami used (Umami falls back to `DATABASE_URL`
+when `APP_SECRET` is unset). rustytracking derives session and visit IDs exactly like
+Umami, so returning visitors continue their sessions instead of being counted twice.
+
+### 3. Switch traffic over
+
+Point `umami.example.com` (DNS or reverse proxy) at rustytracking. Websites that were
+not in the dump can be picked up with **discover mode**:
+
+* Turn on **Settings → Websites → Discover website IDs** (or start with
+  `DISCOVER_WEBSITES=true`).
+* Every unknown website ID that sends events shows up under *Discovered websites*
+  with its hostname and visitor count. Its data is stored from the first request.
+* **Approve** turns it into a normal website (you choose the name); **Dismiss**
+  deletes what was collected and ignores that ID from then on.
+* Turn discovery off when you are done. Unapproved websites stop collecting then,
+  and at most 50 can be pending at once, so the public endpoint cannot be abused to
+  create websites.
+
+You can also add a website by hand and paste an existing Umami website ID into the
+optional *Website ID* field.
 
 ## Restricting a website to its domains
 
@@ -98,6 +143,8 @@ All settings are environment variables. Names match Umami where an equivalent ex
 | `DATA_RETENTION_DAYS` | – | Delete events older than N days (checked every 6 h). |
 | `SQLITE_CACHE_MB` | `16` | Page cache of the writer connection (readers get a quarter each). |
 | `READ_CONNECTIONS` | `4` | Concurrent dashboard queries. |
+| `UMAMI_IMPORT_PATH` | `/app/import` if it exists | `pg_dump` file or folder to import from Umami once. |
+| `DISCOVER_WEBSITES` | off | Initial state of discover mode (the dashboard setting wins once changed). |
 | `RUST_LOG` | `info` | Log level. |
 
 Put rustytracking behind a reverse proxy (Caddy, Traefik, nginx) for TLS. The real

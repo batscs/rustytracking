@@ -21,7 +21,7 @@ pub fn website_for(state: &AppState, user: &AuthUser, id: &str) -> Result<Websit
     }
 }
 
-const COLUMNS: &str = "website_id, name, domain, share_id, reset_at, user_id, created_at, updated_at, allowed_domains";
+const COLUMNS: &str = "website_id, name, domain, share_id, reset_at, user_id, created_at, updated_at, allowed_domains, pending";
 
 fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     let allowed: Option<String> = r.get(8)?;
@@ -35,6 +35,7 @@ fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "createdAt": iso(r.get(6)?),
         "updatedAt": r.get::<_, Option<i64>>(7)?.map(iso),
         "allowedDomains": parse_allowed_domains(allowed.as_deref()),
+        "pending": r.get::<_, i64>(9)? != 0,
     }))
 }
 
@@ -47,7 +48,7 @@ pub async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query
     let out = state
         .db
         .run(move |conn| {
-            let cond = "deleted_at IS NULL AND (?1 OR user_id = ?2) AND (name LIKE ?3 OR coalesce(domain, '') LIKE ?3)";
+            let cond = "deleted_at IS NULL AND pending = 0 AND (?1 OR user_id = ?2) AND (name LIKE ?3 OR coalesce(domain, '') LIKE ?3)";
             let count: i64 =
                 conn.query_row(&format!("SELECT count(*) FROM website WHERE {cond}"), params![admin, uid, search], |r| r.get(0))?;
             let mut stmt = conn.prepare(&format!(
@@ -106,14 +107,30 @@ pub async fn create(State(state): State<AppState>, user: AuthUser, Json(body): J
     let out = state
         .db
         .run(move |conn| {
-            let exists: Option<i64> = conn.query_row("SELECT id FROM website WHERE website_id = ?1", [&wid], |r| r.get(0)).optional()?;
-            if exists.is_some() {
-                return Err(AppError::bad_request("A website with this id already exists"));
+            let existing: Option<(i64, bool, bool)> = conn
+                .query_row(
+                    "SELECT id, pending != 0, deleted_at IS NOT NULL FROM website WHERE website_id = ?1",
+                    [&wid],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            match existing {
+                // Discovered or previously dismissed id: take it over (keeps any data collected so far).
+                Some((id, pending, deleted)) if pending || deleted => {
+                    conn.execute(
+                        "UPDATE website SET name = ?2, domain = ?3, allowed_domains = ?4, user_id = ?5, pending = 0,
+                           deleted_at = NULL, updated_at = ?6 WHERE id = ?1",
+                        params![id, name, domain, allowed, uid, now_ms()],
+                    )?;
+                }
+                Some(_) => return Err(AppError::bad_request("A website with this id already exists")),
+                None => {
+                    conn.execute(
+                        "INSERT INTO website (website_id, name, domain, allowed_domains, user_id, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                        params![wid, name, domain, allowed, uid, now_ms()],
+                    )?;
+                }
             }
-            conn.execute(
-                "INSERT INTO website (website_id, name, domain, allowed_domains, user_id, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![wid, name, domain, allowed, uid, now_ms()],
-            )?;
             Ok(conn.query_row(&format!("SELECT {COLUMNS} FROM website WHERE website_id = ?1"), [&wid], row_json)?)
         })
         .await?;
@@ -195,6 +212,82 @@ pub async fn reset(State(state): State<AppState>, user: AuthUser, Path(id): Path
         .db
         .run(move |conn| {
             conn.execute("UPDATE website SET reset_at = ?2 WHERE id = ?1", params![wid, now_ms()])?;
+            Ok(())
+        })
+        .await?;
+    state.reload_websites().await?;
+    let _ = state.writer.send(WriteOp::Purge { website: wid, delete_website: false }).await;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Websites registered by discovery mode that still wait for approval.
+pub async fn discovered(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
+    if !user.is_admin() {
+        return Err(AppError::unauthorized());
+    }
+    let out = state
+        .db
+        .run(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT w.website_id, w.domain, w.created_at,
+                        (SELECT count(*) FROM website_event e WHERE e.website_id = w.id),
+                        (SELECT max(created_at) FROM website_event e WHERE e.website_id = w.id),
+                        (SELECT count(*) FROM session s WHERE s.website_id = w.id)
+                 FROM website w WHERE w.pending = 1 AND w.deleted_at IS NULL ORDER BY w.created_at DESC",
+            )?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok(json!({
+                        "id": r.get::<_, String>(0)?,
+                        "hostname": r.get::<_, Option<String>>(1)?,
+                        "firstSeen": iso(r.get(2)?),
+                        "events": r.get::<_, i64>(3)?,
+                        "lastSeen": r.get::<_, Option<i64>>(4)?.map(iso),
+                        "visitors": r.get::<_, i64>(5)?,
+                    }))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Value::Array(rows))
+        })
+        .await?;
+    Ok(Json(out))
+}
+
+/// Approves a discovered website so it shows up like any other website.
+pub async fn approve(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<WebsiteBody>,
+) -> ApiResult<Json<Value>> {
+    let w = website_for(&state, &user, &id)?;
+    let name = body.name.clone().map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+    let domain = body.domain.as_deref().map(clean_domain);
+    let uid = user.id.clone();
+    let out = state
+        .db
+        .run(move |conn| {
+            conn.execute(
+                "UPDATE website SET pending = 0, user_id = coalesce(user_id, ?2), name = coalesce(?3, name),
+                   domain = coalesce(?4, domain), updated_at = ?5 WHERE id = ?1",
+                params![w.id, uid, name, domain.filter(|d| !d.is_empty()), now_ms()],
+            )?;
+            Ok(conn.query_row(&format!("SELECT {COLUMNS} FROM website WHERE id = ?1"), [w.id], row_json)?)
+        })
+        .await?;
+    state.reload_websites().await?;
+    Ok(Json(out))
+}
+
+/// Dismisses a discovered website: its data is deleted and the id is blocked from being
+/// rediscovered (it can still be added manually later).
+pub async fn dismiss(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let w = website_for(&state, &user, &id)?;
+    let wid = w.id;
+    state
+        .db
+        .run(move |conn| {
+            conn.execute("UPDATE website SET deleted_at = ?2, pending = 0 WHERE id = ?1", params![wid, now_ms()])?;
             Ok(())
         })
         .await?;
