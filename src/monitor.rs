@@ -183,7 +183,7 @@ async fn last_runs(state: &AppState, website: i64) -> (Option<i64>, Option<i64>,
             Ok((
                 one("SELECT max(ts) FROM uptime_check WHERE website_id = ?1"),
                 one("SELECT max(ts) FROM pagespeed WHERE website_id = ?1"),
-                one("SELECT max(id) FROM incident WHERE website_id = ?1 AND ended_at IS NULL"),
+                one("SELECT max(id) FROM incident WHERE website_id = ?1 AND ended_at IS NULL AND manual = 0"),
             ))
         })
         .await

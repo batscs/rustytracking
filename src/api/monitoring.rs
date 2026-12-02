@@ -141,6 +141,7 @@ pub async fn uptime(State(state): State<AppState>, user: AuthUser, Path(id): Pat
     let w = website_for(&state, &user, &id)?;
     let (start, end) = range(&q);
     let wid = w.id;
+    let shared = user.share.is_some();
     let out = state
         .db
         .run(move |conn| {
@@ -198,17 +199,30 @@ pub async fn uptime(State(state): State<AppState>, user: AuthUser, Path(id): Pat
                 )
                 .optional()?;
             let mut stmt = conn.prepare(
-                "SELECT started_at, ended_at, reason FROM incident WHERE website_id = ?1 AND started_at <= ?3
-                   AND coalesce(ended_at, ?3) >= ?2 ORDER BY started_at DESC LIMIT 50",
+                "SELECT i.started_at, i.ended_at, i.reason, i.note, c.name, c.color, c.planned, i.manual
+                 FROM incident i LEFT JOIN incident_category c ON c.id = i.category_id
+                 WHERE i.website_id = ?1 AND i.started_at <= ?3
+                   AND coalesce(i.ended_at, ?3) >= ?2 ORDER BY i.started_at DESC LIMIT 50",
             )?;
             let incidents = stmt
                 .query_map(params![wid, start, end], |r| {
                     let s: i64 = r.get(0)?;
                     let e: Option<i64> = r.get(1)?;
-                    Ok(json!({ "start": iso(s), "end": e.map(iso), "durationMs": e.unwrap_or(now_ms()) - s, "reason": r.get::<_, Option<String>>(2)? }))
+                    let category = match r.get::<_, Option<String>>(4)? {
+                        Some(name) => json!({ "name": name, "color": r.get::<_, String>(5)?, "planned": r.get::<_, i64>(6)? != 0 }),
+                        None => Value::Null,
+                    };
+                    Ok(json!({
+                        "start": iso(s), "end": e.map(iso), "durationMs": e.unwrap_or(now_ms()) - s,
+                        "reason": r.get::<_, Option<String>>(2)?,
+                        // Notes are internal; a public dashboard only sees the category.
+                        "note": if shared { None } else { r.get::<_, Option<String>>(3)? },
+                        "category": category,
+                        "manual": r.get::<_, i64>(7)? != 0,
+                    }))
                 })?
                 .collect::<Result<Vec<_>, _>>()?;
-            let down = conn.query_row("SELECT EXISTS (SELECT 1 FROM incident WHERE website_id = ?1 AND ended_at IS NULL)", [wid], |r| r.get::<_, bool>(0))?;
+            let down = conn.query_row("SELECT EXISTS (SELECT 1 FROM incident WHERE website_id = ?1 AND ended_at IS NULL AND manual = 0)", [wid], |r| r.get::<_, bool>(0))?;
             let cfg = conn
                 .query_row("SELECT uptime_on, url, uptime_interval FROM monitor WHERE website_id = ?1", [wid], |r| {
                     Ok((r.get::<_, i64>(0)? != 0, r.get::<_, String>(1)?, r.get::<_, i64>(2)?))

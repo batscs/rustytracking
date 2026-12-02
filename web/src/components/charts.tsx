@@ -9,9 +9,9 @@ import {
   LinearScale,
   Tooltip,
 } from 'chart.js';
-import { Unit, buckets, formatBucket } from '../dates';
+import { Unit, buckets, formatBucket, labelToDate } from '../dates';
 import { formatLongNumber } from '../format';
-import { t } from '../i18n';
+import { locale, t } from '../i18n';
 
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend);
 
@@ -208,6 +208,73 @@ export function EventsChart({
       return { type: 'bar', data: { labels, datasets }, options: baseOptions(unit, labels, true) };
     },
     [labels, data, unit],
+  );
+  return (
+    <div className="chart" style={{ height }}>
+      <canvas ref={canvas} />
+    </div>
+  );
+}
+
+export type DowntimeSpan = { group: string; start: number; end: number };
+export type DowntimeGroup = { key: string; label: string; color: string };
+
+/** Stacked bars of downtime (minutes) per time bucket, one color per group (category). */
+export function DowntimeChart({
+  spans,
+  groups,
+  startAt,
+  endAt,
+  unit,
+  height = 300,
+}: {
+  spans: DowntimeSpan[];
+  groups: DowntimeGroup[];
+  startAt: number;
+  endAt: number;
+  unit: Unit;
+  height?: number;
+}) {
+  const labels = useMemo(() => buckets(startAt, endAt, unit), [startAt, endAt, unit]);
+  const canvas = useChart(
+    () => {
+      const edges = labels.map(l => labelToDate(l).getTime());
+      edges.push(Math.max(endAt, edges[edges.length - 1] ?? endAt) + 1);
+      const sums = new Map(groups.map(g => [g.key, labels.map(() => 0)]));
+      for (const s of spans) {
+        const row = sums.get(s.group);
+        if (!row) continue;
+        for (let i = 0; i < labels.length; i++) {
+          const overlap = Math.min(s.end, edges[i + 1]) - Math.max(s.start, edges[i]);
+          if (overlap > 0) row[i] += overlap / 60_000;
+        }
+      }
+      const options = baseOptions(unit, labels, true);
+      const y = options!.scales!.y as { ticks: { callback: (v: unknown) => string } };
+      y.ticks.callback = v => `${formatLongNumber(Number(v))} min`;
+      options!.plugins!.tooltip!.callbacks = {
+        ...options!.plugins!.tooltip!.callbacks,
+        label: item => `${item.dataset.label}: ${Math.round(Number(item.raw)).toLocaleString(locale())} min`,
+      };
+      return {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: groups
+            .filter(g => sums.get(g.key)!.some(v => v > 0))
+            .map(g => ({
+              label: g.label,
+              data: sums.get(g.key)!.map(v => Math.round(v * 10) / 10),
+              backgroundColor: g.color,
+              borderRadius: 3,
+              barPercentage: 0.72,
+              categoryPercentage: 0.85,
+            })),
+        },
+        options,
+      };
+    },
+    [labels, spans, groups, unit, endAt],
   );
   return (
     <div className="chart" style={{ height }}>

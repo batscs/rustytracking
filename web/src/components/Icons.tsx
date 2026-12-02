@@ -105,3 +105,18 @@ export const IconChevron = () => (
     <path d="m8 10 4 4 4-4" />
   </Svg>
 );
+export const IconDashboard = () => (
+  <Svg>
+    <rect x="3.5" y="3.5" width="7" height="8" rx="1.5" />
+    <rect x="13.5" y="3.5" width="7" height="5" rx="1.5" />
+    <rect x="13.5" y="11.5" width="7" height="9" rx="1.5" />
+    <rect x="3.5" y="14.5" width="7" height="6" rx="1.5" />
+  </Svg>
+);
+export const IconIncident = () => (
+  <Svg>
+    <path d="M10.3 4.2 2.9 17.5A2 2 0 0 0 4.6 20.5h14.8a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0Z" />
+    <path d="M12 9.5v4.5" />
+    <circle cx="12" cy="17" r="0.6" fill="currentColor" />
+  </Svg>
+);

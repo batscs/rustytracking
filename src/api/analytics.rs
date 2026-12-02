@@ -20,7 +20,7 @@ type Q = Query<HashMap<String, String>>;
 /// Excludes custom events (2) — matches Umami's `event_type NOT IN (2, 5)`.
 const VIEWS: &str = " AND e.event_type != 2";
 
-fn stats_query(conn: &rusqlite::Connection, website: i64, f: &Filters) -> rusqlite::Result<Value> {
+pub fn stats_query(conn: &rusqlite::Connection, website: i64, f: &Filters) -> rusqlite::Result<Value> {
     let mut params = Vec::new();
     let from = f.from_where(website, false, "", &mut params);
     let sql = format!(
@@ -67,7 +67,7 @@ pub async fn stats(State(state): State<AppState>, user: AuthUser, Path(id): Path
     Ok(Json(out))
 }
 
-fn series(conn: &rusqlite::Connection, website: i64, f: &Filters) -> rusqlite::Result<(Vec<Value>, Vec<Value>)> {
+pub fn series(conn: &rusqlite::Connection, website: i64, f: &Filters) -> rusqlite::Result<(Vec<Value>, Vec<Value>)> {
     let mut params = vec![SqlValue::Text(f.unit.clone()), SqlValue::Text(f.tz.clone())];
     let from = f.from_where(website, false, VIEWS, &mut params);
     let sql = format!("SELECT tzb(e.created_at, ?, ?) AS x, count(*), count(DISTINCT e.session_id) {from} GROUP BY x ORDER BY x");

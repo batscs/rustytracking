@@ -146,7 +146,6 @@ export default {
   'Ø response time': 'Ø Antwortzeit',
   'Last response': 'Letzte Antwort',
   Checks: 'Prüfungen',
-  Incidents: 'Ausfälle',
   'Uptime monitoring is not set up for this website.': 'Die Verfügbarkeitsüberwachung ist für diese Website nicht eingerichtet.',
   Paused: 'Pausiert',
   Down: 'Offline',

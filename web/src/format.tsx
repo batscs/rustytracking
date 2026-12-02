@@ -238,6 +238,8 @@ export function MetricLabel({ type, value, country }: { type: string; value: str
           </a>
         </span>
       );
+    case 'website':
+      return <span className="metric-label">{v}</span>;
     default:
       return <span className="metric-label mono-ish">{v || t('(none)')}</span>;
   }

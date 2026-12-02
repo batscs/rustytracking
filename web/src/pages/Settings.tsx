@@ -34,6 +34,9 @@ export function SettingsLayout() {
               <NavLink to="/settings/email" className="nav-item">
                 {t('Email')}
               </NavLink>
+              <NavLink to="/settings/incidents" className="nav-item">
+                {t('Incident categories')}
+              </NavLink>
               <NavLink to="/settings/branding" className="nav-item">
                 {t('Branding')}
               </NavLink>

@@ -70,9 +70,9 @@ export function statsToMetrics(data: any): Metric[] | null {
   ];
 }
 
-type Row = { x: string | null; y: number; country?: string | null };
+export type Row = { x: string | null; y: number; country?: string | null };
 
-function rowsWithPercent(rows: Row[] | undefined) {
+export function rowsWithPercent(rows: Row[] | undefined) {
   const total = (rows ?? []).reduce((s, r) => s + Number(r.y), 0);
   const max = Math.max(1, ...(rows ?? []).map(r => Number(r.y)));
   return {
@@ -87,7 +87,7 @@ const FILTERABLE = new Set([
 ]);
 const FILTER_NAME: Record<string, string> = { entry: 'path', exit: 'path' };
 
-function MetricRows({
+export function MetricRows({
   type,
   rows,
   metricLabel,

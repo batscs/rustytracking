@@ -4,8 +4,10 @@ pub mod email;
 pub mod events;
 pub mod filters;
 pub mod goals;
+pub mod incidents;
 pub mod journeys;
 pub mod monitoring;
+pub mod overview;
 pub mod sessions;
 pub mod settings;
 pub mod users;
@@ -56,6 +58,13 @@ pub fn router() -> Router<AppState> {
         .route("/api/websites/{id}/goals/{gid}", axum::routing::delete(goals::delete))
         .route("/api/websites/{id}/conversions", get(goals::conversions))
         .route("/api/websites/{id}/journeys", get(journeys::journeys))
+        // global overview & incident management
+        .route("/api/overview", get(overview::overview))
+        .route("/api/overview/daterange", get(overview::daterange))
+        .route("/api/incidents", get(incidents::list).post(incidents::create))
+        .route("/api/incidents/{id}", post(incidents::update).delete(incidents::delete))
+        .route("/api/incident-categories", get(incidents::list_categories).post(incidents::create_category))
+        .route("/api/incident-categories/{id}", post(incidents::update_category).delete(incidents::delete_category))
         // monitoring
         .route("/api/websites/{id}/monitor", get(monitoring::get_monitor).post(monitoring::set_monitor))
         .route("/api/websites/{id}/uptime", get(monitoring::uptime))

@@ -4,6 +4,8 @@ import { User, get, getStoredUser, getToken, post, setAuth, useApi } from './api
 import { Brand } from './components/Brand';
 import {
   IconChevron,
+  IconDashboard,
+  IconIncident,
   IconGoal,
   IconEvents,
   IconGlobe,
@@ -27,6 +29,9 @@ import { Performance, Uptime } from './pages/Monitoring';
 import { SharedShell } from './pages/Shared';
 import { Sharing } from './pages/Sharing';
 import { Login } from './pages/Login';
+import { IncidentCategorySettings } from './pages/IncidentCategories';
+import { Incidents } from './pages/Incidents';
+import { GlobalOverview } from './pages/GlobalOverview';
 import { Overview } from './pages/Overview';
 import { Realtime } from './pages/Realtime';
 import { Sessions } from './pages/Sessions';
@@ -131,8 +136,14 @@ function Sidebar({ user }: { user: User | null }) {
         </>
       ) : (
         <nav className="side-group">
+          <NavLink to="/overview" className="nav-item">
+            <IconDashboard /> {t('Overview')}
+          </NavLink>
           <NavLink end to="/websites" className="nav-item">
             <IconGlobe /> {t('Websites')}
+          </NavLink>
+          <NavLink to="/incidents" className="nav-item">
+            <IconIncident /> {t('Incidents')}
           </NavLink>
           <NavLink to="/sharing" className="nav-item">
             <IconShare /> {t('Sharing')}
@@ -253,6 +264,8 @@ export function App() {
       <Route element={<Shell />}>
         <Route index element={<Navigate to="/websites" replace />} />
         <Route path="/websites" element={<Websites />} />
+        <Route path="/overview" element={<GlobalOverview />} />
+        <Route path="/incidents" element={<Incidents />} />
         <Route path="/sharing" element={<Sharing />} />
         <Route
           path="/websites/:websiteId/settings"
@@ -281,6 +294,7 @@ export function App() {
           <Route path="monitoring" element={<MonitoringSettings />} />
           <Route path="alerts" element={<AlertsSettings />} />
           <Route path="email" element={<EmailSettings />} />
+          <Route path="incidents" element={<IncidentCategorySettings />} />
           <Route path="branding" element={<BrandingSettings />} />
           <Route path="profile" element={<ProfileSettings />} />
         </Route>

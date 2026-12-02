@@ -44,6 +44,9 @@ export function parseFilterValue(raw: string): { operator: string; value: string
 
 const DEFAULT_RANGE = '24hour';
 
+/** Pass as website id for pages that span every website (global overview, incidents). */
+export const ALL_WEBSITES = '*';
+
 function storedRange() {
   try {
     return localStorage.getItem('rt.range') || DEFAULT_RANGE;
@@ -59,7 +62,7 @@ export function useDashboard(websiteId?: string) {
   const offset = Number(params.get('offset') || 0);
   const needsAllTime = value === 'all';
   const { data: allTime } = useApi<{ startDate: string | null; endDate: string | null }>(
-    needsAllTime && websiteId ? `/websites/${websiteId}/daterange` : null,
+    needsAllTime && websiteId ? (websiteId === ALL_WEBSITES ? '/overview/daterange' : `/websites/${websiteId}/daterange`) : null,
   );
 
   const range: DateRange = useMemo(() => parseRange(value, offset, allTime), [value, offset, allTime]);

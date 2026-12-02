@@ -12,7 +12,17 @@ const dec = (n: number, digits: number) => n.toLocaleString(locale(), { minimumF
 const fmtMs = (ms: number | null | undefined) =>
   ms == null ? '–' : ms >= 1000 ? `${dec(ms / 1000, ms >= 10_000 ? 0 : 1)} s` : `${dec(ms, 0)} ms`;
 
-function fmtDuration(ms: number) {
+/** Colored label of an incident category (default names are translated). */
+export function CategoryBadge({ name, color, planned }: { name: string; color: string; planned?: boolean }) {
+  return (
+    <span className="category-badge" style={{ ['--cat' as string]: color }} title={planned ? t('Expected: not counted as unplanned downtime') : undefined}>
+      <i />
+      {t(name)}
+    </span>
+  );
+}
+
+export function fmtDuration(ms: number) {
   const s = Math.round(ms / 1000);
   if (s < 90) return `${s} s`;
   if (s < 5400) return `${Math.round(s / 60)} min`;
@@ -48,7 +58,15 @@ type UptimeData = {
   avgMs: number | null;
   last: { t: string; status: number; ms: number } | null;
   series: { t: string; checks: number; failures: number; avg: number | null; max: number | null }[];
-  incidents: { start: string; end: string | null; durationMs: number; reason: string | null }[];
+  incidents: {
+    start: string;
+    end: string | null;
+    durationMs: number;
+    reason: string | null;
+    note: string | null;
+    manual: boolean;
+    category: { name: string; color: string; planned: boolean } | null;
+  }[];
 };
 
 function StatusBar({ series }: { series: UptimeData['series'] }) {
@@ -177,6 +195,7 @@ export function Uptime() {
                   <th>{t('Started')}</th>
                   <th>{t('Duration')}</th>
                   <th>{t('Reason')}</th>
+                  <th>{t('Category')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -184,7 +203,11 @@ export function Uptime() {
                   <tr key={i.start}>
                     <td className="nowrap">{new Date(i.start).toLocaleString(locale())}</td>
                     <td className="nowrap">{i.end ? fmtDuration(i.durationMs) : <span className="status-pill down small"><span className="dot" /> {t('ongoing')}</span>}</td>
-                    <td className="muted">{i.reason && t(i.reason)}</td>
+                    <td className="muted">
+                      {i.manual ? t('Entered by hand') : i.reason && t(i.reason)}
+                      {i.note && <div className="incident-note">{i.note}</div>}
+                    </td>
+                    <td>{i.category ? <CategoryBadge {...i.category} /> : <span className="muted">–</span>}</td>
                   </tr>
                 ))}
               </tbody>

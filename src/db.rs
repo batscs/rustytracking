@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 
 use crate::error::AppError;
 
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS user (
@@ -238,6 +238,30 @@ const SCHEMA_V6: &str = "ALTER TABLE website ADD COLUMN share_pages TEXT;";
 /// NULL = dark theme / the visitor's browser language.
 const SCHEMA_V7: &str = "ALTER TABLE website ADD COLUMN share_theme TEXT; ALTER TABLE website ADD COLUMN share_lang TEXT;";
 
+/// v8: incident management. Incidents get a category and a note, and can be added by hand
+/// (e.g. planned maintenance). Categories are editable; `planned` ones (maintenance, false
+/// alarms ...) are not counted as unplanned downtime. Default names are English and are
+/// translated in the UI until someone renames them.
+const SCHEMA_V8: &str = r#"
+CREATE TABLE IF NOT EXISTS incident_category (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  color TEXT NOT NULL,
+  planned INTEGER NOT NULL DEFAULT 0,
+  position INTEGER NOT NULL DEFAULT 0
+);
+ALTER TABLE incident ADD COLUMN category_id INTEGER;
+ALTER TABLE incident ADD COLUMN note TEXT;
+ALTER TABLE incident ADD COLUMN manual INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS incident_started ON incident(started_at);
+INSERT INTO incident_category (name, color, planned, position) VALUES
+  ('Planned maintenance', '#3c7f71', 1, 0),
+  ('Security update', '#4f7cac', 1, 1),
+  ('Technical fault', '#c2553d', 0, 2),
+  ('Hosting / provider', '#c08a2e', 0, 3),
+  ('False alarm', '#8a8f98', 1, 4);
+"#;
+
 /// Live collection already drops them; Umami stored them, so imported data has them.
 pub const CLEAR_SELF_REFERRERS: &str = r#"
 UPDATE website_event SET referrer_domain = NULL
@@ -275,6 +299,9 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     }
     if version < 7 {
         conn.execute_batch(SCHEMA_V7)?;
+    }
+    if version < 8 {
+        conn.execute_batch(SCHEMA_V8)?;
     }
     if version < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;

@@ -1,0 +1,80 @@
+// Global overview, incident management and incident categories.
+export default {
+  // Navigation and pages
+  Incidents: 'Störungen',
+  'Incident categories': 'Störungskategorien',
+  'Outages found by uptime monitoring and entries made by hand': 'Vom Uptime-Monitoring erkannte Ausfälle und eigene Einträge',
+  '1 website combined': '1 Website zusammengefasst',
+  '{n} websites combined': '{n} Websites zusammengefasst',
+  'Traffic over time': 'Zugriffe im Zeitverlauf',
+  Total: 'Summe',
+  'By website': 'Nach Website',
+  'By category': 'Nach Kategorie',
+  'Visitors per website': 'Besucher je Website',
+  'Where visitors come from': 'Woher die Besucher kommen',
+  'No website is monitored yet.': 'Noch keine Website wird überwacht.',
+  'All {n} monitored websites are up': 'Alle {n} überwachten Websites sind erreichbar',
+  '{name} is down': '{name} ist nicht erreichbar',
+  'Unplanned incidents': 'Ungeplante Störungen',
+  'Unplanned downtime': 'Ungeplante Ausfallzeit',
+  'Expected downtime': 'Erwartete Ausfallzeit',
+  'Go to incidents': 'Zu den Störungen',
+
+  // Incidents page
+  'Add entry': 'Eintrag hinzufügen',
+  'All incidents': 'Alle Störungen',
+  Ongoing: 'Laufend',
+  Uncategorized: 'Ohne Kategorie',
+  Unplanned: 'Ungeplant',
+  Downtime: 'Ausfallzeit',
+  'Downtime over time': 'Ausfallzeit im Zeitverlauf',
+  'No incidents in this period.': 'Keine Störungen in diesem Zeitraum.',
+  Category: 'Kategorie',
+  'Assign…': 'Zuordnen …',
+  'Entered by hand': 'Manuell eingetragen',
+  'Found by uptime monitoring': 'Vom Uptime-Monitoring erkannt',
+  'Click an incident to assign a category and add a note.': 'Klicken Sie auf eine Störung, um eine Kategorie zuzuordnen und eine Notiz zu ergänzen.',
+  'Manage categories': 'Kategorien verwalten',
+  'Edit incident': 'Störung bearbeiten',
+  'For example a maintenance window or an outage the monitor did not catch. It can also lie in the future.':
+    'Zum Beispiel ein Wartungsfenster oder ein Ausfall, den das Monitoring nicht erkannt hat. Der Eintrag darf auch in der Zukunft liegen.',
+  Start: 'Beginn',
+  End: 'Ende',
+  'Leave the end empty while it is still going on.': 'Lassen Sie das Ende leer, solange es noch andauert.',
+  'Times measured by the monitor cannot be changed.': 'Vom Monitoring gemessene Zeiten lassen sich nicht ändern.',
+  Note: 'Notiz',
+  'e.g. security updates of the server, hosting provider outage …': 'z. B. Sicherheitsupdates am Server, Ausfall beim Hoster …',
+  'The note stays internal; public dashboards only show the category.': 'Die Notiz bleibt intern; öffentliche Dashboards zeigen nur die Kategorie.',
+  'Delete this incident? This cannot be undone.': 'Diese Störung löschen? Das lässt sich nicht rückgängig machen.',
+  expected: 'erwartet',
+  'Expected: not counted as unplanned downtime': 'Erwartet: zählt nicht als ungeplante Ausfallzeit',
+
+  // Categories
+  Expected: 'Erwartet',
+  Color: 'Farbe',
+  'New category': 'Neue Kategorie',
+  'e.g. DNS change': 'z. B. DNS-Umstellung',
+  '1 incident': '1 Störung',
+  '{n} incidents': '{n} Störungen',
+  'Delete “{name}”?': '„{name}“ löschen?',
+  'Delete “{name}”? {n} incidents become uncategorized.': '„{name}“ löschen? {n} Störungen sind dann ohne Kategorie.',
+  'Expected incidents (maintenance, updates, false alarms) are not counted as unplanned downtime.':
+    'Erwartete Störungen (Wartung, Updates, Fehlalarme) zählen nicht als ungeplante Ausfallzeit.',
+  'Categories sort incidents on the incidents page, e.g. planned maintenance or a technical fault. Incidents in an “expected” category are listed but not counted as unplanned downtime. Public dashboards show the category, never the note.':
+    'Kategorien ordnen Störungen ein, z. B. geplante Wartung oder technische Störung. Störungen in einer „erwarteten“ Kategorie werden aufgeführt, zählen aber nicht als ungeplante Ausfallzeit. Öffentliche Dashboards zeigen die Kategorie, nie die Notiz.',
+
+  // Default categories (stored in English until renamed)
+  'Planned maintenance': 'Geplante Wartung',
+  'Security update': 'Sicherheitsupdate',
+  'Technical fault': 'Technische Störung',
+  'Hosting / provider': 'Hosting / Provider',
+  'False alarm': 'Fehlalarm',
+
+  // Server messages
+  'Unknown category': 'Unbekannte Kategorie',
+  'Unknown website': 'Unbekannte Website',
+  'Start is required': 'Bitte einen Beginn angeben',
+  'The end must be after the start': 'Das Ende muss nach dem Beginn liegen',
+  'Name is required': 'Bitte einen Namen angeben',
+  'Invalid color': 'Ungültige Farbe',
+};

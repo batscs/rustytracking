@@ -3104,3 +3104,204 @@ code.block {
 .share-defaults select {
   width: auto;
 }
+
+/* Global overview */
+.uptime-glance {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  align-items: flex-start;
+}
+.glance-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.glance-ok,
+.glance-down {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  color: var(--text);
+}
+.glance-ok i,
+.glance-down i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--patina);
+  box-shadow: 0 0 0 4px var(--patina-faint);
+}
+.glance-down i {
+  background: var(--danger);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--danger) 18%, transparent);
+}
+.glance-numbers {
+  display: flex;
+  gap: 36px;
+}
+
+/* Incidents */
+.select-compact {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+}
+.category-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 10px 2px 8px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--text);
+  background: color-mix(in srgb, var(--cat) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cat) 35%, transparent);
+}
+.category-badge i,
+.chip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cat);
+  flex: none;
+}
+.category-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.category-filter .chip {
+  padding: 0 11px;
+  cursor: pointer;
+  color: var(--text-muted);
+  background: transparent;
+  border-color: var(--border);
+  font: inherit;
+  font-size: 12px;
+}
+.category-filter .chip.active {
+  color: var(--text);
+  background: var(--panel-2);
+  border-color: var(--border-strong);
+}
+.incident-table tbody tr td:first-child {
+  box-shadow: inset 3px 0 0 var(--cat);
+}
+.incident-site {
+  font-weight: 500;
+}
+.incident-note {
+  margin-top: 3px;
+  color: var(--text);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+}
+.incident-summary {
+  display: flex;
+  flex-direction: column;
+}
+.incident-summary-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 80px 110px 110px;
+  gap: 12px;
+  align-items: center;
+  padding: 9px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+.incident-summary-row.three {
+  grid-template-columns: minmax(0, 1fr) 80px 110px;
+}
+.incident-summary-row:last-child {
+  border-bottom: 0;
+}
+a.incident-summary-row:hover,
+button.incident-summary-row:hover {
+  background: var(--panel-2);
+  cursor: pointer;
+}
+.incident-summary-row.head {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding-top: 0;
+}
+.incident-summary-row .num,
+.incident-summary-row.head span:not(:first-child) {
+  text-align: right;
+}
+.incident-summary-row .bad {
+  color: var(--danger);
+}
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.incident-form .incident-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.incident-form textarea {
+  resize: vertical;
+}
+.incident-form .grow,
+.modal-actions .grow {
+  flex: 1;
+}
+.modal-actions {
+  margin-top: 6px;
+}
+
+/* Incident categories (settings) */
+.category-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.category-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.category-row input[type='color'] {
+  width: 36px;
+  height: 32px;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  cursor: pointer;
+}
+.category-row .category-name {
+  flex: 1;
+  min-width: 180px;
+}
+.category-row label.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-weight: 400;
+}
+.category-row .error-message {
+  flex-basis: 100%;
+}
+.category-row > .muted.small {
+  min-width: 92px;
+}
