@@ -77,8 +77,8 @@ export default {
   'No websites yet.': 'Noch keine Websites.',
 
   // Websites list
-  '1 website · last 24 hours': '1 Website · letzte 24 Stunden',
-  '{n} websites · last 24 hours': '{n} Websites · letzte 24 Stunden',
+  '1 website · last 7 days': '1 Website · letzte 7 Tage',
+  '{n} websites · last 7 days': '{n} Websites · letzte 7 Tage',
   Search: 'Suchen',
   'Add website': 'Website hinzufügen',
   'Add your first website': 'Fügen Sie Ihre erste Website hinzu',

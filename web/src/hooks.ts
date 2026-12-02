@@ -42,14 +42,15 @@ export function parseFilterValue(raw: string): { operator: string; value: string
   return m ? { operator: m[1], value: m[2] } : { operator: 'eq', value: raw };
 }
 
-const DEFAULT_RANGE = '24hour';
+/** Fresh visits start at 30 days; a range picked in this tab is kept while navigating. */
+const DEFAULT_RANGE = '30day';
 
 /** Pass as website id for pages that span every website (global overview, incidents). */
 export const ALL_WEBSITES = '*';
 
 function storedRange() {
   try {
-    return localStorage.getItem('rt.range') || DEFAULT_RANGE;
+    return sessionStorage.getItem('rt.range') || DEFAULT_RANGE;
   } catch {
     return DEFAULT_RANGE;
   }
@@ -87,7 +88,7 @@ export function useDashboard(websiteId?: string) {
   const setRange = useCallback(
     (v: string) => {
       try {
-        if (!v.startsWith('range:')) localStorage.setItem('rt.range', v);
+        if (!v.startsWith('range:')) sessionStorage.setItem('rt.range', v);
       } catch {
         /* ignore */
       }

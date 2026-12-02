@@ -1462,7 +1462,8 @@ pre.code {
 /* ---------- Login ---------- */
 
 .login-page {
-  min-height: 100vh;
+  /* Divide the large-screen zoom out of 100vh, otherwise the page scrolls. */
+  min-height: calc(100vh / var(--zoom));
   display: flex;
   align-items: center;
   justify-content: center;

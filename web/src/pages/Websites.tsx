@@ -27,7 +27,7 @@ type Point = { x: string; y: number };
 type Stats = { visitors: number; pageviews: number; comparison?: { visitors: number; pageviews: number } };
 type SiteData = { stats?: Stats; online?: number };
 
-/** Small 24h area line of visitors per hour. */
+/** Small 7-day area line of visitors per hour. */
 function Sparkline({ websiteId, startAt, endAt }: { websiteId: string; startAt: number; endAt: number }) {
   const { data } = useApi<{ sessions: Point[] }>(`/websites/${websiteId}/pageviews`, {
     startAt,
@@ -78,7 +78,7 @@ type SiteSortKey = (typeof SITE_SORT_KEYS)[number];
 
 export function Websites() {
   const { data, loading, error } = useApi<{ data: Website[] }>('/websites', { pageSize: 500 });
-  const range = useMemo(() => parseRange('24hour'), []);
+  const range = useMemo(() => parseRange('7day'), []);
   const [search, setSearch] = useState('');
   const [sites, setSites] = useState<Record<string, SiteData>>({});
   const { sort, toggle } = useSort<SiteSortKey>('rt.sort.websites', { key: 'name', dir: 'asc' }, SITE_SORT_KEYS);
@@ -114,7 +114,7 @@ export function Websites() {
           switch (sort.key) {
             case 'name':
               return w.name;
-            // The sparkline shows the last 24 hours of visitors.
+            // The sparkline shows the last 7 days of visitors.
             case 'trend':
             case 'visitors':
               return st?.visitors;
@@ -149,7 +149,7 @@ export function Websites() {
       <div className="sites-top">
         <h1>{t('Websites')}</h1>
         <span className="muted">
-          {count === 1 ? t('1 website · last 24 hours') : t('{n} websites · last 24 hours', { n: count })}
+          {count === 1 ? t('1 website · last 7 days') : t('{n} websites · last 7 days', { n: count })}
         </span>
         <input className="search-input" placeholder={t('Search')} value={search} onChange={e => setSearch(e.target.value)} />
         {canEdit() && (
@@ -200,7 +200,7 @@ export function Websites() {
           <div className="sites-head">
             <span />
             <SortHeader label={t('Website')} k="name" sort={sort} onSort={toggle} />
-            <SortHeader label={t('Last 24 hours')} k="trend" sort={sort} onSort={toggle} numeric />
+            <SortHeader label={t('Last 7 days')} k="trend" sort={sort} onSort={toggle} numeric />
             <SortHeader label={t('Visitors')} k="visitors" sort={sort} onSort={toggle} numeric />
             <SortHeader label={t('Views')} k="views" sort={sort} onSort={toggle} numeric />
             <SortHeader label={t('Change')} k="change" sort={sort} onSort={toggle} numeric />
