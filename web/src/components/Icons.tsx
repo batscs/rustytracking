@@ -100,6 +100,16 @@ export const IconLogout = () => (
     <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10" />
   </Svg>
 );
+export const IconMenu = () => (
+  <Svg size={22}>
+    <path d="M4 7h16M4 12h16M4 17h16" />
+  </Svg>
+);
+export const IconClose = () => (
+  <Svg size={22}>
+    <path d="M6 6l12 12M18 6 6 18" />
+  </Svg>
+);
 export const IconChevron = () => (
   <Svg size={16}>
     <path d="m8 10 4 4 4-4" />

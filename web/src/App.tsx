@@ -4,6 +4,8 @@ import { User, canEdit, get, getStoredUser, getToken, makeAppIcon, post, refresh
 import { Brand } from './components/Brand';
 import {
   IconChevron,
+  IconClose,
+  IconMenu,
   IconDashboard,
   IconIncident,
   IconGoal,
@@ -121,16 +123,28 @@ function Sidebar({ user }: { user: User | null }) {
   const navigate = useNavigate();
   const match = useMatch('/websites/:websiteId/*');
   const websiteId = match?.params.websiteId;
+  // Phones: a website's pages live in a full-screen menu behind a burger button.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const { pathname } = useLocation();
+  useEffect(() => setMenuOpen(false), [pathname]);
+  useEffect(() => {
+    document.body.classList.toggle('menu-open', menuOpen);
+    return () => document.body.classList.remove('menu-open');
+  }, [menuOpen]);
 
   return (
     <aside className="sidebar">
+      {websiteId && (
+        <button className="side-burger" onClick={() => setMenuOpen(o => !o)} aria-label={t('Menu')} aria-expanded={menuOpen}>
+          {menuOpen ? <IconClose /> : <IconMenu />}
+        </button>
+      )}
       <Link to="/overview" className="brand">
         <Brand size={28} />
       </Link>
 
       {websiteId ? (
-        // On phones this becomes a swipeable row of pages under the top bar.
-        <div className="side-website">
+        <div className={`side-website${menuOpen ? ' open' : ''}`}>
           <Link to="/websites" className="side-back">
             <IconChevron /> {t('All websites')}
           </Link>
@@ -225,12 +239,12 @@ function Shell() {
       .then(refreshBranding)
       .catch(() => {});
   }, [user?.isAdmin, brand]);
-  // On phones the website pages and settings sections are swipeable rows; keep the current one in view.
+  // On phones the settings sections are a swipeable row; keep the current one in view.
   useEffect(() => {
     if (!window.matchMedia('(max-width: 860px)').matches) return;
-    for (const sel of ['.side-website .nav-item.active', '.settings-nav .active']) {
+    for (const sel of ['.settings-nav .active']) {
       const el = document.querySelector<HTMLElement>(sel);
-      const row = el?.parentElement?.closest<HTMLElement>('.side-website, .settings-nav');
+      const row = el?.parentElement?.closest<HTMLElement>('.settings-nav');
       if (el && row) row.scrollTo({ left: el.offsetLeft - row.clientWidth / 2 + el.offsetWidth / 2 });
     }
   }, [pathname]);

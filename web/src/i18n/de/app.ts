@@ -14,6 +14,7 @@ export default {
   'Site settings': 'Website-Einstellungen',
   'All websites': 'Alle Websites',
   Sharing: 'Freigaben',
+  Menu: 'Menü',
   Settings: 'Einstellungen',
   Account: 'Konto',
   Profile: 'Profil',

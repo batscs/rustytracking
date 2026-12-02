@@ -3360,7 +3360,8 @@ button.incident-summary-row:hover {
   gap: 18px;
   min-height: 0;
 }
-.mobile-tabs {
+.mobile-tabs,
+.side-burger {
   display: none;
 }
 
@@ -3368,6 +3369,7 @@ button.incident-summary-row:hover {
 @media (max-width: 860px) {
   :root {
     --tabbar-h: 58px;
+    --topbar-h: calc(54px + env(safe-area-inset-top));
   }
   body {
     -webkit-tap-highlight-color: transparent;
@@ -3385,13 +3387,13 @@ button.incident-summary-row:hover {
     width: auto;
     height: auto;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 0;
-    padding: calc(8px + env(safe-area-inset-top)) 12px 8px 14px;
-    background: color-mix(in srgb, var(--bg) 88%, transparent);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    height: var(--topbar-h);
+    padding: env(safe-area-inset-top) 12px 0 14px;
+    /* Solid, no backdrop-filter: that would trap the fixed burger menu inside the bar. */
+    background: var(--bg);
     border-bottom: 1px solid var(--border);
   }
   .brand {
@@ -3406,7 +3408,7 @@ button.incident-summary-row:hover {
   }
   .side-bottom {
     margin: 0;
-    grid-column: 2;
+    grid-column: 3;
     grid-row: 1;
   }
   .side-user {
@@ -3425,49 +3427,85 @@ button.incident-summary-row:hover {
     min-width: 200px;
   }
 
-  .side-website {
-    grid-column: 1 / -1;
-    flex-direction: row;
+  /* Burger: a website's pages open as a full-screen menu; the tab bar stays visible. */
+  .side-burger {
+    grid-column: 1;
+    grid-row: 1;
+    display: flex;
     align-items: center;
-    gap: 6px;
-    margin: 8px -12px 0 -14px;
-    padding: 0 14px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    scroll-snap-type: x proximity;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    margin: 0 8px 0 -6px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--text);
   }
-  .side-website::-webkit-scrollbar {
+  .side-burger:active {
+    background: var(--panel-2);
+  }
+  .sidebar > .brand {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .side-website {
     display: none;
   }
-  .side-website .side-group {
-    display: contents;
+  .side-website.open {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: var(--topbar-h);
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    z-index: 39;
+    padding: 16px 16px 24px;
+    overflow-y: auto;
+    background: var(--bg);
+    animation: menu-in 0.16s ease-out;
   }
-  .side-site,
-  .nav-section {
-    display: none;
+  @keyframes menu-in {
+    from {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
   }
-  .side-back,
-  .side-website .nav-item {
-    flex: none;
-    margin: 0;
-    align-self: center;
-    padding: 6px 12px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    font-size: 13px;
-    white-space: nowrap;
-    scroll-snap-align: start;
+  .side-website.open .side-back {
+    margin: 0 0 8px;
+    font-size: 14px;
   }
-  .side-back {
-    padding-left: 8px;
+  .side-website.open .side-group {
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 2px;
   }
-  .side-website .nav-item svg {
-    display: none;
+  .side-website.open .side-site {
+    display: flex;
+    padding: 4px 8px 10px;
+    font-size: 17px;
+    font-weight: 600;
   }
-  .side-website .nav-item.active {
-    background: var(--text);
-    border-color: var(--text);
-    color: var(--bg);
+  .side-website.open .nav-section {
+    display: block;
+    padding: 14px 8px 6px;
+  }
+  .side-website.open .nav-item {
+    padding: 12px 10px;
+    font-size: 16px;
+    gap: 14px;
+    border-radius: 10px;
+  }
+  .side-website.open .nav-item svg {
+    width: 20px;
+    height: 20px;
+  }
+  body.menu-open {
+    overflow: hidden;
   }
 
   /* Content: full width, room for the tab bar. */
@@ -3745,5 +3783,37 @@ button.incident-summary-row:hover {
     width: calc(100vw - 16px);
     max-width: none;
     max-height: calc(100vh - 16px);
+  }
+}
+
+/* ---------- Phones: calmer metrics and charts ---------- */
+@media (max-width: 860px) {
+  /* Key figures in an even three-column grid; the change sits under each value. */
+  .metrics-bar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px 12px;
+    padding: 16px 0;
+  }
+  .metric-card {
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+  }
+  .metric-card-value {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    font-size: 21px;
+  }
+  .metric-card-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Charts at about half height: enough to read the trend. */
+  .chart {
+    max-height: 190px;
   }
 }
