@@ -818,7 +818,7 @@ function IntervalInput({ value, onChange, min, max }: { value: number; onChange:
         type="range"
         min={Math.log(min)}
         max={Math.log(max)}
-        step={0.01}
+        step="any"
         value={Math.log(value)}
         onChange={e => {
           const s = Math.exp(Number(e.target.value));
