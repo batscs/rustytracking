@@ -1,7 +1,7 @@
 import { SortHeader, compareBy, useSort } from '../components/Sort';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { get, useApi } from '../api';
+import { canEdit, get, useApi } from '../api';
 import { Empty, ErrorMessage, Favicon, Loading } from '../components/ui';
 import { formatLongNumber, formatNumber } from '../format';
 import { TIMEZONE, buckets, parseRange } from '../dates';
@@ -152,9 +152,11 @@ export function Websites() {
           {count === 1 ? t('1 website · last 24 hours') : t('{n} websites · last 24 hours', { n: count })}
         </span>
         <input className="search-input" placeholder={t('Search')} value={search} onChange={e => setSearch(e.target.value)} />
-        <Link className="button primary" to="/settings/websites?add=1">
-          {t('Add website')}
-        </Link>
+        {canEdit() && (
+          <Link className="button primary" to="/settings/websites?add=1">
+            {t('Add website')}
+          </Link>
+        )}
       </div>
 
       {count > 0 && (
@@ -184,7 +186,13 @@ export function Websites() {
       {!data && loading && <Loading />}
       {data && count === 0 && (
         <Empty>
-          {t('No websites yet.')} <Link to="/settings/websites?add=1">{t('Add your first website')}</Link>.
+          {canEdit() ? (
+            <>
+              {t('No websites yet.')} <Link to="/settings/websites?add=1">{t('Add your first website')}</Link>.
+            </>
+          ) : (
+            t('No websites have been shared with you yet.')
+          )}
         </Empty>
       )}
       {list.length > 0 && (

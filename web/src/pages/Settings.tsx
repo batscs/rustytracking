@@ -1,10 +1,12 @@
 import { LANGS, Lang, Theme, getLang, getTheme, locale, setLang, setTheme, t } from '../i18n';
 import { FormEvent, Fragment, ReactNode, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ApiError, User, del, getStoredUser, post, refreshBranding, setAuth, useApi, useBranding } from '../api';
+import { ApiError, del, getStoredUser, post, refreshBranding, setAuth, useApi, useBranding } from '../api';
 import { CopyField, Empty, ErrorMessage, Loading, Modal } from '../components/ui';
 import type { Goal } from './Conversions';
 import type { Website } from './Websites';
+
+export { UsersSettings } from './Users';
 
 export function SettingsLayout() {
   const user = getStoredUser();
@@ -15,9 +17,11 @@ export function SettingsLayout() {
       </div>
       <div className="settings-layout">
         <nav className="settings-nav">
-          <NavLink to="/settings/websites" className="nav-item">
-            {t('Websites')}
-          </NavLink>
+          {user?.isAdmin && (
+            <NavLink to="/settings/websites" className="nav-item">
+              {t('Websites')}
+            </NavLink>
+          )}
           {user?.isAdmin && (
             <NavLink to="/settings/users" className="nav-item">
               {t('Users')}
@@ -627,112 +631,6 @@ export function WebsiteSettings() {
         </Modal>
       )}
     </div>
-  );
-}
-
-export function UsersSettings() {
-  const { data, error, reload } = useApi<{ data: User[] }>('/users');
-  const [editing, setEditing] = useState<Partial<User> | null>(null);
-  const me = getStoredUser();
-  return (
-    <div>
-      <div className="section-header">
-        <h2>{t('Users')}</h2>
-        <button className="button primary" onClick={() => setEditing({ role: 'user' })}>
-          {t('+ Add user')}
-        </button>
-      </div>
-      <ErrorMessage error={error} />
-      {!data && <Loading />}
-      {data && (
-        <table className="table">
-          <thead>
-            <tr>
-              <th>{t('Username')}</th>
-              <th>{t('Role')}</th>
-              <th>{t('Created')}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {data.data.map(u => (
-              <tr key={u.id}>
-                <td>{u.username}</td>
-                <td>{roleLabel(u.role)}</td>
-                <td className="muted">{new Date(u.createdAt).toLocaleDateString(locale())}</td>
-                <td className="right nowrap">
-                  <button className="button small" onClick={() => setEditing(u)}>
-                    {t('Edit')}
-                  </button>{' '}
-                  {u.id !== me?.id && (
-                    <button
-                      className="button small danger"
-                      onClick={async () => {
-                        if (confirm(t('Delete user {username}? Their websites are transferred to you.', { username: u.username }))) {
-                          await del(`/users/${u.id}`);
-                          reload();
-                        }
-                      }}
-                    >
-                      {t('Delete')}
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {editing && (
-        <Modal onClose={() => setEditing(null)}>
-          <UserForm
-            user={editing}
-            onDone={() => {
-              setEditing(null);
-              reload();
-            }}
-          />
-        </Modal>
-      )}
-    </div>
-  );
-}
-
-function UserForm({ user, onDone }: { user: Partial<User>; onDone: () => void }) {
-  const [username, setUsername] = useState(user.username ?? '');
-  const [password, setPassword] = useState('');
-  const [role, setRole] = useState(user.role ?? 'user');
-  const [error, setError] = useState('');
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    try {
-      await post(user.id ? `/users/${user.id}` : '/users', { username, password: password || undefined, role });
-      onDone();
-    } catch (err) {
-      setError(t((err as Error).message));
-    }
-  };
-  return (
-    <form className="form" onSubmit={submit}>
-      <h2>{user.id ? t('Edit user') : t('Add user')}</h2>
-      <label>
-        {t('Username')}
-        <input value={username} onChange={e => setUsername(e.target.value)} required />
-      </label>
-      <label>
-        {t('Password')} {user.id && <span className="muted small">{t('(leave empty to keep)')}</span>}
-        <input type="password" value={password} onChange={e => setPassword(e.target.value)} required={!user.id} minLength={8} />
-      </label>
-      <label>
-        {t('Role')}
-        <select value={role} onChange={e => setRole(e.target.value)}>
-          <option value="user">{t('User — sees only own websites')}</option>
-          <option value="admin">{t('Admin — sees everything')}</option>
-        </select>
-      </label>
-      <ErrorMessage error={error ? new Error(error) : null} />
-      <button className="button primary">{t('Save')}</button>
-    </form>
   );
 }
 

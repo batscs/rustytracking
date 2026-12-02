@@ -32,6 +32,8 @@ pub fn router() -> Router<AppState> {
         // users (admin)
         .route("/api/users", get(users::list).post(users::create))
         .route("/api/users/{id}", post(users::update).delete(users::delete))
+        .route("/api/users/{id}/invite", post(users::invite))
+        .route("/api/invite/{token}", get(auth::invite_info).post(auth::accept_invite))
         // websites
         .route("/api/websites", get(websites::list).post(websites::create))
         .route("/api/me/websites", get(websites::list))

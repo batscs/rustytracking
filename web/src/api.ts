@@ -13,6 +13,10 @@ export function setShareToken(token: string | null) {
 export function isShared() {
   return shareToken !== null;
 }
+/** Only admins change websites (settings, goals, monitoring, sharing); other users read. */
+export function canEdit() {
+  return !isShared() && !!getStoredUser()?.isAdmin;
+}
 
 export function getToken(): string | null {
   try {

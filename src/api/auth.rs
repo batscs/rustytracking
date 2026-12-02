@@ -2,7 +2,7 @@
 //! HMAC-signed bearer tokens bound to the password hash.
 
 use axum::Json;
-use axum::extract::{FromRequestParts, State};
+use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -157,6 +157,66 @@ fn share_page_of(path: &str) -> Option<&'static str> {
 pub struct LoginBody {
     username: String,
     password: String,
+}
+
+const INVITE_TTL_MS: i64 = 7 * 24 * 3600 * 1000;
+
+/// A link to set a password (invitation or reset). It is tied to the current password
+/// hash, so it stops working as soon as a password has been set with it.
+pub fn invite_token(state: &AppState, user_id: &str, hash: &str) -> String {
+    state.secrets.sign(&AuthClaims {
+        uid: user_id.to_string(),
+        pwd: pwd_fingerprint(hash),
+        exp: now_ms() + INVITE_TTL_MS,
+        t: "i".into(),
+    })
+}
+
+async fn invited_user(state: &AppState, token: &str) -> Result<(AuthUser, String), AppError> {
+    let invalid = || AppError::bad_request("This link is invalid or has expired.").with_code("invite-invalid");
+    let claims: AuthClaims = state.secrets.verify(token.trim()).ok_or_else(invalid)?;
+    if claims.t != "i" || claims.exp < now_ms() {
+        return Err(invalid());
+    }
+    let uid = claims.uid.clone();
+    match state.db.run(move |conn| Ok(load_user(conn, &uid)?)).await? {
+        Some((user, hash)) if pwd_fingerprint(&hash) == claims.pwd => Ok((user, hash)),
+        _ => Err(invalid()),
+    }
+}
+
+/// Who an invitation link is for (shown on the "set your password" page).
+pub async fn invite_info(State(state): State<AppState>, Path(token): Path<String>) -> ApiResult<Json<Value>> {
+    let (user, _) = invited_user(&state, &token).await?;
+    Ok(Json(json!({ "username": user.username })))
+}
+
+#[derive(Deserialize)]
+pub struct SetPasswordBody {
+    password: String,
+}
+
+/// Sets the password from an invitation link and logs the user in.
+pub async fn accept_invite(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+    Json(body): Json<SetPasswordBody>,
+) -> ApiResult<Json<Value>> {
+    let (user, _) = invited_user(&state, &token).await?;
+    if body.password.len() < 8 {
+        return Err(AppError::bad_request("Password must be at least 8 characters"));
+    }
+    let hash = hash_password(&body.password)?;
+    let (id, h) = (user.id.clone(), hash.clone());
+    state
+        .db
+        .run(move |conn| {
+            conn.execute("UPDATE user SET password = ?2, updated_at = ?3 WHERE user_id = ?1", rusqlite::params![id, h, now_ms()])?;
+            Ok(())
+        })
+        .await?;
+    let token = issue_token(&state, &user, &hash);
+    Ok(Json(json!({ "token": token, "user": user.to_json() })))
 }
 
 fn issue_token(state: &AppState, user: &AuthUser, hash: &str) -> String {

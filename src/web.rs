@@ -61,8 +61,9 @@ pub async fn static_handler(uri: Uri) -> Response {
             return r;
         }
         // Missing static files should 404 instead of returning the app shell.
+        // (Invitation links carry a signed token with dots, so they are always app pages.)
         let last = path.rsplit('/').next().unwrap_or("");
-        if last.contains('.') {
+        if last.contains('.') && !path.starts_with("invite/") {
             return StatusCode::NOT_FOUND.into_response();
         }
     }

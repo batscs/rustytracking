@@ -28,8 +28,8 @@ struct Site {
 
 fn visible_sites(conn: &rusqlite::Connection, admin: bool, uid: &str) -> rusqlite::Result<Vec<Site>> {
     let mut stmt = conn.prepare(
-        "SELECT id, website_id, name, domain, reset_at FROM website
-         WHERE deleted_at IS NULL AND pending = 0 AND (?1 OR user_id = ?2) ORDER BY name COLLATE NOCASE",
+        "SELECT w.id, w.website_id, w.name, w.domain, w.reset_at FROM website w
+         WHERE w.deleted_at IS NULL AND w.pending = 0 AND (?1 OR w.user_id = ?2 OR w.id IN (SELECT website_id FROM website_user WHERE user_id = ?2)) ORDER BY w.name COLLATE NOCASE",
     )?;
     stmt.query_map(params![admin, uid], |r| {
         Ok(Site { id: r.get(0)?, uuid: r.get(1)?, name: r.get(2)?, domain: r.get(3)?, reset_at: r.get(4)? })
@@ -118,7 +118,7 @@ pub async fn overview(State(state): State<AppState>, user: AuthUser, Query(q): Q
             // Monitoring at a glance: sites that are down right now and incidents in the range.
             let mut stmt = conn.prepare(
                 "SELECT w.website_id, w.name, i.started_at FROM incident i JOIN website w ON w.id = i.website_id
-                 WHERE i.ended_at IS NULL AND w.deleted_at IS NULL AND (?1 OR w.user_id = ?2) ORDER BY i.started_at",
+                 WHERE i.ended_at IS NULL AND w.deleted_at IS NULL AND (?1 OR w.user_id = ?2 OR w.id IN (SELECT website_id FROM website_user WHERE user_id = ?2)) ORDER BY i.started_at",
             )?;
             let down = stmt
                 .query_map(params![admin, uid], |r| {
@@ -129,14 +129,14 @@ pub async fn overview(State(state): State<AppState>, user: AuthUser, Query(q): Q
                 "SELECT count(*), coalesce(sum(min(coalesce(i.ended_at, ?4), ?4) - max(i.started_at, ?3)), 0)
                  FROM incident i JOIN website w ON w.id = i.website_id
                  LEFT JOIN incident_category c ON c.id = i.category_id
-                 WHERE w.deleted_at IS NULL AND (?1 OR w.user_id = ?2)
+                 WHERE w.deleted_at IS NULL AND (?1 OR w.user_id = ?2 OR w.id IN (SELECT website_id FROM website_user WHERE user_id = ?2))
                    AND i.started_at <= ?4 AND coalesce(i.ended_at, ?4) >= ?3 AND coalesce(c.planned, 0) = 0",
                 params![admin, uid, f.start, f.end.min(now_ms())],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
             let monitored: i64 = conn.query_row(
                 "SELECT count(*) FROM monitor m JOIN website w ON w.id = m.website_id
-                 WHERE m.uptime_on = 1 AND w.deleted_at IS NULL AND (?1 OR w.user_id = ?2)",
+                 WHERE m.uptime_on = 1 AND w.deleted_at IS NULL AND (?1 OR w.user_id = ?2 OR w.id IN (SELECT website_id FROM website_user WHERE user_id = ?2))",
                 params![admin, uid],
                 |r| r.get(0),
             )?;
@@ -167,7 +167,7 @@ pub async fn daterange(State(state): State<AppState>, user: AuthUser) -> ApiResu
         .run(move |conn| {
             Ok(conn.query_row(
                 "SELECT min(e.created_at), max(e.created_at) FROM website_event e JOIN website w ON w.id = e.website_id
-                 WHERE w.deleted_at IS NULL AND w.pending = 0 AND (?1 OR w.user_id = ?2) AND e.created_at >= coalesce(w.reset_at, 0)",
+                 WHERE w.deleted_at IS NULL AND w.pending = 0 AND (?1 OR w.user_id = ?2 OR w.id IN (SELECT website_id FROM website_user WHERE user_id = ?2)) AND e.created_at >= coalesce(w.reset_at, 0)",
                 params![admin, uid],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?)

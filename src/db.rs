@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 
 use crate::error::AppError;
 
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS user (
@@ -242,6 +242,18 @@ const SCHEMA_V7: &str = "ALTER TABLE website ADD COLUMN share_theme TEXT; ALTER 
 /// (e.g. planned maintenance). Categories are editable; `planned` ones (maintenance, false
 /// alarms ...) are not counted as unplanned downtime. Default names are English and are
 /// translated in the UI until someone renames them.
+/// v9: read-only access of users to websites (besides the owner) and an e-mail address
+/// for invitations.
+const SCHEMA_V9: &str = r#"
+CREATE TABLE IF NOT EXISTS website_user (
+  website_id INTEGER NOT NULL,
+  user_id TEXT NOT NULL,
+  PRIMARY KEY (website_id, user_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS website_user_user ON website_user(user_id);
+ALTER TABLE user ADD COLUMN email TEXT;
+"#;
+
 const SCHEMA_V8: &str = r#"
 CREATE TABLE IF NOT EXISTS incident_category (
   id INTEGER PRIMARY KEY,
@@ -302,6 +314,9 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     }
     if version < 8 {
         conn.execute_batch(SCHEMA_V8)?;
+    }
+    if version < 9 {
+        conn.execute_batch(SCHEMA_V9)?;
     }
     if version < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;

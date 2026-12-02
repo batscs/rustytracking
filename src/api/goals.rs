@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::analytics::classify_channel;
 use super::auth::{AuthUser, iso};
 use super::filters::Filters;
-use super::websites::website_for;
+use super::websites::{website_admin, website_for};
 use crate::db::now_ms;
 use crate::error::{ApiResult, AppError};
 use crate::state::AppState;
@@ -73,7 +73,7 @@ fn validate(body: GoalBody) -> Result<Goal, AppError> {
 }
 
 pub async fn create(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>, Json(body): Json<GoalBody>) -> ApiResult<Json<Value>> {
-    let website = website_for(&state, &user, &id)?;
+    let website = website_admin(&state, &user, &id)?;
     let goal = validate(body)?;
     let wid = website.id;
     let now = now_ms();
@@ -104,7 +104,7 @@ pub async fn create(State(state): State<AppState>, user: AuthUser, Path(id): Pat
 }
 
 pub async fn delete(State(state): State<AppState>, user: AuthUser, Path((id, gid)): Path<(String, String)>) -> ApiResult<Json<Value>> {
-    let website = website_for(&state, &user, &id)?;
+    let website = website_admin(&state, &user, &id)?;
     let wid = website.id;
     let n = state
         .db

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { isShared, useApi } from '../api';
+import { canEdit, useApi } from '../api';
 import { MetricsBar } from '../components/metrics';
 import { Empty, Loading, Tabs } from '../components/ui';
 import { MetricLabel, formatLongNumber } from '../format';
@@ -66,7 +66,7 @@ export function Conversions() {
         <section className="panel">
           <Empty>
             <p>{t('No goals yet. Mark a custom event (e.g. a contact form submit) or a page (e.g. /thank-you) as a conversion.')}</p>
-            {!isShared() && (
+            {canEdit() && (
               <Link className="button" to={`/websites/${websiteId}/settings?tab=goals`}>
                 {t('Set up goals')}
               </Link>
@@ -91,7 +91,7 @@ export function Conversions() {
         <section className="panel">
           <div className="panel-head">
             <h2 className="panel-title">{t('Goals')}</h2>
-            {!isShared() && (
+            {canEdit() && (
               <Link className="button small" to={`/websites/${websiteId}/settings?tab=goals`}>
                 {t('Edit goals')}
               </Link>

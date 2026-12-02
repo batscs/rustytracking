@@ -17,12 +17,20 @@ pub fn website_for(state: &AppState, user: &AuthUser, id: &str) -> Result<Websit
     if let Some(shared) = &user.share {
         return if *shared == w.uuid { Ok(w) } else { Err(AppError::unauthorized()) };
     }
-    if user.is_admin() || w.user_id.as_deref() == Some(user.id.as_str()) {
+    if user.is_admin() || w.user_id.as_deref() == Some(user.id.as_str()) || w.viewers.iter().any(|v| *v == user.id) {
         Ok(w)
     } else {
         Err(AppError::unauthorized())
     }
 }
+
+/// Changing a website (settings, goals, monitoring, sharing) is for admins only; other
+/// users have read-only access to the websites assigned to them.
+pub fn website_admin(state: &AppState, user: &AuthUser, id: &str) -> Result<WebsiteInfo, AppError> {
+    let w = website_for(state, user, id)?;
+    if user.share.is_none() && user.is_admin() { Ok(w) } else { Err(AppError::unauthorized()) }
+}
+
 
 const COLUMNS: &str = "website_id, name, domain, share_id, reset_at, user_id, created_at, updated_at, allowed_domains, pending,
     coalesce((SELECT uptime_on FROM monitor m WHERE m.website_id = website.id), 0),
@@ -63,7 +71,7 @@ pub async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query
     let out = state
         .db
         .run(move |conn| {
-            let cond = "deleted_at IS NULL AND pending = 0 AND (?1 OR user_id = ?2 OR website_id = ?6) AND (name LIKE ?3 OR coalesce(domain, '') LIKE ?3)";
+            let cond = "deleted_at IS NULL AND pending = 0 AND (?1 OR user_id = ?2 OR website_id = ?6 OR id IN (SELECT website_id FROM website_user WHERE user_id = ?2)) AND (name LIKE ?3 OR coalesce(domain, '') LIKE ?3)";
             let count: i64 =
                 conn.query_row(&format!("SELECT count(*) FROM website WHERE {cond}"), params![admin, uid, search, 0, 0, shared], |r| r.get(0))?;
             let mut stmt = conn.prepare(&format!(
@@ -119,6 +127,9 @@ fn clean_domain(d: &str) -> String {
 }
 
 pub async fn create(State(state): State<AppState>, user: AuthUser, Json(body): Json<WebsiteBody>) -> ApiResult<Json<Value>> {
+    if user.share.is_some() || !user.is_admin() {
+        return Err(AppError::unauthorized());
+    }
     let name = body.name.clone().map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).ok_or_else(|| AppError::bad_request("Name is required"))?;
     let id = match body.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(id) => uuid::Uuid::parse_str(id).map_err(|_| AppError::bad_request("Invalid website id"))?.to_string(),
@@ -186,7 +197,7 @@ pub async fn update(
     Path(id): Path<String>,
     Json(body): Json<WebsiteBody>,
 ) -> ApiResult<Json<Value>> {
-    let w = website_for(&state, &user, &id)?;
+    let w = website_admin(&state, &user, &id)?;
     let name = body.name.clone().map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
     let domain = body.domain.as_deref().map(clean_domain);
     let allowed = allowed_to_string(&body.allowed_domains);
@@ -270,7 +281,7 @@ pub async fn update(
 }
 
 pub async fn delete(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let w = website_for(&state, &user, &id)?;
+    let w = website_admin(&state, &user, &id)?;
     let wid = w.id;
     state
         .db
@@ -286,7 +297,7 @@ pub async fn delete(State(state): State<AppState>, user: AuthUser, Path(id): Pat
 }
 
 pub async fn reset(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let w = website_for(&state, &user, &id)?;
+    let w = website_admin(&state, &user, &id)?;
     let wid = w.id;
     state
         .db
@@ -340,7 +351,7 @@ pub async fn approve(
     Path(id): Path<String>,
     Json(body): Json<WebsiteBody>,
 ) -> ApiResult<Json<Value>> {
-    let w = website_for(&state, &user, &id)?;
+    let w = website_admin(&state, &user, &id)?;
     let name = body.name.clone().map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
     let domain = body.domain.as_deref().map(clean_domain);
     let uid = user.id.clone();
@@ -362,7 +373,7 @@ pub async fn approve(
 /// Dismisses a discovered website: its data is deleted and the id is blocked from being
 /// rediscovered (it can still be added manually later).
 pub async fn dismiss(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let w = website_for(&state, &user, &id)?;
+    let w = website_admin(&state, &user, &id)?;
     let wid = w.id;
     state
         .db

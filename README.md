@@ -30,7 +30,8 @@ What is included: websites, overview (visitors, visits, views, bounce rate, visi
 duration, chart, pages/entry/exit/titles, referrers/channels/UTM, browsers/OS/devices/
 screens/languages, countries/regions/cities, world map, weekly heatmap), events with
 properties, sessions with per-visitor activity and properties, realtime, filters,
-date ranges with comparison, users, optional domain allow-list per website, data
+date ranges with comparison, a combined overview of all websites, users with read-only
+access to selected websites (invitation by e-mail), optional domain allow-list per website, data
 retention, conversion goals with attribution (channel, referrer, UTM, keyword,
 landing page), user journeys, public share links, white-label branding, uptime
 monitoring with downtime alerts (webhook, e-mail) and Google PageSpeed Insights
@@ -161,6 +162,17 @@ prevent.
   practices, SEO) and load metrics, every 30 s to 7 days, mobile and/or desktop. Needs
   a free Google API key. Only the scores and metrics are stored (~100 bytes per run);
   runs older than 14 days are thinned to one per day.
+* **Incidents**: every outage found by uptime monitoring, plus entries made by hand
+  (e.g. a maintenance window, also in the future), with a category and an internal note.
+  Categories and their colors are editable (Settings → Incident categories); "expected"
+  ones such as planned maintenance or false alarms do not count as unplanned downtime.
+  Shared dashboards show the category of an outage, never the note.
+* **Overview**: visitors, visits and views of all websites together, traffic over time
+  (total or per website), top referrers, countries and the uptime state at a glance.
+* **Users**: admins see and change everything. Other users only see the websites
+  assigned to them (Settings → Users), read-only, including their own overview and
+  incidents. A new user can get an invitation link to set their own password, sent by
+  e-mail with one click or copied by hand; or the admin simply sets a password.
 * **Sharing**: a public, read-only link per website (no sessions, no settings) that can
   be turned off or replaced at any time. Links live at `/dashboard/<name>`; the name can
   be chosen freely, and each link can hide pages (e.g. conversions or uptime) — hidden
@@ -236,6 +248,7 @@ GET  /api/realtime/:id                  GET  /api/share/:shareId
 GET  /api/websites/:id/conversions     GET  /api/websites/:id/journeys
 POST /api/reports/journey             (Umami-compatible journey report)
 GET  /api/websites/:id/uptime          GET  /api/websites/:id/pagespeed
+GET  /api/overview                     GET  /api/incidents
 ```
 
 Query parameters: `startAt`/`endAt` (ms) or `period` (`24h`, `7d`, `30d`, …),

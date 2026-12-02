@@ -57,7 +57,7 @@ pub async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query
             let mut stmt = conn.prepare(
                 "SELECT i.id, w.website_id, w.name, i.started_at, i.ended_at, i.reason, i.note, i.category_id, i.manual
                  FROM incident i JOIN website w ON w.id = i.website_id
-                 WHERE w.deleted_at IS NULL AND (?1 OR w.user_id = ?2)
+                 WHERE w.deleted_at IS NULL AND (?1 OR w.user_id = ?2 OR w.id IN (SELECT website_id FROM website_user WHERE user_id = ?2))
                    AND i.started_at <= ?4 AND coalesce(i.ended_at, ?5) >= ?3 AND (?6 = '' OR w.website_id = ?6)
                  ORDER BY i.started_at DESC LIMIT ?7",
             )?;
@@ -79,7 +79,7 @@ pub async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query
                 .collect::<Result<Vec<_>, _>>()?;
             let mut stmt = conn.prepare(
                 "SELECT w.website_id, w.name, coalesce(m.uptime_on, 0) FROM website w LEFT JOIN monitor m ON m.website_id = w.id
-                 WHERE w.deleted_at IS NULL AND w.pending = 0 AND (?1 OR w.user_id = ?2) ORDER BY w.name COLLATE NOCASE",
+                 WHERE w.deleted_at IS NULL AND w.pending = 0 AND (?1 OR w.user_id = ?2 OR w.id IN (SELECT website_id FROM website_user WHERE user_id = ?2)) ORDER BY w.name COLLATE NOCASE",
             )?;
             let websites = stmt
                 .query_map(params![admin, uid], |r| {

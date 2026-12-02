@@ -3305,3 +3305,38 @@ button.incident-summary-row:hover {
 .category-row > .muted.small {
   min-width: 92px;
 }
+
+/* Users */
+.users-table .user-sites {
+  max-width: 360px;
+  color: var(--text-muted);
+}
+.user-form {
+  min-width: min(640px, 100%);
+}
+.user-site-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px 16px;
+  max-height: 240px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+.user-site-picker label.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 400;
+}
+.user-form .row .grow {
+  flex: 1;
+}
+.invite-title {
+  margin: 0 0 4px;
+  font-size: 18px;
+  text-align: center;
+}

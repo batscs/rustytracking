@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::auth::{AuthUser, iso};
-use super::websites::website_for;
+use super::websites::{website_admin, website_for};
 use crate::db::{self, now_ms};
 use crate::error::{ApiResult, AppError};
 use crate::monitor::{self as mon, Alert};
@@ -87,7 +87,7 @@ pub struct MonitorBody {
 }
 
 pub async fn set_monitor(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>, Json(b): Json<MonitorBody>) -> ApiResult<Json<Value>> {
-    let w = website_for(&state, &user, &id)?;
+    let w = website_admin(&state, &user, &id)?;
     let url = b.url.trim().to_string();
     let parsed = url::Url::parse(&url).map_err(|_| AppError::bad_request("Enter a full URL, e.g. https://example.com"))?;
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
@@ -118,7 +118,7 @@ pub async fn set_monitor(State(state): State<AppState>, user: AuthUser, Path(id)
 }
 
 pub async fn run_pagespeed(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let w = website_for(&state, &user, &id)?;
+    let w = website_admin(&state, &user, &id)?;
     let wid = w.id;
     let exists: bool = state
         .db

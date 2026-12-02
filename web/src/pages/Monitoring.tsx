@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { isShared, post, useApi } from '../api';
+import { canEdit, post, useApi } from '../api';
 import { MetricsBar } from '../components/metrics';
 import { Empty, Loading, Tabs } from '../components/ui';
 import { useDashboard } from '../hooks';
@@ -34,7 +34,7 @@ function SetupHint({ websiteId, message }: { websiteId: string; message: string 
   return (
     <Empty>
       <p>{message}</p>
-      {!isShared() && (
+      {canEdit() && (
         <Link className="button" to={`/websites/${websiteId}/settings?tab=monitoring`}>
           {t('Set up monitoring')}
         </Link>
@@ -333,13 +333,13 @@ export function Performance() {
           <span className="muted">{t('Mobile')}</span>
         )}
         <span className="muted small">{latest ? t('Last measured {time}', { time: new Date(latest.t).toLocaleString(locale()) }) : t('No measurement in this period yet')}</span>
-        {!isShared() && (
+        {canEdit() && (
           <button className="button small" onClick={runNow} disabled={queued}>
             {queued ? t('Measuring…') : t('Measure now')}
           </button>
         )}
       </div>
-      {data.error && !isShared() && <div className="error-message">{t('Last PageSpeed run failed: {error}', { error: t(data.error) })}</div>}
+      {data.error && canEdit() && <div className="error-message">{t('Last PageSpeed run failed: {error}', { error: t(data.error) })}</div>}
 
       <div className="score-grid">
         {CATEGORIES.map(c => (

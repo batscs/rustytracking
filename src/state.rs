@@ -25,6 +25,8 @@ pub struct WebsiteInfo {
     pub share_pages: Option<Vec<String>>,
     /// Discovered via "discover website IDs" mode and not yet approved.
     pub pending: bool,
+    /// Users with read-only access besides the owner.
+    pub viewers: Vec<String>,
 }
 
 /// Pages of a website dashboard that can be hidden from a share link (overview always shows).
@@ -121,9 +123,18 @@ impl AppStateInner {
                             pending: r.get::<_, i64>(5)? != 0,
                             share_id: r.get(6)?,
                             share_pages: r.get::<_, Option<String>>(7)?.map(|s| parse_share_pages(&s)),
+                            viewers: Vec::new(),
                         })
                     })?
                     .collect::<Result<Vec<_>, _>>()?;
+                let mut rows = rows;
+                let mut stmt = conn.prepare("SELECT website_id, user_id FROM website_user")?;
+                let pairs = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?.collect::<Result<Vec<_>, _>>()?;
+                for (wid, uid) in pairs {
+                    if let Some(w) = rows.iter_mut().find(|w| w.id == wid) {
+                        w.viewers.push(uid);
+                    }
+                }
                 Ok(rows)
             })
             .await?;

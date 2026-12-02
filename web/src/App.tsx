@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom';
-import { User, get, getStoredUser, getToken, post, setAuth, useApi } from './api';
+import { User, canEdit, get, getStoredUser, getToken, post, setAuth, useApi } from './api';
 import { Brand } from './components/Brand';
 import {
   IconChevron,
@@ -28,6 +28,7 @@ import { Journeys } from './pages/Journeys';
 import { Performance, Uptime } from './pages/Monitoring';
 import { SharedShell } from './pages/Shared';
 import { Sharing } from './pages/Sharing';
+import { Invite } from './pages/Invite';
 import { Login } from './pages/Login';
 import { IncidentCategorySettings } from './pages/IncidentCategories';
 import { Incidents } from './pages/Incidents';
@@ -107,7 +108,7 @@ export function WebsiteNav({ websiteId, base, shared }: { websiteId: string; bas
           <IconPerformance /> {t('Performance')}
         </NavLink>
       )}
-      {!shared && (
+      {!shared && canEdit() && (
         <NavLink to={`/websites/${websiteId}/settings`} className="nav-item">
           <IconSettings /> {t('Site settings')}
         </NavLink>
@@ -145,9 +146,11 @@ function Sidebar({ user }: { user: User | null }) {
           <NavLink to="/incidents" className="nav-item">
             <IconIncident /> {t('Incidents')}
           </NavLink>
-          <NavLink to="/sharing" className="nav-item">
-            <IconShare /> {t('Sharing')}
-          </NavLink>
+          {user?.isAdmin && (
+            <NavLink to="/sharing" className="nav-item">
+              <IconShare /> {t('Sharing')}
+            </NavLink>
+          )}
           <NavLink to="/settings" className="nav-item">
             <IconSettings /> {t('Settings')}
           </NavLink>
@@ -246,10 +249,16 @@ function OldShareLink() {
   return <Navigate to={pathname.replace(/^\/share\//, '/dashboard/') + search} replace />;
 }
 
+/** Users without admin rights only have their profile in settings. */
+function SettingsHome() {
+  return <Navigate to={getStoredUser()?.isAdmin ? '/settings/websites' : '/settings/profile'} replace />;
+}
+
 export function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/invite/:token" element={<Invite />} />
       <Route path="/share/*" element={<OldShareLink />} />
       <Route path="/dashboard/:shareId" element={<SharedShell />} />
       <Route path="/dashboard/:shareId/:websiteId" element={<SharedShell />}>
@@ -287,7 +296,7 @@ export function App() {
           <Route path="realtime" element={<Realtime />} />
         </Route>
         <Route path="/settings" element={<SettingsLayout />}>
-          <Route index element={<Navigate to="/settings/websites" replace />} />
+          <Route index element={<SettingsHome />} />
           <Route path="websites" element={<WebsitesSettings />} />
           <Route path="websites/:websiteId" element={<OldSiteSettings />} />
           <Route path="users" element={<UsersSettings />} />
