@@ -30,6 +30,13 @@ export const IconEvents = () => (
     <path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" />
   </Svg>
 );
+export const IconGoal = () => (
+  <Svg>
+    <circle cx="12" cy="12" r="8.5" />
+    <circle cx="12" cy="12" r="4.5" />
+    <circle cx="12" cy="12" r="0.8" fill="currentColor" />
+  </Svg>
+);
 export const IconSessions = () => (
   <Svg>
     <circle cx="9" cy="8" r="3.5" />

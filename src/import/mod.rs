@@ -528,6 +528,8 @@ impl Importer<'_> {
         })?;
         drop((ins, sel_session, is_needed, map));
         p.finish().map_err(sql_err)?;
+        // Umami keeps internal navigation as a referrer; drop it like live collection does.
+        conn.execute(crate::db::CLEAR_SELF_REFERRERS, []).map_err(sql_err)?;
         self.status(|s| s.events = count);
         Ok(())
     }

@@ -3,6 +3,7 @@ import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useMatch, 
 import { User, get, getStoredUser, getToken, post, setAuth, useApi } from './api';
 import {
   IconChevron,
+  IconGoal,
   IconEvents,
   IconGlobe,
   IconLogout,
@@ -14,6 +15,7 @@ import {
 } from './components/Icons';
 import { Logo } from './components/Logo';
 import { Dropdown, Favicon } from './components/ui';
+import { Conversions } from './pages/Conversions';
 import { Events } from './pages/Events';
 import { Login } from './pages/Login';
 import { Overview } from './pages/Overview';
@@ -51,6 +53,9 @@ function Sidebar({ user }: { user: User | null }) {
           </NavLink>
           <NavLink to={`/websites/${websiteId}/events${keep}`} className="nav-item">
             <IconEvents /> Events
+          </NavLink>
+          <NavLink to={`/websites/${websiteId}/conversions${keep}`} className="nav-item">
+            <IconGoal /> Conversions
           </NavLink>
           <NavLink to={`/websites/${websiteId}/sessions${keep}`} className="nav-item">
             <IconSessions /> Sessions
@@ -152,6 +157,7 @@ export function App() {
         <Route path="/websites/:websiteId" element={<WebsiteLayout />}>
           <Route index element={<Overview />} />
           <Route path="events" element={<Events />} />
+          <Route path="conversions" element={<Conversions />} />
           <Route path="sessions" element={<Sessions />} />
           <Route path="sessions/:sessionId" element={<Sessions />} />
           <Route path="realtime" element={<Realtime />} />

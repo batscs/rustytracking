@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, User, del, getStoredUser, post, setAuth, useApi } from '../api';
 import { CopyField, Empty, ErrorMessage, Loading, Modal } from '../components/ui';
+import type { Goal } from './Conversions';
 import type { Website } from './Websites';
 
 export function SettingsLayout() {
@@ -340,6 +341,91 @@ function trackingCode(id: string) {
   return `<script defer src="${origin}/script.js" data-website-id="${id}"></script>`;
 }
 
+function GoalsSettings({ websiteId }: { websiteId: string }) {
+  const { data: goals, reload } = useApi<Goal[]>(`/websites/${websiteId}/goals`);
+  const [range] = useState(() => {
+    const end = Date.now();
+    return { startAt: end - 90 * 86_400_000, endAt: end, limit: 100 };
+  });
+  const { data: events } = useApi<{ x: string }[]>(`/websites/${websiteId}/metrics`, { ...range, type: 'event' });
+  const { data: paths } = useApi<{ x: string }[]>(`/websites/${websiteId}/metrics`, { ...range, type: 'path' });
+  const [type, setType] = useState<'event' | 'path'>('event');
+  const [name, setName] = useState('');
+  const [value, setValue] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await post(`/websites/${websiteId}/goals`, { name, type, value });
+      setName('');
+      setValue('');
+      reload();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+  const remove = async (g: Goal) => {
+    if (!confirm(`Delete goal "${g.name}"? Collected data is kept; only the goal is removed.`)) return;
+    await del(`/websites/${websiteId}/goals/${g.id}`);
+    reload();
+  };
+
+  return (
+    <div className="form goals-settings">
+      <p className="muted">
+        Mark custom events or pages as conversions. A visitor counts as converted when a visit reaches one of them. The
+        Conversions page shows the conversion rate and which channels, referrers, campaigns and keywords bring converting
+        visitors. Goals also apply to data collected before they were added.
+      </p>
+      {goals && goals.length > 0 && (
+        <div className="goal-list">
+          {goals.map(g => (
+            <div key={g.id} className="goal-item">
+              <span className={`badge${g.type === 'event' ? ' event' : ''}`}>{g.type === 'event' ? 'Event' : 'Page'}</span>
+              <b>{g.name}</b>
+              {g.name !== g.value && <span className="muted mono small">{g.value}</span>}
+              <button className="button small danger" onClick={() => remove(g)}>
+                Delete
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <h3>Add goal</h3>
+      <form className="goal-form" onSubmit={add}>
+        <select value={type} onChange={e => setType(e.target.value as 'event' | 'path')}>
+          <option value="event">Custom event</option>
+          <option value="path">Page visited</option>
+        </select>
+        <input
+          list={`goal-values-${type}`}
+          placeholder={type === 'event' ? 'Event name, e.g. contact-submit' : 'Path, e.g. /thank-you or /booking/*'}
+          value={value}
+          onChange={e => setValue(e.target.value)}
+          required
+        />
+        <input placeholder="Name (optional)" value={name} onChange={e => setName(e.target.value)} />
+        <button className="button primary" type="submit">
+          Add
+        </button>
+        <datalist id="goal-values-event">
+          {events?.map(e => <option key={e.x} value={e.x} />)}
+        </datalist>
+        <datalist id="goal-values-path">
+          {paths?.map(p => <option key={p.x} value={p.x} />)}
+        </datalist>
+      </form>
+      {error && <div className="error-message">{error}</div>}
+      <p className="muted small">
+        Use <code>*</code> in paths as a wildcard. Clicks on phone or e-mail links can be goals too: add{' '}
+        <code>data-umami-event="call"</code> to the <code>&lt;a href="tel:…"&gt;</code> link and use <code>call</code> as the event.
+      </p>
+    </div>
+  );
+}
+
 export function WebsiteSettings() {
   const { websiteId = '' } = useParams();
   const [params, setParams] = useSearchParams();
@@ -375,6 +461,7 @@ export function WebsiteSettings() {
         {[
           ['details', 'Details'],
           ['code', 'Tracking code'],
+          ['goals', 'Goals'],
           ['data', 'Data'],
         ].map(([id, label]) => (
           <button key={id} className={`tab${tab === id ? ' active' : ''}`} onClick={() => setParams({ tab: id })}>
@@ -427,6 +514,8 @@ export function WebsiteSettings() {
           </ul>
         </div>
       )}
+
+      {tab === 'goals' && <GoalsSettings websiteId={websiteId} />}
 
       {tab === 'data' && (
         <div className="danger-zone">

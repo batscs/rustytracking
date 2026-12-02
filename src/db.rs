@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 
 use crate::error::AppError;
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS user (
@@ -160,6 +160,32 @@ CREATE TABLE IF NOT EXISTS meta (
 );
 "#;
 
+/// v3: conversion goals.
+const SCHEMA_V3: &str = r#"
+CREATE TABLE IF NOT EXISTS goal (
+  id INTEGER PRIMARY KEY,
+  goal_id TEXT NOT NULL UNIQUE,
+  website_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  value TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS goal_website ON goal(website_id);
+"#;
+
+/// Clears referrers that point at the tracked site itself (internal navigation).
+/// Live collection already drops them; Umami stored them, so imported data has them.
+pub const CLEAR_SELF_REFERRERS: &str = r#"
+UPDATE website_event SET referrer_domain = NULL
+WHERE referrer_domain IS NOT NULL AND (
+  (CASE WHEN referrer_domain LIKE 'www.%' THEN substr(referrer_domain, 5) ELSE referrer_domain END) =
+  (CASE WHEN coalesce(hostname, '') != '' THEN (CASE WHEN hostname LIKE 'www.%' THEN substr(hostname, 5) ELSE hostname END)
+        ELSE (SELECT CASE WHEN w.domain LIKE 'www.%' THEN substr(w.domain, 5) ELSE w.domain END
+              FROM website w WHERE w.id = website_event.website_id) END)
+);
+"#;
+
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version < 1 {
@@ -167,6 +193,13 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     }
     if version < 2 {
         conn.execute_batch(SCHEMA_V2)?;
+    }
+    if version < 3 {
+        conn.execute_batch(SCHEMA_V3)?;
+        let n = conn.execute(CLEAR_SELF_REFERRERS, [])?;
+        if n > 0 {
+            tracing::info!("cleared {n} self-referrals (internal navigation)");
+        }
     }
     if version < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;

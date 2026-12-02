@@ -2,6 +2,7 @@ pub mod analytics;
 pub mod auth;
 pub mod events;
 pub mod filters;
+pub mod goals;
 pub mod sessions;
 pub mod settings;
 pub mod users;
@@ -44,6 +45,10 @@ pub fn router() -> Router<AppState> {
         .route("/api/websites/{id}/daterange", get(analytics::daterange))
         .route("/api/websites/{id}/values", get(analytics::values))
         .route("/api/realtime/{id}", get(analytics::realtime))
+        // goals & conversions
+        .route("/api/websites/{id}/goals", get(goals::list).post(goals::create))
+        .route("/api/websites/{id}/goals/{gid}", axum::routing::delete(goals::delete))
+        .route("/api/websites/{id}/conversions", get(goals::conversions))
         // events
         .route("/api/websites/{id}/events", get(events::list))
         .route("/api/websites/{id}/events/series", get(events::series))
