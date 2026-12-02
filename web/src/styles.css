@@ -3352,3 +3352,398 @@ button.incident-summary-row:hover {
   font-size: 18px;
   text-align: center;
 }
+
+/* Website pages in the sidebar: same spacing as the main navigation. */
+.side-website {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+}
+.mobile-tabs {
+  display: none;
+}
+
+/* ---------- Phones: top bar, swipeable website pages, bottom tab bar ---------- */
+@media (max-width: 860px) {
+  :root {
+    --tabbar-h: 58px;
+  }
+  body {
+    -webkit-tap-highlight-color: transparent;
+  }
+  .shell {
+    display: block;
+    min-height: 100vh;
+  }
+
+  /* Top bar: brand left, account right; website pages as a scroll row below. */
+  .sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    width: auto;
+    height: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0;
+    padding: calc(8px + env(safe-area-inset-top)) 12px 8px 14px;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand {
+    padding: 0;
+    min-width: 0;
+  }
+  .brand .brand-name {
+    font-size: 15px;
+  }
+  .main-nav {
+    display: none;
+  }
+  .side-bottom {
+    margin: 0;
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .side-user {
+    width: auto;
+    padding: 4px;
+  }
+  .side-user-name,
+  .side-user > svg:last-child {
+    display: none;
+  }
+  .side-bottom .dropdown-menu.up {
+    top: calc(100% + 6px);
+    bottom: auto;
+    left: auto;
+    right: 0;
+    min-width: 200px;
+  }
+
+  .side-website {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    margin: 8px -12px 0 -14px;
+    padding: 0 14px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+  }
+  .side-website::-webkit-scrollbar {
+    display: none;
+  }
+  .side-website .side-group {
+    display: contents;
+  }
+  .side-site,
+  .nav-section {
+    display: none;
+  }
+  .side-back,
+  .side-website .nav-item {
+    flex: none;
+    margin: 0;
+    align-self: center;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    font-size: 13px;
+    white-space: nowrap;
+    scroll-snap-align: start;
+  }
+  .side-back {
+    padding-left: 8px;
+  }
+  .side-website .nav-item svg {
+    display: none;
+  }
+  .side-website .nav-item.active {
+    background: var(--text);
+    border-color: var(--text);
+    color: var(--bg);
+  }
+
+  /* Content: full width, room for the tab bar. */
+  .surface {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    min-height: 0;
+    background: var(--bg);
+    padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px);
+  }
+  .page {
+    padding: 14px 14px 24px;
+  }
+  .website-header {
+    padding: 14px 14px 0;
+  }
+  .header-chips {
+    padding: 0 14px;
+  }
+
+  /* Headers: title on its own line, controls in a full-width row below. */
+  .page-header,
+  .website-header {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .page-header > h1 {
+    flex: none;
+  }
+  .page-header > .muted {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 12px;
+  }
+  .header-controls {
+    flex: 1 0 100%;
+    margin-left: 0;
+    flex-wrap: nowrap;
+  }
+  .header-controls > .dropdown:last-child,
+  .header-controls > :last-child:not(.button) {
+    flex: 1;
+    min-width: 0;
+  }
+  .header-controls .dropdown:last-child > button {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .header-controls .dropdown-menu {
+    max-width: calc(100vw - 28px);
+  }
+  .website-name {
+    font-size: 18px;
+  }
+
+  /* Bottom tab bar */
+  .mobile-tabs {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 45;
+    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    padding: 0 4px env(safe-area-inset-bottom);
+    background: color-mix(in srgb, var(--bg) 92%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-top: 1px solid var(--border);
+  }
+  .mobile-tab {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    color: var(--text-muted);
+    font-size: 10.5px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .mobile-tab span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mobile-tab svg {
+    width: 21px;
+    height: 21px;
+  }
+  .mobile-tab.active {
+    color: var(--primary);
+  }
+}
+
+/* ---------- Phones: page details ---------- */
+@media (max-width: 860px) {
+  /* Tab rows scroll sideways instead of overflowing the page. */
+  .section-tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+    margin-right: -14px;
+    padding-right: 14px;
+  }
+  .section-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .section-tabs > * {
+    flex: none;
+  }
+  .section-metric {
+    display: none;
+  }
+  .tabs {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+  .tab {
+    flex: none;
+  }
+
+  /* Header controls: date picker takes the free width; extra controls wrap. */
+  .header-controls {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .header-controls > select {
+    flex: 1 1 100%;
+  }
+  .header-controls .date-controls {
+    flex: 1;
+    min-width: 0;
+  }
+  .date-controls > .dropdown {
+    flex: 1;
+    min-width: 0;
+  }
+  .date-controls > .dropdown > button {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .header-controls > .button {
+    flex: none;
+  }
+
+  /* Websites list header */
+  .sites-top {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .sites-top > .muted {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 12px;
+  }
+  .sites-top .search-input {
+    margin-left: 0;
+    flex: 1 1 0;
+    min-width: 0;
+    order: 3;
+  }
+  .sites-top > .button {
+    order: 4;
+  }
+  .sites-top::after {
+    content: '';
+    order: 2;
+    flex-basis: 100%;
+  }
+  .sites-summary {
+    gap: 22px;
+  }
+
+  /* Settings: sections as a swipeable row of pills. */
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .settings-nav {
+    flex-direction: row;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 0 -14px;
+    padding: 0 14px;
+  }
+  .settings-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .settings-nav > a {
+    flex: none;
+    white-space: nowrap;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+  }
+  .settings-nav > a.active {
+    background: var(--text);
+    border-color: var(--text);
+    color: var(--bg);
+  }
+
+  /* Users: one card per user instead of a wide table. */
+  .users-table thead {
+    display: none;
+  }
+  .users-table,
+  .users-table tbody {
+    display: block;
+  }
+  .users-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+    row-gap: 2px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .users-table td {
+    padding: 0;
+    border: 0;
+  }
+  .users-table td:nth-child(1) {
+    grid-column: 1;
+  }
+  .users-table td:nth-child(2),
+  .users-table td:nth-child(3) {
+    grid-column: 1;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .users-table td:nth-child(4) {
+    display: none;
+  }
+  .users-table td:nth-child(5) {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    align-self: center;
+  }
+
+  /* Sessions: the columns that matter on a small screen. */
+  .sessions-table th:nth-child(2),
+  .sessions-table td:nth-child(2),
+  .sessions-table th:nth-child(4),
+  .sessions-table td:nth-child(4),
+  .sessions-table th:nth-child(6),
+  .sessions-table td:nth-child(6),
+  .sessions-table th:nth-child(7),
+  .sessions-table td:nth-child(7) {
+    display: none;
+  }
+
+  /* Incident summaries: narrower number columns. */
+  .incident-summary-row {
+    grid-template-columns: minmax(0, 1fr) 44px 64px 64px;
+    gap: 8px;
+  }
+  .incident-summary-row.three {
+    grid-template-columns: minmax(0, 1fr) 44px 72px;
+  }
+
+  /* Modals use the whole width. */
+  .modal {
+    width: calc(100vw - 16px);
+    max-width: none;
+    max-height: calc(100vh - 16px);
+  }
+}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom';
-import { User, canEdit, get, getStoredUser, getToken, post, setAuth, useApi } from './api';
+import { User, canEdit, get, getStoredUser, getToken, makeAppIcon, post, refreshBranding, setAuth, useApi, useBranding } from './api';
 import { Brand } from './components/Brand';
 import {
   IconChevron,
@@ -129,14 +129,15 @@ function Sidebar({ user }: { user: User | null }) {
       </Link>
 
       {websiteId ? (
-        <>
+        // On phones this becomes a swipeable row of pages under the top bar.
+        <div className="side-website">
           <Link to="/websites" className="side-back">
             <IconChevron /> {t('All websites')}
           </Link>
           <WebsiteNav websiteId={websiteId} base={`/websites/${websiteId}`} />
-        </>
+        </div>
       ) : (
-        <nav className="side-group">
+        <nav className="side-group main-nav">
           <NavLink to="/overview" className="nav-item">
             <IconDashboard /> {t('Overview')}
           </NavLink>
@@ -214,6 +215,25 @@ export function useSurfaceScroll() {
 function Shell() {
   const [user, setUser] = useState<User | null>(getStoredUser());
   const surface = useSurfaceScroll();
+  const { pathname } = useLocation();
+  const brand = useBranding();
+  // Logos uploaded before the app was installable have no app icon yet; an admin's browser renders one once.
+  useEffect(() => {
+    if (!user?.isAdmin || !brand?.logo || brand.hasIcon) return;
+    makeAppIcon(brand.logo)
+      .then(brandIcon => post('/settings', { brandIcon }))
+      .then(refreshBranding)
+      .catch(() => {});
+  }, [user?.isAdmin, brand]);
+  // On phones the website pages and settings sections are swipeable rows; keep the current one in view.
+  useEffect(() => {
+    if (!window.matchMedia('(max-width: 860px)').matches) return;
+    for (const sel of ['.side-website .nav-item.active', '.settings-nav .active']) {
+      const el = document.querySelector<HTMLElement>(sel);
+      const row = el?.parentElement?.closest<HTMLElement>('.side-website, .settings-nav');
+      if (el && row) row.scrollTo({ left: el.offsetLeft - row.clientWidth / 2 + el.offsetWidth / 2 });
+    }
+  }, [pathname]);
 
   useEffect(() => {
     get<User>('/auth/verify')
@@ -232,7 +252,39 @@ function Shell() {
       <main className="surface" ref={surface}>
         <Outlet />
       </main>
+      <MobileTabs user={user} />
     </div>
+  );
+}
+
+/** Bottom tab bar on phones (hidden on larger screens, where the sidebar has these links). */
+function MobileTabs({ user }: { user: User | null }) {
+  const inSite = !!useMatch('/websites/:websiteId/*');
+  return (
+    <nav className="mobile-tabs">
+      <NavLink to="/overview" className="mobile-tab">
+        <IconDashboard />
+        <span>{t('Overview')}</span>
+      </NavLink>
+      <NavLink to="/websites" className={({ isActive }) => `mobile-tab${isActive || inSite ? ' active' : ''}`}>
+        <IconGlobe />
+        <span>{t('Websites')}</span>
+      </NavLink>
+      <NavLink to="/incidents" className="mobile-tab">
+        <IconIncident />
+        <span>{t('Incidents')}</span>
+      </NavLink>
+      {user?.isAdmin && (
+        <NavLink to="/sharing" className="mobile-tab">
+          <IconShare />
+          <span>{t('Sharing')}</span>
+        </NavLink>
+      )}
+      <NavLink to="/settings" className="mobile-tab">
+        <IconSettings />
+        <span>{t('Settings')}</span>
+      </NavLink>
+    </nav>
   );
 }
 

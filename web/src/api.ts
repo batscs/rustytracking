@@ -133,7 +133,43 @@ export function useApi<T = any>(path: string | null, params?: Params, refreshMs?
   return { data, error, loading, reload: load };
 }
 
-export type Branding = { name: string | null; logo: string | null };
+export type Branding = { name: string | null; logo: string | null; hasIcon?: boolean };
+
+/**
+ * Square 512 px PNG for the installed app, made from the brand logo. A logo on its own opaque
+ * tile (checked at the middle of each edge, so rounded corners do not matter) gets that tile
+ * colour as background and stays large. Other logos sit on the app background, inside the middle 60 % so
+ * Android's round or rounded icon masks never cut them off.
+ */
+export async function makeAppIcon(logo: string): Promise<string> {
+  const img = new Image();
+  img.src = logo;
+  await img.decode();
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d')!;
+  const probe = document.createElement('canvas');
+  probe.width = probe.height = 64;
+  const pg = probe.getContext('2d', { willReadFrequently: true })!;
+  pg.drawImage(img, 0, 0, 64, 64);
+  const edges = [
+    [32, 1],
+    [32, 62],
+    [1, 32],
+    [62, 32],
+  ].map(([x, y]) => pg.getImageData(x, y, 1, 1).data);
+  const tile = edges.every(d => d[3] > 200);
+  const [r, gr, b] = edges[0];
+  g.fillStyle = tile ? `rgb(${r}, ${gr}, ${b})` : '#120f0d';
+  g.fillRect(0, 0, size, size);
+  const ratio = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 1;
+  const box = tile ? size * 0.85 : size * 0.6;
+  const w = ratio >= 1 ? box : box * ratio;
+  const h = ratio >= 1 ? box / ratio : box;
+  g.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+  return canvas.toDataURL('image/png');
+}
 let brandingCache: Promise<Branding> | null = null;
 const brandingListeners = new Set<(b: Branding) => void>();
 

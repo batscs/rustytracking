@@ -11,15 +11,28 @@ use crate::state::AppState;
 pub const DISCOVER_KEY: &str = "discover_websites";
 pub const BRAND_NAME_KEY: &str = "brand_name";
 pub const BRAND_LOGO_KEY: &str = "brand_logo";
+/// Square PNG made from the logo in the browser, used as the installed app icon.
+pub const BRAND_ICON_KEY: &str = "brand_icon";
+const MAX_ICON_BYTES: usize = 600_000;
 const MAX_LOGO_BYTES: usize = 400_000;
 
 /// Public branding (white label): shown in the sidebar, on the login page and on share links.
 pub async fn branding(State(state): State<AppState>) -> ApiResult<Json<Value>> {
-    let (name, logo) = state
+    let (name, logo, icon) = state
         .db
-        .run(|conn| Ok((db::get_kv(conn, "setting", BRAND_NAME_KEY)?, db::get_kv(conn, "setting", BRAND_LOGO_KEY)?)))
+        .run(|conn| {
+            Ok((
+                db::get_kv(conn, "setting", BRAND_NAME_KEY)?,
+                db::get_kv(conn, "setting", BRAND_LOGO_KEY)?,
+                db::get_kv(conn, "setting", BRAND_ICON_KEY)?,
+            ))
+        })
         .await?;
-    Ok(Json(json!({ "name": name.filter(|n| !n.is_empty()), "logo": logo.filter(|l| !l.is_empty()) })))
+    Ok(Json(json!({
+        "name": name.filter(|n| !n.is_empty()),
+        "logo": logo.filter(|l| !l.is_empty()),
+        "hasIcon": icon.is_some_and(|i| !i.is_empty()),
+    })))
 }
 
 pub async fn get(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
@@ -38,6 +51,9 @@ pub struct SettingsBody {
     /// `data:image/...;base64,...`, or "" to remove.
     #[serde(rename = "brandLogo")]
     brand_logo: Option<String>,
+    /// `data:image/png;base64,...` app icon rendered from the logo, or "" to remove.
+    #[serde(rename = "brandIcon")]
+    brand_icon: Option<String>,
 }
 
 pub async fn update(State(state): State<AppState>, user: AuthUser, Json(body): Json<SettingsBody>) -> ApiResult<Json<Value>> {
@@ -63,9 +79,23 @@ pub async fn update(State(state): State<AppState>, user: AuthUser, Json(body): J
         if !logo.is_empty() && (!ok_type || logo.len() > MAX_LOGO_BYTES) {
             return Err(AppError::bad_request("Logo must be a PNG, JPEG, WebP, GIF or SVG image under 300 KB"));
         }
+        // A new or removed logo replaces the app icon. The dashboard sends a fresh one along;
+        // without it the icon is cleared and the next admin visit renders it again.
+        let icon = if logo.is_empty() { String::new() } else { body.brand_icon.clone().unwrap_or_default() };
         state.db.run(move |conn| Ok(db::set_kv(conn, "setting", BRAND_LOGO_KEY, &logo)?)).await?;
+        save_icon(&state, icon).await?;
+    } else if let Some(icon) = body.brand_icon {
+        save_icon(&state, icon).await?;
     }
     Ok(Json(json!({ "discoverWebsites": state.discover_enabled() })))
+}
+
+async fn save_icon(state: &AppState, icon: String) -> ApiResult<()> {
+    if !icon.is_empty() && (!icon.starts_with("data:image/png;base64,") || icon.len() > MAX_ICON_BYTES) {
+        return Err(AppError::bad_request("Invalid app icon"));
+    }
+    state.db.run(move |conn| Ok(db::set_kv(conn, "setting", BRAND_ICON_KEY, &icon)?)).await?;
+    Ok(())
 }
 
 pub async fn import_status(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {

@@ -176,6 +176,9 @@ prevent.
   at a glance. Click a referrer (or use Filter, e.g. referrer contains `google`) to see
   only those visitors across every website, for example to compare search traffic; the
   filter carries over when you open a website.
+* **Phone and app**: the dashboard works on phones (bottom tab bar, swipeable page
+  rows) and can be installed as an app ("Add to home screen" on Android, iOS or desktop).
+  The installed app uses the branding name and an icon made from the logo.
 * **Default ranges**: dashboards open on the last 30 days, the websites list shows the
   last 7 days.
 * **Users**: admins see and change everything. Other users only see the websites

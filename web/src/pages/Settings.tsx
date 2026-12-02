@@ -1,7 +1,7 @@
 import { LANGS, Lang, Theme, getLang, getTheme, locale, setLang, setTheme, t } from '../i18n';
 import { FormEvent, Fragment, ReactNode, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ApiError, del, getStoredUser, post, refreshBranding, setAuth, useApi, useBranding } from '../api';
+import { ApiError, del, getStoredUser, makeAppIcon, post, refreshBranding, setAuth, useApi, useBranding } from '../api';
 import { CopyField, Empty, ErrorMessage, Loading, Modal } from '../components/ui';
 import type { Goal } from './Conversions';
 import type { Website } from './Websites';
@@ -1181,7 +1181,9 @@ export function BrandingSettings() {
   const save = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      await post('/settings', { brandName: name, brandLogo: logo });
+      // The installed app icon is rendered from the logo here, in the browser.
+      const brandIcon = logo ? await makeAppIcon(logo).catch(() => undefined) : undefined;
+      await post('/settings', { brandName: name, brandLogo: logo, brandIcon });
       refreshBranding();
       setMsg({ ok: true, text: t('Saved.') });
     } catch (err) {

@@ -29,12 +29,17 @@ pub async fn tracker(State(state): State<AppState>) -> Response {
         .into_response()
 }
 
+/// An embedded dashboard file (e.g. the default app icon).
+pub fn asset(path: &str) -> Option<Vec<u8>> {
+    Assets::get(path).map(|f| f.data.into_owned())
+}
+
 fn file_response(path: &str) -> Option<Response> {
     let file = Assets::get(path)?;
     let mime = mime_guess::from_path(path).first_or_octet_stream();
     let cache = if path.starts_with("assets/") {
         "public, max-age=31536000, immutable"
-    } else if path == "index.html" {
+    } else if path == "index.html" || path == "sw.js" {
         "no-cache"
     } else {
         "public, max-age=86400"

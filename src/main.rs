@@ -8,6 +8,7 @@ mod import;
 mod ingest;
 mod mail;
 mod monitor;
+mod pwa;
 mod state;
 mod web;
 
@@ -156,6 +157,8 @@ async fn main() {
     let app = app
         .route("/api/websites/{id}/favicon", get(favicon::favicon))
         .route("/api/favicon/{domain}", get(favicon::referrer_favicon))
+        .route("/manifest.webmanifest", get(pwa::manifest))
+        .route("/app-icon.png", get(pwa::icon))
         .merge(api::router())
         .fallback(web::static_handler)
         .layer(CompressionLayer::new())
