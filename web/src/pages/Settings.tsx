@@ -165,7 +165,7 @@ export function WebsitesSettings() {
                 <td className="muted">{w.domain}</td>
                 <td className="muted small">{w.allowedDomains.length ? w.allowedDomains.join(', ') : 'any domain'}</td>
                 <td className="right">
-                  <Link className="button small" to={`/settings/websites/${w.id}`}>
+                  <Link className="button small" to={`/websites/${w.id}/settings`}>
                     Edit
                   </Link>
                 </td>
@@ -182,7 +182,7 @@ export function WebsitesSettings() {
             onSaved={w => {
               reload();
               setParams({});
-              navigate(`/settings/websites/${w.id}?tab=code`);
+              navigate(`/websites/${w.id}/settings?tab=code`);
             }}
           />
         </Modal>
@@ -461,17 +461,14 @@ export function WebsiteSettings() {
       reload();
     } else if (confirm === 'delete') {
       await del(`/websites/${websiteId}`);
-      navigate('/settings/websites');
+      navigate('/websites');
     }
   };
 
   return (
     <div>
-      <div className="section-header">
-        <h2>{website.name}</h2>
-        <Link className="button" to={`/websites/${websiteId}`}>
-          View dashboard
-        </Link>
+      <div className="page-header">
+        <h1>Site settings</h1>
       </div>
       <div className="tabs">
         {[

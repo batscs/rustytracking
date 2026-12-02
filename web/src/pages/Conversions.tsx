@@ -66,7 +66,7 @@ export function Conversions() {
           <Empty>
             <p>No goals yet. Mark a custom event (e.g. a contact form submit) or a page (e.g. /thank-you) as a conversion.</p>
             {!isShared() && (
-              <Link className="button" to={`/settings/websites/${websiteId}?tab=goals`}>
+              <Link className="button" to={`/websites/${websiteId}/settings?tab=goals`}>
                 Set up goals
               </Link>
             )}
@@ -91,7 +91,7 @@ export function Conversions() {
           <div className="panel-head">
             <h2 className="panel-title">Goals</h2>
             {!isShared() && (
-              <Link className="button small" to={`/settings/websites/${websiteId}?tab=goals`}>
+              <Link className="button small" to={`/websites/${websiteId}/settings?tab=goals`}>
                 Edit goals
               </Link>
             )}

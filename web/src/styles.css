@@ -2966,3 +2966,25 @@ code.block {
     background: transparent;
   }
 }
+
+/* Back from a website to the list */
+.side-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  margin: -6px 0 -8px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 7px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.side-back:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+.side-back svg {
+  transform: rotate(90deg);
+  width: 14px;
+  height: 14px;
+}

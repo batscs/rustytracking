@@ -21,7 +21,7 @@ function SetupHint({ websiteId, what }: { websiteId: string; what: string }) {
     <Empty>
       <p>{what} is not set up for this website.</p>
       {!isShared() && (
-        <Link className="button" to={`/settings/websites/${websiteId}?tab=monitoring`}>
+        <Link className="button" to={`/websites/${websiteId}/settings?tab=monitoring`}>
           Set up monitoring
         </Link>
       )}

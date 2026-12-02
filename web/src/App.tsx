@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom';
 import { User, get, getStoredUser, getToken, post, setAuth, useApi } from './api';
 import { Brand } from './components/Brand';
 import {
@@ -92,7 +92,7 @@ export function WebsiteNav({ websiteId, base, shared }: { websiteId: string; bas
         </NavLink>
       )}
       {!shared && (
-        <NavLink to={`/settings/websites/${websiteId}`} className="nav-item">
+        <NavLink to={`/websites/${websiteId}/settings`} className="nav-item">
           <IconSettings /> Site settings
         </NavLink>
       )}
@@ -111,20 +111,26 @@ function Sidebar({ user }: { user: User | null }) {
         <Brand size={28} />
       </Link>
 
-      {websiteId && <WebsiteNav websiteId={websiteId} base={`/websites/${websiteId}`} />}
-
-      <nav className="side-group">
-        {websiteId && <div className="nav-section">General</div>}
-        <NavLink end to="/websites" className="nav-item">
-          <IconGlobe /> Websites
-        </NavLink>
-        <NavLink to="/sharing" className="nav-item">
-          <IconShare /> Sharing
-        </NavLink>
-        <NavLink to="/settings" className="nav-item">
-          <IconSettings /> Settings
-        </NavLink>
-      </nav>
+      {websiteId ? (
+        <>
+          <Link to="/websites" className="side-back">
+            <IconChevron /> All websites
+          </Link>
+          <WebsiteNav websiteId={websiteId} base={`/websites/${websiteId}`} />
+        </>
+      ) : (
+        <nav className="side-group">
+          <NavLink end to="/websites" className="nav-item">
+            <IconGlobe /> Websites
+          </NavLink>
+          <NavLink to="/sharing" className="nav-item">
+            <IconShare /> Sharing
+          </NavLink>
+          <NavLink to="/settings" className="nav-item">
+            <IconSettings /> Settings
+          </NavLink>
+        </nav>
+      )}
 
       <div className="side-bottom">
         <Dropdown
@@ -205,6 +211,13 @@ function Shell() {
   );
 }
 
+/** Site settings used to live under /settings/websites/:id. */
+function OldSiteSettings() {
+  const { websiteId } = useParams();
+  const { search } = useLocation();
+  return <Navigate to={`/websites/${websiteId}/settings${search}`} replace />;
+}
+
 export function App() {
   return (
     <Routes>
@@ -223,6 +236,14 @@ export function App() {
         <Route index element={<Navigate to="/websites" replace />} />
         <Route path="/websites" element={<Websites />} />
         <Route path="/sharing" element={<Sharing />} />
+        <Route
+          path="/websites/:websiteId/settings"
+          element={
+            <div className="page">
+              <WebsiteSettings />
+            </div>
+          }
+        />
         <Route path="/websites/:websiteId" element={<WebsiteLayout />}>
           <Route index element={<Overview />} />
           <Route path="events" element={<Events />} />
@@ -237,7 +258,7 @@ export function App() {
         <Route path="/settings" element={<SettingsLayout />}>
           <Route index element={<Navigate to="/settings/websites" replace />} />
           <Route path="websites" element={<WebsitesSettings />} />
-          <Route path="websites/:websiteId" element={<WebsiteSettings />} />
+          <Route path="websites/:websiteId" element={<OldSiteSettings />} />
           <Route path="users" element={<UsersSettings />} />
           <Route path="monitoring" element={<MonitoringSettings />} />
           <Route path="alerts" element={<AlertsSettings />} />
