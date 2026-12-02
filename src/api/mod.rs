@@ -40,6 +40,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/websites/{id}/dismiss", post(websites::dismiss))
         // settings & migration
         .route("/api/branding", get(settings::branding))
+        .route("/api/reports/journey", post(journeys::report))
         .route("/api/settings", get(settings::get).post(settings::update))
         .route("/api/import/status", get(settings::import_status))
         // analytics

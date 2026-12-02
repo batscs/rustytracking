@@ -232,6 +232,7 @@ GET  /api/websites/:id/sessions/stats|weekly
 GET  /api/websites/:id/event-data/properties|values|:eventId
 GET  /api/realtime/:id                  GET  /api/share/:shareId
 GET  /api/websites/:id/conversions     GET  /api/websites/:id/journeys
+POST /api/reports/journey             (Umami-compatible journey report)
 GET  /api/websites/:id/uptime          GET  /api/websites/:id/pagespeed
 ```
 

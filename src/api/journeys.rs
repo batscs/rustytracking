@@ -40,7 +40,8 @@ fn token_json(t: &str) -> Value {
 
 struct Journey {
     steps: usize,
-    contains: Option<String>,
+    /// Visits must go through one of these tokens (alternatives).
+    contains: Option<Vec<String>>,
     anchor_end: bool,
 }
 
@@ -57,7 +58,7 @@ impl Journey {
                 Some(seq)
             }
             Some(t) => {
-                let pos = seq.iter().position(|s| s == t)?;
+                let pos = seq.iter().position(|s| t.contains(s))?;
                 if self.anchor_end {
                     let from = (pos + 1).saturating_sub(self.steps);
                     Some(seq[from..=pos].to_vec())
@@ -67,6 +68,58 @@ impl Journey {
             }
         }
     }
+}
+
+/// Streams the events of all visits in range (and matching the filters), reduces each visit
+/// with `j.cut` and counts identical results. Returns (visits counted, counts per journey).
+fn count_journeys(conn: &rusqlite::Connection, wid: i64, f: &Filters, j: &Journey) -> rusqlite::Result<(i64, HashMap<Vec<String>, i64>)> {
+    // Visits that match the dashboard filters (referrer, UTM, country, event, ...).
+    let allowed: Option<HashSet<(i64, i64)>> = if f.conds.is_empty() {
+        None
+    } else {
+        let mut params = Vec::new();
+        let from = f.from_where(wid, false, "", &mut params);
+        let mut stmt = conn.prepare(&format!("SELECT DISTINCT e.session_id, e.visit_id {from}"))?;
+        let rows = stmt.query_map(params_from_iter(params.iter()), |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Some(rows.collect::<Result<_, _>>()?)
+    };
+
+    let mut counts: HashMap<Vec<String>, i64> = HashMap::new();
+    let mut visits = 0i64;
+    {
+        let mut stmt = conn.prepare(
+            "SELECT session_id, visit_id, event_type, url_path, event_name FROM website_event
+             WHERE website_id = ?1 AND created_at BETWEEN ?2 AND ?3 ORDER BY session_id, visit_id, created_at",
+        )?;
+        let mut rows = stmt.query(rusqlite::params![wid, f.start, f.end])?;
+        let mut current: Option<(i64, i64)> = None;
+        let mut seq: Vec<String> = Vec::new();
+        let mut flush = |key: Option<(i64, i64)>, seq: &mut Vec<String>| {
+            if let Some(k) = key
+                && allowed.as_ref().is_none_or(|a| a.contains(&k))
+                && let Some(cut) = j.cut(std::mem::take(seq))
+            {
+                visits += 1;
+                *counts.entry(cut).or_default() += 1;
+            }
+            seq.clear();
+        };
+        while let Some(r) = rows.next()? {
+            let key = (r.get::<_, i64>(0)?, r.get::<_, i64>(1)?);
+            if current != Some(key) {
+                flush(current, &mut seq);
+                current = Some(key);
+            }
+            // Long visits only need enough steps to find the anchor; cap to bound memory.
+            if seq.len() < 500 {
+                let path: String = r.get(3)?;
+                let name: Option<String> = r.get(4)?;
+                seq.push(token(r.get(2)?, &path, name.as_deref()));
+            }
+        }
+        flush(current, &mut seq);
+    }
+    Ok((visits, counts))
 }
 
 pub async fn journeys(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
@@ -81,57 +134,12 @@ pub async fn journeys(State(state): State<AppState>, user: AuthUser, Path(id): P
         Some((i.parse::<usize>().ok()?, tok.to_string()))
     });
     let wid = website.id;
-    let j = Journey { steps, contains, anchor_end };
+    let j = Journey { steps, contains: contains.map(|c| vec![c]), anchor_end };
 
     let out = state
         .db
         .run(move |conn| {
-            // Visits that match the dashboard filters (referrer, UTM, country, event, ...).
-            let allowed: Option<HashSet<(i64, i64)>> = if f.conds.is_empty() {
-                None
-            } else {
-                let mut params = Vec::new();
-                let from = f.from_where(wid, false, "", &mut params);
-                let mut stmt = conn.prepare(&format!("SELECT DISTINCT e.session_id, e.visit_id {from}"))?;
-                let rows = stmt.query_map(params_from_iter(params.iter()), |r| Ok((r.get(0)?, r.get(1)?)))?;
-                Some(rows.collect::<Result<_, _>>()?)
-            };
-
-            let mut counts: HashMap<Vec<String>, i64> = HashMap::new();
-            let mut visits = 0i64;
-            {
-                let mut stmt = conn.prepare(
-                    "SELECT session_id, visit_id, event_type, url_path, event_name FROM website_event
-                     WHERE website_id = ?1 AND created_at BETWEEN ?2 AND ?3 ORDER BY session_id, visit_id, created_at",
-                )?;
-                let mut rows = stmt.query(rusqlite::params![wid, f.start, f.end])?;
-                let mut current: Option<(i64, i64)> = None;
-                let mut seq: Vec<String> = Vec::new();
-                let mut flush = |key: Option<(i64, i64)>, seq: &mut Vec<String>| {
-                    if let Some(k) = key
-                        && allowed.as_ref().is_none_or(|a| a.contains(&k))
-                        && let Some(cut) = j.cut(std::mem::take(seq))
-                    {
-                        visits += 1;
-                        *counts.entry(cut).or_default() += 1;
-                    }
-                    seq.clear();
-                };
-                while let Some(r) = rows.next()? {
-                    let key = (r.get::<_, i64>(0)?, r.get::<_, i64>(1)?);
-                    if current != Some(key) {
-                        flush(current, &mut seq);
-                        current = Some(key);
-                    }
-                    // Long visits only need enough steps to find the anchor; cap to bound memory.
-                    if seq.len() < 500 {
-                        let path: String = r.get(3)?;
-                        let name: Option<String> = r.get(4)?;
-                        seq.push(token(r.get(2)?, &path, name.as_deref()));
-                    }
-                }
-                flush(current, &mut seq);
-            }
+            let (visits, mut counts) = count_journeys(conn, wid, &f, &j)?;
 
             // Column index of a token within a journey (right-aligned when anchored at the end).
             let col = |seq: &Vec<String>, i: usize| if j.anchor_end { steps - seq.len() + i } else { i };
@@ -222,4 +230,62 @@ pub async fn journeys(State(state): State<AppState>, user: AuthUser, Path(id): P
         })
         .await?;
     Ok(Json(out))
+}
+
+/// Umami-compatible `POST /api/reports/journey`, used by external dashboards:
+/// one row per distinct path `{ items: [step, ..., null], count }`, where a step is the
+/// page path or the custom event name and `null` means the visit ended.
+pub async fn report(State(state): State<AppState>, user: AuthUser, Json(body): Json<Value>) -> ApiResult<Json<Value>> {
+    let id = body["websiteId"].as_str().unwrap_or_default().to_string();
+    let website = website_for(&state, &user, &id)?;
+    let params = &body["parameters"];
+    let range = &body["dateRange"];
+    let pick = |k: &str| params[k].as_str().or_else(|| range[k].as_str()).map(String::from);
+    let num = |v: &Value| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok()));
+
+    let mut q: HashMap<String, String> = HashMap::new();
+    for (k, v) in [("startDate", pick("startDate")), ("endDate", pick("endDate")), ("timezone", range["timezone"].as_str().map(String::from))] {
+        if let Some(v) = v {
+            q.insert(k.into(), v);
+        }
+    }
+    if let Some(filters) = body["filters"].as_object() {
+        for (k, v) in filters {
+            let v = match v {
+                Value::String(s) => s.clone(),
+                Value::Array(a) => a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(","),
+                Value::Number(n) => n.to_string(),
+                _ => continue,
+            };
+            q.insert(k.clone(), v);
+        }
+    }
+    let f = Filters::parse(&q, Some(&website), true)?;
+    let steps = num(&params["steps"]).unwrap_or(5).clamp(2, 7) as usize;
+    let step_of = |k: &str| params[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(|s| vec![format!("p:{s}"), format!("e:{s}")]);
+    let (contains, anchor_end) = match (step_of("startStep"), step_of("endStep")) {
+        (Some(s), _) => (Some(s), false),
+        (None, Some(e)) => (Some(e), true),
+        _ => (None, false),
+    };
+    let j = Journey { steps, contains, anchor_end };
+    let wid = website.id;
+    let rows = state
+        .db
+        .run(move |conn| {
+            let (_, counts) = count_journeys(conn, wid, &f, &j)?;
+            let mut rows: Vec<(Vec<String>, i64)> = counts.into_iter().collect();
+            rows.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            Ok(rows
+                .into_iter()
+                .take(500)
+                .map(|(seq, n)| {
+                    let mut items: Vec<Value> = seq.iter().map(|t| json!(&t[2..])).collect();
+                    items.resize(steps, Value::Null);
+                    json!({ "items": items, "count": n })
+                })
+                .collect::<Vec<_>>())
+        })
+        .await?;
+    Ok(Json(json!(rows)))
 }
