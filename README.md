@@ -1,7 +1,11 @@
-# rustytracking
+# rustytracking — lightweight, self-hosted Umami alternative in Rust
 
-Lightweight, privacy-friendly web analytics in Rust — a drop-in replacement for the
-core of [Umami](https://umami.is).
+Lightweight, privacy-friendly, self-hosted web analytics in Rust — a drop-in
+replacement for the core of [Umami](https://umami.is). A cookie-free, GDPR-friendly
+Google Analytics alternative that runs as one small Docker container with SQLite,
+using a few MB of RAM instead of hundreds.
+
+![Website overview: visitors, views, bounce rate, chart, pages, referrers, browsers, countries, world map](docs/screenshots/overview.png)
 
 * **Umami-compatible tracking.** Same `script.js`, same `POST /api/send` protocol,
   same `data-*` attributes, `umami.track()` and `umami.identify()`. Point your
@@ -27,6 +31,17 @@ Deliberately left out: performance/web-vitals, error tracking, session replays,
 heatmaps, goals, funnels, journeys, retention reports, boards, links, pixels, teams.
 (Umami trackers that send performance or error payloads keep working; those payloads
 are accepted and dropped.)
+
+## Screenshots
+
+| | |
+|---|---|
+| ![All websites with 24h sparklines and online visitors](docs/screenshots/websites.png) | ![Realtime view with live activity feed](docs/screenshots/realtime.png) |
+| **Websites** – every site at a glance | **Realtime** – who is on your site right now |
+| ![Sessions list with location, browser, OS and device](docs/screenshots/sessions.png) | ![Custom events chart and activity log](docs/screenshots/events.png) |
+| **Sessions** – visitors with location, browser, OS, device | **Events** – custom events and properties |
+
+*Screenshots show generated demo data.*
 
 ## Quick start (Docker)
 
