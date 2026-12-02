@@ -2187,13 +2187,19 @@ textarea {
 }
 
 /* Large screens (e.g. WQHD): scale the whole UI up instead of leaving it tiny. */
+/* `--zoom` mirrors the zoom so full-height layouts can divide it out of 100vh. */
+:root {
+  --zoom: 1;
+}
 @media (min-width: 2200px) {
-  html {
+  :root {
+    --zoom: 1.15;
     zoom: 1.15;
   }
 }
 @media (min-width: 2500px) {
-  html {
+  :root {
+    --zoom: 1.25;
     zoom: 1.25;
   }
 }
@@ -2991,17 +2997,18 @@ code.block {
 /* ---------- App frame: fixed sidebar, the content surface scrolls on its own ---------- */
 @media (min-width: 861px) {
   .shell {
-    height: 100vh;
+    height: calc(100vh / var(--zoom));
+    min-height: 0;
     overflow: hidden;
   }
   .sidebar {
     position: relative;
-    height: 100vh;
+    height: calc(100vh / var(--zoom));
     overflow-y: auto;
     scrollbar-width: none;
   }
   .surface {
-    height: calc(100vh - 16px);
+    height: calc(100vh / var(--zoom) - 16px);
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
