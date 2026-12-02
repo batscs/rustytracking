@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApi } from '../api';
 import { RANGE_OPTIONS, canGoForward } from '../dates';
-import { FILTER_FIELDS, OPERATORS, useDashboard } from '../hooks';
+import { ALL_WEBSITES, FILTER_FIELDS, OPERATORS, useDashboard } from '../hooks';
 import { MetricLabel, formatNumber, useSubdivisions } from '../format';
 import { locale, t } from '../i18n';
 import { Dropdown } from './ui';
@@ -111,7 +111,8 @@ function FilterValueInput({
     return () => clearTimeout(timer);
   }, [search]);
   useSubdivisions();
-  const { data } = useApi<{ value: string }[]>(`/websites/${websiteId}/values`, {
+  // Suggestions come from one website; across all websites the value is typed freely.
+  const { data } = useApi<{ value: string }[]>(websiteId === ALL_WEBSITES ? null : `/websites/${websiteId}/values`, {
     startAt: query.startAt,
     endAt: query.endAt,
     type: field,

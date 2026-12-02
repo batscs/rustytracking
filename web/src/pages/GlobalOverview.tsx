@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useApi } from '../api';
 import { EventsChart, PageviewsChart } from '../components/charts';
-import { DateRangePicker } from '../components/controls';
+import { DateRangePicker, FilterButton, FilterChips } from '../components/controls';
 import { MetricRows, MetricsBar, Row, rowsWithPercent, statsToMetrics } from '../components/metrics';
 import { Empty, ErrorMessage, Loading, Tabs } from '../components/ui';
 import { WorldMap } from '../components/WorldMap';
@@ -25,13 +25,9 @@ type OverviewData = {
 type ChartMode = 'total' | 'site';
 
 export function GlobalOverview() {
-  const { range, query } = useDashboard(ALL_WEBSITES);
-  const { data, loading, error } = useApi<OverviewData>('/overview', {
-    startAt: query.startAt,
-    endAt: query.endAt,
-    unit: query.unit,
-    timezone: query.timezone,
-  });
+  // Filters (e.g. referrer = google.com) apply to every website and carry over when one is opened.
+  const { range, query, setFilter } = useDashboard(ALL_WEBSITES);
+  const { data, loading, error } = useApi<OverviewData>('/overview', query);
   const [mode, setMode] = useState<ChartMode>('total');
   const { search } = useLocation();
   const navigate = useNavigate();
@@ -57,10 +53,12 @@ export function GlobalOverview() {
             : ''}
         </span>
         <div className="header-controls">
+          <FilterButton websiteId={ALL_WEBSITES} />
           <DateRangePicker websiteId={ALL_WEBSITES} />
         </div>
       </div>
 
+      <FilterChips websiteId={ALL_WEBSITES} />
       <ErrorMessage error={error} />
       <MetricsBar metrics={statsToMetrics(data?.totals)} loading={loading} />
 
@@ -108,7 +106,9 @@ export function GlobalOverview() {
         </section>
         <section className="panel">
           <h2 className="panel-title">{t('Where visitors come from')}</h2>
-          {!data && loading ? <Loading /> : referrers.length === 0 ? <Empty /> : <MetricRows type="referrer" rows={referrers} metricLabel="Visitors" />}
+          {!data && loading ? <Loading /> : referrers.length === 0 ? <Empty /> : (
+            <MetricRows type="referrer" rows={referrers} metricLabel="Visitors" onSelect={r => r.x && setFilter('referrer', 'eq', r.x)} />
+          )}
         </section>
       </div>
 
