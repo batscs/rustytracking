@@ -2185,3 +2185,15 @@ textarea {
 .modal {
   border-radius: 12px;
 }
+
+/* Large screens (e.g. WQHD): scale the whole UI up instead of leaving it tiny. */
+@media (min-width: 2200px) {
+  html {
+    zoom: 1.15;
+  }
+}
+@media (min-width: 2500px) {
+  html {
+    zoom: 1.25;
+  }
+}
