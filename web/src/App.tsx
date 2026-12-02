@@ -124,7 +124,7 @@ function Sidebar({ user }: { user: User | null }) {
 
   return (
     <aside className="sidebar">
-      <Link to="/websites" className="brand">
+      <Link to="/overview" className="brand">
         <Brand size={28} />
       </Link>
 
@@ -271,7 +271,7 @@ export function App() {
         <Route path="performance" element={<Performance />} />
       </Route>
       <Route element={<Shell />}>
-        <Route index element={<Navigate to="/websites" replace />} />
+        <Route index element={<Navigate to="/overview" replace />} />
         <Route path="/websites" element={<Websites />} />
         <Route path="/overview" element={<GlobalOverview />} />
         <Route path="/incidents" element={<Incidents />} />
@@ -307,7 +307,7 @@ export function App() {
           <Route path="branding" element={<BrandingSettings />} />
           <Route path="profile" element={<ProfileSettings />} />
         </Route>
-        <Route path="*" element={<Navigate to="/websites" replace />} />
+        <Route path="*" element={<Navigate to="/overview" replace />} />
       </Route>
     </Routes>
   );

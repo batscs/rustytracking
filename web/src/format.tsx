@@ -158,6 +158,19 @@ export function regionName(code?: string | null) {
 
 const osIcon = (os: string) => os.toLowerCase().replace(/\W/g, '-');
 
+/** Icon of a referrer domain, fetched and cached by the server; ◎ when there is none. */
+function ReferrerIcon({ domain }: { domain: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain)) {
+    return (
+      <span className="globe" aria-hidden>
+        ◎
+      </span>
+    );
+  }
+  return <img className="metric-icon" src={`/api/favicon/${encodeURIComponent(domain)}`} alt="" loading="lazy" onError={() => setFailed(true)} />;
+}
+
 function Icon({ src, round }: { src: string; round?: boolean }) {
   return (
     <img
@@ -230,9 +243,7 @@ export function MetricLabel({ type, value, country }: { type: string; value: str
     case 'domain':
       return (
         <span className="metric-label">
-          <span className="globe" aria-hidden>
-            ◎
-          </span>
+          <ReferrerIcon domain={v} />
           <a href={`https://${v}`} target="_blank" rel="noreferrer noopener" onClick={e => e.stopPropagation()}>
             {v}
           </a>

@@ -392,3 +392,64 @@ fn some_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D
     use serde::Deserialize;
     Value::deserialize(d).map(Some)
 }
+
+/// Users with read-only access to a website. The same `website_user` rows are edited
+/// from the user's side (Settings → Users), so both views always agree.
+pub async fn site_users(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let w = website_admin(&state, &user, &id)?;
+    let wid = w.id;
+    let out = state
+        .db
+        .run(move |conn| {
+            let mut stmt = conn.prepare(
+                "SELECT u.user_id, u.username, u.email, u.role,
+                        EXISTS (SELECT 1 FROM website_user wu WHERE wu.user_id = u.user_id AND wu.website_id = ?1)
+                 FROM user u ORDER BY u.role = 'admin' DESC, u.username COLLATE NOCASE",
+            )?;
+            let rows = stmt
+                .query_map([wid], |r| {
+                    Ok(json!({
+                        "id": r.get::<_, String>(0)?, "username": r.get::<_, String>(1)?,
+                        "email": r.get::<_, Option<String>>(2)?, "role": r.get::<_, String>(3)?,
+                        "access": r.get::<_, bool>(4)?,
+                    }))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Value::Array(rows))
+        })
+        .await?;
+    Ok(Json(out))
+}
+
+#[derive(serde::Deserialize)]
+pub struct SiteUsersBody {
+    #[serde(rename = "userIds")]
+    user_ids: Vec<String>,
+}
+
+pub async fn set_site_users(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<SiteUsersBody>,
+) -> ApiResult<Json<Value>> {
+    let w = website_admin(&state, &user, &id)?;
+    let wid = w.id;
+    state
+        .db
+        .run(move |conn| {
+            let tx = conn.transaction()?;
+            tx.execute("DELETE FROM website_user WHERE website_id = ?1", [wid])?;
+            for u in &body.user_ids {
+                tx.execute(
+                    "INSERT OR IGNORE INTO website_user (website_id, user_id) SELECT ?1, user_id FROM user WHERE user_id = ?2 AND role != 'admin'",
+                    params![wid, u],
+                )?;
+            }
+            tx.commit()?;
+            Ok(())
+        })
+        .await?;
+    state.reload_websites().await?;
+    Ok(Json(json!({ "ok": true })))
+}

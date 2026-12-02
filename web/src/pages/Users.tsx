@@ -283,3 +283,62 @@ function UserForm({
     </form>
   );
 }
+
+type SiteUser = { id: string; username: string; email: string | null; role: string; access: boolean };
+
+/** Website settings → Users: who may see this website (same data as Settings → Users). */
+export function SiteUsersSettings({ websiteId }: { websiteId: string }) {
+  const { data, error, reload } = useApi<SiteUser[]>(`/websites/${websiteId}/users`);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const admins = (data ?? []).filter(u => u.role === 'admin');
+  // Ticks flip at once; the server list is reloaded after saving so both views stay identical.
+  const [pending, setPending] = useState<Record<string, boolean>>({});
+  const users = (data ?? []).filter(u => u.role !== 'admin').map(u => ({ ...u, access: pending[u.id] ?? u.access }));
+
+  const toggle = async (id: string, on: boolean) => {
+    setMsg(null);
+    setPending(p => ({ ...p, [id]: on }));
+    const ids = users.filter(u => (u.id === id ? on : u.access)).map(u => u.id);
+    try {
+      await post(`/websites/${websiteId}/users`, { userIds: ids });
+      setMsg({ ok: true, text: t('Saved.') });
+    } catch (err) {
+      setMsg({ ok: false, text: t((err as Error).message) });
+    }
+    await reload(true);
+    setPending(p => {
+      const next = { ...p };
+      delete next[id];
+      return next;
+    });
+  };
+
+  return (
+    <div className="form">
+      <p className="muted">
+        {t('Users ticked here can see this website read-only. The same list appears per user under Settings → Users; changing it in one place changes it in both.')}
+      </p>
+      <ErrorMessage error={error} />
+      {!data ? (
+        <Loading />
+      ) : users.length === 0 ? (
+        <p className="muted">{t('There are no users without admin rights yet. Add them under Settings → Users.')}</p>
+      ) : (
+        <div className="user-site-picker">
+          {users.map(u => (
+            <label key={u.id} className="check">
+              <input type="checkbox" checked={u.access} onChange={e => toggle(u.id, e.target.checked)} />
+              <span>
+                {u.username} {u.email && <span className="muted small">{u.email}</span>}
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+      {admins.length > 0 && (
+        <p className="muted small">{t('Admins always see every website: {names}', { names: admins.map(a => a.username).join(', ') })}</p>
+      )}
+      {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
+    </div>
+  );
+}

@@ -18,7 +18,7 @@ export function Login() {
     try {
       const res = await post('/auth/login', { username, password });
       setAuth(res.token, res.user);
-      navigate('/websites');
+      navigate('/overview');
     } catch {
       setError(t('Incorrect username or password.'));
     } finally {

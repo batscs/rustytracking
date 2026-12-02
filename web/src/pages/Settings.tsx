@@ -6,6 +6,7 @@ import { CopyField, Empty, ErrorMessage, Loading, Modal } from '../components/ui
 import type { Goal } from './Conversions';
 import type { Website } from './Websites';
 
+import { SiteUsersSettings } from './Users';
 export { UsersSettings } from './Users';
 
 export function SettingsLayout() {
@@ -489,6 +490,7 @@ const WEBSITE_TABS = [
   ['code', 'Tracking code'],
   ['goals', 'Goals'],
   ['monitoring', 'Monitoring'],
+  ['users', 'Users'],
   ['data', 'Data'],
 ];
 
@@ -584,6 +586,7 @@ export function WebsiteSettings() {
 
       {tab === 'goals' && <GoalsSettings websiteId={websiteId} />}
       {tab === 'monitoring' && <MonitorSettings websiteId={websiteId} />}
+      {tab === 'users' && <SiteUsersSettings websiteId={websiteId} />}
 
       {tab === 'data' && (
         <div className="danger-zone">

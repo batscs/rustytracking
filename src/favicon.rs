@@ -281,6 +281,10 @@ pub async fn favicon(State(state): State<AppState>, Path(id): Path<String>) -> R
         return StatusCode::NOT_FOUND.into_response();
     };
 
+    fetch_and_cache(bin, typ, domain).await
+}
+
+async fn fetch_and_cache(bin: PathBuf, typ: PathBuf, domain: String) -> Response {
     let _guard = FETCH_LOCK.lock().await;
     // Another request may have filled the cache while we waited.
     if fresh(&bin, FRESH_OK) {
@@ -303,6 +307,39 @@ pub async fn favicon(State(state): State<AppState>, Path(id): Path<String>) -> R
             StatusCode::NOT_FOUND.into_response()
         }
     }
+}
+
+/// Icon of a referrer domain (e.g. on "where visitors come from"). Only domains that
+/// actually appear as a referrer are fetched, so the endpoint is no open fetcher.
+pub async fn referrer_favicon(State(state): State<AppState>, Path(domain): Path<String>) -> Response {
+    let mut d = domain.trim().trim_end_matches('/').to_ascii_lowercase();
+    if !valid_host(&d) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let raw = d.clone();
+    // Link wrappers such as l.instagram.com or lm.facebook.com use the main site's icon.
+    for p in ["www.", "l.", "lm.", "m.", "out.", "t."] {
+        if let Some(rest) = d.strip_prefix(p) && rest.contains('.') {
+            d = rest.to_string();
+            break;
+        }
+    }
+    let (bin, typ) = cache_paths(&state, &format!("ref-{d}"));
+    if fresh(&bin, FRESH_OK) && let (Ok(b), Ok(t)) = (std::fs::read(&bin), std::fs::read_to_string(&typ)) && !b.is_empty() {
+        return serve(b, t.trim());
+    }
+    if fresh(&bin, FRESH_MISSING) && std::fs::metadata(&bin).map(|m| m.len() == 0).unwrap_or(false) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let known = state
+        .db
+        .run(move |conn| Ok(conn.query_row("SELECT EXISTS (SELECT 1 FROM website_event WHERE referrer_domain = ?1)", [raw], |r| r.get::<_, bool>(0))?))
+        .await
+        .unwrap_or(false);
+    if !known {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    fetch_and_cache(bin, typ, d).await
 }
 
 #[cfg(test)]

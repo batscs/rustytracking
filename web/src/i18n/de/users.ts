@@ -24,6 +24,12 @@ export default {
   Done: 'Fertig',
   'No websites have been shared with you yet.': 'Für Sie wurden noch keine Websites freigegeben.',
 
+  'Users ticked here can see this website read-only. The same list appears per user under Settings → Users; changing it in one place changes it in both.':
+    'Hier angehakte Benutzer sehen diese Website nur lesend. Dieselbe Zuordnung steht pro Benutzer unter Einstellungen → Benutzer; eine Änderung an einer Stelle gilt für beide.',
+  'There are no users without admin rights yet. Add them under Settings → Users.':
+    'Es gibt noch keine Benutzer ohne Admin-Rechte. Legen Sie sie unter Einstellungen → Benutzer an.',
+  'Admins always see every website: {names}': 'Admins sehen immer alle Websites: {names}',
+
   // Invitation page
   'Set your password': 'Passwort festlegen',
   'At least 8 characters.': 'Mindestens 8 Zeichen.',

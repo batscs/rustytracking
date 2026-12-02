@@ -3327,10 +3327,21 @@ button.incident-summary-row:hover {
 }
 .user-site-picker label.check {
   display: flex;
-  align-items: center;
+  flex-wrap: nowrap;
+  align-items: flex-start;
   gap: 8px;
   margin: 0;
   font-weight: 400;
+}
+/* Long names wrap next to the checkbox, never below it. */
+.user-site-picker label.check input {
+  flex: none;
+  margin: 3px 0 0;
+}
+.user-site-picker label.check > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .user-form .row .grow {
   flex: 1;

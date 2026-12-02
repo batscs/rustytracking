@@ -39,6 +39,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/me/websites", get(websites::list))
         .route("/api/websites/{id}", get(websites::get).post(websites::update).delete(websites::delete))
         .route("/api/websites/{id}/reset", post(websites::reset))
+        .route("/api/websites/{id}/users", get(websites::site_users).post(websites::set_site_users))
         .route("/api/websites/discovered", get(websites::discovered))
         .route("/api/websites/{id}/approve", post(websites::approve))
         .route("/api/websites/{id}/dismiss", post(websites::dismiss))

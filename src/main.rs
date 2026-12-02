@@ -155,6 +155,7 @@ async fn main() {
     }
     let app = app
         .route("/api/websites/{id}/favicon", get(favicon::favicon))
+        .route("/api/favicon/{domain}", get(favicon::referrer_favicon))
         .merge(api::router())
         .fallback(web::static_handler)
         .layer(CompressionLayer::new())
