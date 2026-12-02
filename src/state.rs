@@ -19,6 +19,8 @@ pub struct WebsiteInfo {
     pub user_id: Option<String>,
     pub allowed_domains: Vec<String>,
     pub reset_at: Option<i64>,
+    /// Public read-only share id, if sharing is on.
+    pub share_id: Option<String>,
     /// Discovered via "discover website IDs" mode and not yet approved.
     pub pending: bool,
 }
@@ -68,6 +70,7 @@ pub struct AppStateInner {
     /// Serializes creation of discovered websites.
     pub discover_lock: tokio::sync::Mutex<()>,
     pub import_status: Mutex<crate::import::ImportStatus>,
+    pub monitor: crate::monitor::MonitorControl,
 }
 
 pub type AppState = Arc<AppStateInner>;
@@ -90,7 +93,7 @@ impl AppStateInner {
             .db
             .run(|conn| {
                 let mut stmt = conn.prepare(
-                    "SELECT id, website_id, user_id, allowed_domains, reset_at, pending FROM website WHERE deleted_at IS NULL",
+                    "SELECT id, website_id, user_id, allowed_domains, reset_at, pending, share_id FROM website WHERE deleted_at IS NULL",
                 )?;
                 let rows = stmt
                     .query_map([], |r| {
@@ -102,6 +105,7 @@ impl AppStateInner {
                             allowed_domains: parse_allowed_domains(allowed.as_deref()),
                             reset_at: r.get(4)?,
                             pending: r.get::<_, i64>(5)? != 0,
+                            share_id: r.get(6)?,
                         })
                     })?
                     .collect::<Result<Vec<_>, _>>()?;

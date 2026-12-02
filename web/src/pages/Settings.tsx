@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ApiError, User, del, getStoredUser, post, setAuth, useApi } from '../api';
+import { ApiError, User, del, getStoredUser, post, refreshBranding, setAuth, useApi, useBranding } from '../api';
 import { CopyField, Empty, ErrorMessage, Loading, Modal } from '../components/ui';
 import type { Goal } from './Conversions';
 import type { Website } from './Websites';
@@ -20,6 +20,16 @@ export function SettingsLayout() {
           {user?.isAdmin && (
             <NavLink to="/settings/users" className="nav-item">
               Users
+            </NavLink>
+          )}
+          {user?.isAdmin && (
+            <NavLink to="/settings/monitoring" className="nav-item">
+              Monitoring & alerts
+            </NavLink>
+          )}
+          {user?.isAdmin && (
+            <NavLink to="/settings/branding" className="nav-item">
+              Branding
             </NavLink>
           )}
           <NavLink to="/settings/profile" className="nav-item">
@@ -462,6 +472,7 @@ export function WebsiteSettings() {
           ['details', 'Details'],
           ['code', 'Tracking code'],
           ['goals', 'Goals'],
+          ['monitoring', 'Monitoring'],
           ['data', 'Data'],
         ].map(([id, label]) => (
           <button key={id} className={`tab${tab === id ? ' active' : ''}`} onClick={() => setParams({ tab: id })}>
@@ -516,6 +527,7 @@ export function WebsiteSettings() {
       )}
 
       {tab === 'goals' && <GoalsSettings websiteId={websiteId} />}
+      {tab === 'monitoring' && <MonitorSettings websiteId={websiteId} />}
 
       {tab === 'data' && (
         <div className="danger-zone">
@@ -761,5 +773,379 @@ export function ProfileSettings() {
         <button className="button primary">Change password</button>
       </form>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Monitoring (per website)
+// ---------------------------------------------------------------------------
+
+const UNITS = [
+  { id: 's', label: 'seconds', mult: 1 },
+  { id: 'm', label: 'minutes', mult: 60 },
+  { id: 'h', label: 'hours', mult: 3600 },
+  { id: 'd', label: 'days', mult: 86400 },
+] as const;
+
+const NICE_INTERVALS = [30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 259200, 604800];
+
+function splitInterval(seconds: number) {
+  const unit = [...UNITS].reverse().find(u => seconds % u.mult === 0) ?? UNITS[0];
+  return { amount: seconds / unit.mult, unit: unit.id as string };
+}
+
+function IntervalInput({ value, onChange, min, max }: { value: number; onChange: (s: number) => void; min: number; max: number }) {
+  const { amount, unit } = splitInterval(value);
+  const set = (a: number, u: string) => {
+    const m = UNITS.find(x => x.id === u)!.mult;
+    onChange(Math.min(max, Math.max(min, Math.round(a * m))));
+  };
+  return (
+    <span className="interval-input">
+      <span className="muted">every</span>
+      <input type="number" min={1} value={amount} onChange={e => set(Number(e.target.value) || 1, unit)} />
+      <select value={unit} onChange={e => set(amount, e.target.value)}>
+        {UNITS.map(u => (
+          <option key={u.id} value={u.id}>
+            {u.label}
+          </option>
+        ))}
+      </select>
+      <input
+        type="range"
+        min={Math.log(min)}
+        max={Math.log(max)}
+        step={0.01}
+        value={Math.log(value)}
+        onChange={e => {
+          const s = Math.exp(Number(e.target.value));
+          const options = NICE_INTERVALS.filter(n => n >= min && n <= max);
+          onChange(options.reduce((a, b) => (Math.abs(Math.log(b / s)) < Math.abs(Math.log(a / s)) ? b : a)));
+        }}
+      />
+    </span>
+  );
+}
+
+type MonitorConfig = {
+  url: string;
+  uptimeOn: boolean;
+  uptimeInterval: number;
+  speedOn: boolean;
+  speedInterval: number;
+  speedStrategy: string;
+  speedError: string | null;
+  pagespeedKeySet: boolean;
+  alertsConfigured: boolean;
+};
+
+function MonitorSettings({ websiteId }: { websiteId: string }) {
+  const { data, reload } = useApi<MonitorConfig>(`/websites/${websiteId}/monitor`);
+  const [form, setForm] = useState<MonitorConfig | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    if (data) setForm(data);
+  }, [data]);
+  if (!form) return <Loading />;
+  const set = (patch: Partial<MonitorConfig>) => setForm({ ...form, ...patch });
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    try {
+      await post(`/websites/${websiteId}/monitor`, form);
+      setMsg({ ok: true, text: 'Saved.' });
+      reload();
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    }
+  };
+  const admin = !!getStoredUser()?.isAdmin;
+  return (
+    <form className="form monitor-form" onSubmit={save}>
+      <label>
+        URL to check
+        <input value={form.url} onChange={e => set({ url: e.target.value })} placeholder="https://example.com" required />
+      </label>
+
+      <div className="monitor-block">
+        <label className="check">
+          <input type="checkbox" checked={form.uptimeOn} onChange={e => set({ uptimeOn: e.target.checked })} />
+          <b>Uptime</b>
+          <span className="muted">Request the URL regularly, record response time and outages</span>
+        </label>
+        {form.uptimeOn && <IntervalInput value={form.uptimeInterval} onChange={v => set({ uptimeInterval: v })} min={30} max={86400} />}
+        {form.uptimeOn && (
+          <p className="muted small">
+            {form.alertsConfigured ? (
+              'Alerts are sent when the site fails two checks in a row, and again when it is back.'
+            ) : (
+              <>
+                No alert channel set up yet.{' '}
+                {admin ? <Link to="/settings/monitoring">Add a webhook or e-mail</Link> : 'Ask an admin to add a webhook or e-mail.'}
+              </>
+            )}
+          </p>
+        )}
+      </div>
+
+      <div className="monitor-block">
+        <label className="check">
+          <input type="checkbox" checked={form.speedOn} onChange={e => set({ speedOn: e.target.checked })} />
+          <b>PageSpeed</b>
+          <span className="muted">Google PageSpeed Insights scores and load times</span>
+        </label>
+        {form.speedOn && (
+          <>
+            <IntervalInput value={form.speedInterval} onChange={v => set({ speedInterval: v })} min={30} max={604800} />
+            <label className="inline">
+              Device
+              <select value={form.speedStrategy} onChange={e => set({ speedStrategy: e.target.value })}>
+                <option value="mobile">Mobile</option>
+                <option value="desktop">Desktop</option>
+                <option value="both">Mobile and desktop</option>
+              </select>
+            </label>
+            {!form.pagespeedKeySet && (
+              <p className="muted small">
+                PageSpeed needs a Google API key (free); without one, requests usually fail because the shared quota is used up.{' '}
+                {admin ? <Link to="/settings/monitoring">Add a PageSpeed API key</Link> : 'Ask an admin to add a PageSpeed API key.'}
+              </p>
+            )}
+            {form.speedError && <div className="error-message">Last run failed: {form.speedError}</div>}
+          </>
+        )}
+      </div>
+
+      {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
+      <div>
+        <button className="button primary" type="submit">
+          Save
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Monitoring & alerts (admin)
+// ---------------------------------------------------------------------------
+
+type AlertSettings = {
+  pagespeedKeySet: boolean;
+  webhook: string;
+  emails: string;
+  smtpHost: string;
+  smtpPort: number;
+  smtpUser: string;
+  smtpPassSet: boolean;
+  smtpFrom: string;
+  smtpSecurity: string;
+};
+
+export function MonitoringSettings() {
+  const { data, reload } = useApi<AlertSettings>('/settings/monitoring');
+  const [form, setForm] = useState<AlertSettings | null>(null);
+  const [key, setKey] = useState('');
+  const [pass, setPass] = useState('');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    if (data) setForm(data);
+  }, [data]);
+  if (!form) return <Loading />;
+  const set = (patch: Partial<AlertSettings>) => setForm({ ...form, ...patch });
+  const save = async (e?: FormEvent) => {
+    e?.preventDefault();
+    setMsg(null);
+    try {
+      await post('/settings/monitoring', {
+        webhook: form.webhook,
+        emails: form.emails,
+        smtpHost: form.smtpHost,
+        smtpPort: form.smtpPort,
+        smtpUser: form.smtpUser,
+        smtpFrom: form.smtpFrom,
+        smtpSecurity: form.smtpSecurity,
+        ...(key ? { pagespeedKey: key } : {}),
+        ...(pass ? { smtpPass: pass } : {}),
+      });
+      setKey('');
+      setPass('');
+      reload();
+      setMsg({ ok: true, text: 'Saved.' });
+      return true;
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+      return false;
+    }
+  };
+  const test = async () => {
+    if (!(await save())) return;
+    try {
+      const r = await post<{ ok: boolean; errors: string[] }>('/settings/monitoring/test');
+      setMsg(r.ok ? { ok: true, text: 'Test alert sent.' } : { ok: false, text: r.errors.join(' · ') });
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    }
+  };
+  return (
+    <form className="form" onSubmit={save}>
+      <h3>Google PageSpeed</h3>
+      <label>
+        API key
+        <input
+          type="password"
+          value={key}
+          onChange={e => setKey(e.target.value)}
+          placeholder={form.pagespeedKeySet ? '•••••••• saved, type to replace' : 'From the Google Cloud console (PageSpeed Insights API)'}
+          autoComplete="off"
+        />
+      </label>
+      {form.pagespeedKeySet && (
+        <div>
+          <button type="button" className="button small" onClick={() => post('/settings/monitoring', { pagespeedKey: '' }).then(reload)}>
+            Remove key
+          </button>
+        </div>
+      )}
+
+      <h3>Downtime alerts</h3>
+      <p className="muted small">Sent for every website with uptime monitoring when it goes down and when it is back.</p>
+      <label>
+        Webhook URL
+        <input value={form.webhook} onChange={e => set({ webhook: e.target.value })} placeholder="Slack, Discord, ntfy, n8n, ..." />
+      </label>
+      <label>
+        E-mail recipients
+        <input value={form.emails} onChange={e => set({ emails: e.target.value })} placeholder="ops@example.com, me@example.com" />
+      </label>
+      <div className="form-grid">
+        <label>
+          SMTP server
+          <input value={form.smtpHost} onChange={e => set({ smtpHost: e.target.value })} placeholder="smtp.example.com" />
+        </label>
+        <label>
+          Port
+          <input type="number" value={form.smtpPort} onChange={e => set({ smtpPort: Number(e.target.value) })} />
+        </label>
+        <label>
+          Encryption
+          <select value={form.smtpSecurity} onChange={e => set({ smtpSecurity: e.target.value })}>
+            <option value="starttls">STARTTLS (587)</option>
+            <option value="tls">TLS (465)</option>
+            <option value="none">None</option>
+          </select>
+        </label>
+        <label>
+          Username
+          <input value={form.smtpUser} onChange={e => set({ smtpUser: e.target.value })} autoComplete="off" />
+        </label>
+        <label>
+          Password
+          <input
+            type="password"
+            value={pass}
+            onChange={e => setPass(e.target.value)}
+            placeholder={form.smtpPassSet ? '•••••••• saved' : ''}
+            autoComplete="new-password"
+          />
+        </label>
+        <label>
+          Sender
+          <input value={form.smtpFrom} onChange={e => set({ smtpFrom: e.target.value })} placeholder="Monitoring <alerts@example.com>" />
+        </label>
+      </div>
+      {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
+      <div className="row gap">
+        <button className="button primary" type="submit">
+          Save
+        </button>
+        <button className="button" type="button" onClick={test}>
+          Send test alert
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Branding / white label (admin)
+// ---------------------------------------------------------------------------
+
+export function BrandingSettings() {
+  const brand = useBranding();
+  const [name, setName] = useState<string | null>(null);
+  const [logo, setLogo] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    if (brand && name === null) {
+      setName(brand.name ?? '');
+      setLogo(brand.logo ?? '');
+    }
+  }, [brand, name]);
+  if (name === null || logo === null) return <Loading />;
+
+  const pick = (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 290_000) {
+      setMsg({ ok: false, text: 'Please use an image under 300 KB (SVG or PNG work best).' });
+      return;
+    }
+    const r = new FileReader();
+    r.onload = () => setLogo(String(r.result));
+    r.readAsDataURL(file);
+  };
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await post('/settings', { brandName: name, brandLogo: logo });
+      refreshBranding();
+      setMsg({ ok: true, text: 'Saved.' });
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    }
+  };
+  return (
+    <form className="form" onSubmit={save}>
+      <p className="muted">
+        Replace the name and logo in the sidebar, on the login page and on public share links. Leave both empty to use the default.
+      </p>
+      <label>
+        Company name
+        <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Example Analytics" maxLength={60} />
+      </label>
+      <div className="form-field">
+        <span>Logo</span>
+        <div className="logo-picker">
+          <div className="logo-preview">{logo ? <img src={logo} alt="" /> : <span className="muted small">Default</span>}</div>
+          <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif" onChange={e => pick(e.target.files?.[0])} />
+          {logo && (
+            <button type="button" className="button small" onClick={() => setLogo('')}>
+              Remove
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="brand-preview">
+        <span className="muted small">Preview</span>
+        <div className="brand">
+          {logo ? <img className="brand-logo" src={logo} alt="" style={{ height: 28 }} /> : null}
+          {name ? (
+            <span className="brand-name">{name}</span>
+          ) : (
+            !logo && (
+              <span>
+                <b>rusty</b>tracking
+              </span>
+            )
+          )}
+        </div>
+      </div>
+      {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
+      <div>
+        <button className="button primary" type="submit">
+          Save
+        </button>
+      </div>
+    </form>
   );
 }

@@ -37,6 +37,33 @@ export const IconGoal = () => (
     <circle cx="12" cy="12" r="0.8" fill="currentColor" />
   </Svg>
 );
+export const IconJourney = () => (
+  <Svg>
+    <circle cx="5" cy="6" r="2" />
+    <circle cx="19" cy="18" r="2" />
+    <path d="M7 6h7a3.5 3.5 0 0 1 0 7H10a3.5 3.5 0 0 0 0 7h7" />
+  </Svg>
+);
+export const IconUptime = () => (
+  <Svg>
+    <path d="M3 12h4l2.5-6 4 12 2.5-6H21" />
+  </Svg>
+);
+export const IconPerformance = () => (
+  <Svg>
+    <path d="M4.5 17a8.5 8.5 0 1 1 15 0" />
+    <path d="m12 13 4-4.5" />
+    <circle cx="12" cy="13" r="1.2" fill="currentColor" />
+  </Svg>
+);
+export const IconShare = () => (
+  <Svg>
+    <circle cx="18" cy="5.5" r="2.5" />
+    <circle cx="6" cy="12" r="2.5" />
+    <circle cx="18" cy="18.5" r="2.5" />
+    <path d="m8.2 10.8 7.6-4.1M8.2 13.2l7.6 4.1" />
+  </Svg>
+);
 export const IconSessions = () => (
   <Svg>
     <circle cx="9" cy="8" r="3.5" />

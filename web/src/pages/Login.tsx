@@ -1,7 +1,7 @@
 import { FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { post, setAuth } from '../api';
-import { Logo } from '../components/Logo';
+import { Brand } from '../components/Brand';
 
 export function Login() {
   const [username, setUsername] = useState('');
@@ -29,10 +29,7 @@ export function Login() {
     <div className="login-page">
       <form className="login-card" onSubmit={submit}>
         <div className="login-logo">
-          <Logo size={72} />
-          <h1>
-            <b>rusty</b>tracking
-          </h1>
+          <Brand size={72} large />
         </div>
         <label>
           Username

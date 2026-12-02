@@ -1,5 +1,5 @@
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useApi } from '../api';
+import { isShared, useApi } from '../api';
 import { DateRangePicker, FilterButton, FilterChips } from '../components/controls';
 import { Dropdown, Favicon } from '../components/ui';
 import type { Website } from './Websites';
@@ -7,7 +7,8 @@ import type { Website } from './Websites';
 export function WebsiteLayout() {
   const { websiteId = '' } = useParams();
   const { data: website } = useApi<Website>(`/websites/${websiteId}`);
-  const { data: list } = useApi<{ data: Website[] }>('/websites', { pageSize: 500 });
+  const shared = isShared();
+  const { data: list } = useApi<{ data: Website[] }>(shared ? null : '/websites', { pageSize: 500 });
   const { data: active } = useApi<{ visitors: number }>(`/websites/${websiteId}/active`, undefined, 30_000);
   const navigate = useNavigate();
   const location = useLocation();
@@ -17,6 +18,13 @@ export function WebsiteLayout() {
     <div className="website-layout">
       <div className="website-main">
         <div className="website-header">
+          {shared ? (
+            <div className="website-switch static">
+              {website && <Favicon websiteId={websiteId} name={website.name} small />}
+              <span className="website-name">{website?.name ?? '…'}</span>
+              {website?.domain && <span className="muted">{website.domain}</span>}
+            </div>
+          ) : (
           <Dropdown
             button={() => (
               <button className="website-switch">
@@ -47,6 +55,7 @@ export function WebsiteLayout() {
               </ul>
             )}
           </Dropdown>
+          )}
           {active && (
             <span className="active-badge">
               <span className="pulse" /> {active.visitors} online

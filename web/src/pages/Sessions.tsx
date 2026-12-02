@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useLocation } from 'react-router-dom';
-import { del, getStoredUser, useApi } from '../api';
+import { del, getStoredUser, isShared, useApi } from '../api';
 import { WeeklyTraffic } from '../components/controls';
 import { MetricsBar } from '../components/metrics';
 import { Avatar, Empty, ErrorMessage, Loading, Modal, Tabs } from '../components/ui';
@@ -376,5 +376,6 @@ function Info({ label, value, title }: { label: string; value: ReactNode; title?
 
 export function SessionLink({ websiteId, sessionId, children }: { websiteId: string; sessionId: string; children: ReactNode }) {
   const location = useLocation();
+  if (isShared()) return <>{children}</>;
   return <Link to={`/websites/${websiteId}/sessions/${sessionId}${location.search}`}>{children}</Link>;
 }

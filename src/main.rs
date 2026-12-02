@@ -6,6 +6,7 @@ mod error;
 mod favicon;
 mod import;
 mod ingest;
+mod monitor;
 mod state;
 mod web;
 
@@ -97,6 +98,7 @@ async fn main() {
         discover: AtomicBool::new(false),
         discover_lock: tokio::sync::Mutex::new(()),
         import_status: Mutex::new(import::ImportStatus { state: "idle".into(), ..Default::default() }),
+        monitor: Default::default(),
     });
     state.reload_websites().await.expect("load websites");
 
@@ -118,6 +120,9 @@ async fn main() {
     if let Some(path) = &config.umami_import_path {
         import::spawn(state.clone(), path.clone(), writer_cache_kb);
     }
+
+    // Uptime and PageSpeed monitoring.
+    monitor::spawn(state.clone());
 
     // Optional data retention, checked every 6 hours.
     if let Some(days) = config.retention_days {

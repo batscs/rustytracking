@@ -17,6 +17,12 @@ using a few MB of RAM instead of hundreds.
 * **Scales on ingest.** Requests are validated in parallel and handed to a single
   writer thread that commits events in large batches. A local benchmark reached
   ~8,000 events/s (limited by the load generator) with ~125 bytes of disk per event.
+* **Conversions, journeys, uptime and PageSpeed in one place.** Mark events or pages
+  as goals and see which channels, campaigns and Google Ads keywords convert, follow
+  the pages visitors took before an event, monitor uptime with webhook/e-mail alerts
+  and track Google PageSpeed scores over time.
+* **Share and white-label.** Public read-only dashboards per website, with your own
+  name and logo instead of rustytracking.
 * **No cookies, no stored IPs.** Visitors are identified by a salted hash that
   rotates monthly (like Umami), so sessions cannot be linked across salt periods.
 
@@ -25,10 +31,13 @@ duration, chart, pages/entry/exit/titles, referrers/channels/UTM, browsers/OS/de
 screens/languages, countries/regions/cities, world map, weekly heatmap), events with
 properties, sessions with per-visitor activity and properties, realtime, filters,
 date ranges with comparison, users, optional domain allow-list per website, data
-retention.
+retention, conversion goals with attribution (channel, referrer, UTM, keyword,
+landing page), user journeys, public share links, white-label branding, uptime
+monitoring with downtime alerts (webhook, e-mail) and Google PageSpeed Insights
+tracking.
 
-Deliberately left out: performance/web-vitals, error tracking, session replays,
-heatmaps, goals, funnels, journeys, retention reports, boards, links, pixels, teams.
+Deliberately left out: browser-side web-vitals, error tracking, session replays,
+heatmaps, funnels, retention reports, boards, links, pixels, teams.
 (Umami trackers that send performance or error payloads keep working; those payloads
 are accepted and dropped.)
 
@@ -132,6 +141,28 @@ This stops other websites from embedding your ID. It cannot stop someone who for
 requests with a script (they can set any header), which no analytics tool can fully
 prevent.
 
+## Conversions, journeys and monitoring
+
+* **Goals** (Site settings → Goals): a custom event such as `contact-submit` or a page
+  such as `/thank-you` (`*` wildcards allowed). The Conversions page shows the conversion
+  rate per goal and per channel, referrer, UTM source/medium/campaign, keyword and
+  landing page, colored against the site average. For Google Ads keywords, set the
+  *Final URL suffix* to `utm_source=google&utm_medium=cpc&utm_campaign={campaignid}&utm_term={keyword}`.
+* **Journeys**: the most common paths through a visit, or the steps that led to a given
+  event or page. All dashboard filters (referrer, UTM, country, …) apply.
+* **Uptime** (Site settings → Monitoring): checks the URL every 30 s to 24 h. Two failed
+  checks in a row open an incident; alerts go to a webhook (Slack, Discord, ntfy, n8n,
+  …) and/or e-mail via SMTP (Settings → Monitoring & alerts). Raw checks are kept for
+  7 days and rolled up per hour, so a website checked every minute uses about 250 KB
+  plus ~200 KB per year.
+* **PageSpeed**: Google PageSpeed Insights scores (performance, accessibility, best
+  practices, SEO) and load metrics, every 30 s to 7 days, mobile and/or desktop. Needs
+  a free Google API key. Only the scores and metrics are stored (~100 bytes per run);
+  runs older than 14 days are thinned to one per day.
+* **Sharing**: a public, read-only link per website (no sessions, no settings) that can
+  be turned off or replaced at any time. **Branding** (Settings) replaces the name and
+  logo everywhere, including on shared dashboards.
+
 ## Configuration
 
 All settings are environment variables. Names match Umami where an equivalent exists.
@@ -196,7 +227,9 @@ GET  /api/websites/:id/sessions        GET  /api/websites/:id/sessions/:sessionI
 GET  /api/websites/:id/sessions/:sessionId/activity|properties
 GET  /api/websites/:id/sessions/stats|weekly
 GET  /api/websites/:id/event-data/properties|values|:eventId
-GET  /api/realtime/:id
+GET  /api/realtime/:id                  GET  /api/share/:shareId
+GET  /api/websites/:id/conversions     GET  /api/websites/:id/journeys
+GET  /api/websites/:id/uptime          GET  /api/websites/:id/pagespeed
 ```
 
 Query parameters: `startAt`/`endAt` (ms) or `period` (`24h`, `7d`, `30d`, …),

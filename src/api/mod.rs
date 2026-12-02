@@ -3,6 +3,8 @@ pub mod auth;
 pub mod events;
 pub mod filters;
 pub mod goals;
+pub mod journeys;
+pub mod monitoring;
 pub mod sessions;
 pub mod settings;
 pub mod users;
@@ -20,6 +22,7 @@ pub fn router() -> Router<AppState> {
         // auth
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/logout", post(auth::logout))
+        .route("/api/share/{share_id}", get(auth::share))
         .route("/api/auth/verify", get(auth::verify).post(auth::verify))
         .route("/api/me", get(auth::me))
         .route("/api/me/password", post(auth::change_password))
@@ -35,6 +38,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/websites/{id}/approve", post(websites::approve))
         .route("/api/websites/{id}/dismiss", post(websites::dismiss))
         // settings & migration
+        .route("/api/branding", get(settings::branding))
         .route("/api/settings", get(settings::get).post(settings::update))
         .route("/api/import/status", get(settings::import_status))
         // analytics
@@ -49,6 +53,14 @@ pub fn router() -> Router<AppState> {
         .route("/api/websites/{id}/goals", get(goals::list).post(goals::create))
         .route("/api/websites/{id}/goals/{gid}", axum::routing::delete(goals::delete))
         .route("/api/websites/{id}/conversions", get(goals::conversions))
+        .route("/api/websites/{id}/journeys", get(journeys::journeys))
+        // monitoring
+        .route("/api/websites/{id}/monitor", get(monitoring::get_monitor).post(monitoring::set_monitor))
+        .route("/api/websites/{id}/uptime", get(monitoring::uptime))
+        .route("/api/websites/{id}/pagespeed", get(monitoring::pagespeed))
+        .route("/api/websites/{id}/pagespeed/run", post(monitoring::run_pagespeed))
+        .route("/api/settings/monitoring", get(monitoring::get_settings).post(monitoring::set_settings))
+        .route("/api/settings/monitoring/test", post(monitoring::test_alert))
         // events
         .route("/api/websites/{id}/events", get(events::list))
         .route("/api/websites/{id}/events/series", get(events::series))

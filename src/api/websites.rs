@@ -14,6 +14,9 @@ use crate::state::{AppState, WebsiteInfo, parse_allowed_domains};
 /// Resolves a website the user may access.
 pub fn website_for(state: &AppState, user: &AuthUser, id: &str) -> Result<WebsiteInfo, AppError> {
     let w = state.website(id).ok_or_else(AppError::not_found)?;
+    if let Some(shared) = &user.share {
+        return if *shared == w.uuid { Ok(w) } else { Err(AppError::unauthorized()) };
+    }
     if user.is_admin() || w.user_id.as_deref() == Some(user.id.as_str()) {
         Ok(w)
     } else {
@@ -45,17 +48,18 @@ pub async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query
     let search = q.get("search").map(|s| format!("%{}%", s.trim())).unwrap_or_else(|| "%".into());
     let admin = user.is_admin();
     let uid = user.id.clone();
+    let shared = user.share.clone().unwrap_or_default();
     let out = state
         .db
         .run(move |conn| {
-            let cond = "deleted_at IS NULL AND pending = 0 AND (?1 OR user_id = ?2) AND (name LIKE ?3 OR coalesce(domain, '') LIKE ?3)";
+            let cond = "deleted_at IS NULL AND pending = 0 AND (?1 OR user_id = ?2 OR website_id = ?6) AND (name LIKE ?3 OR coalesce(domain, '') LIKE ?3)";
             let count: i64 =
-                conn.query_row(&format!("SELECT count(*) FROM website WHERE {cond}"), params![admin, uid, search], |r| r.get(0))?;
+                conn.query_row(&format!("SELECT count(*) FROM website WHERE {cond}"), params![admin, uid, search, 0, 0, shared], |r| r.get(0))?;
             let mut stmt = conn.prepare(&format!(
                 "SELECT {COLUMNS} FROM website WHERE {cond} ORDER BY name COLLATE NOCASE LIMIT ?4 OFFSET ?5"
             ))?;
             let data = stmt
-                .query_map(params![admin, uid, search, page_size, (page - 1) * page_size], row_json)?
+                .query_map(params![admin, uid, search, page_size, (page - 1) * page_size, shared], row_json)?
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(json!({ "data": data, "count": count, "page": page, "pageSize": page_size }))
         })

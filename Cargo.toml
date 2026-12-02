@@ -15,6 +15,7 @@ flate2 = "1.1.11"
 hex = "0.4.3"
 hmac = "0.13.0"
 ipnet = "2.12.3"
+lettre = { version = "0.11.25", default-features = false, features = ["smtp-transport", "builder", "hostname", "rustls-tls"] }
 lru = "0.19.2"
 maxminddb = { version = "0.33.0", features = ["mmap"] }
 mime_guess = "2.0.5"

@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { User, get, getStoredUser, getToken, post, setAuth, useApi } from './api';
+import { Brand } from './components/Brand';
 import {
   IconChevron,
   IconGoal,
   IconEvents,
   IconGlobe,
+  IconJourney,
+  IconPerformance,
+  IconShare,
+  IconUptime,
   IconLogout,
   IconOverview,
   IconRealtime,
@@ -13,66 +18,97 @@ import {
   IconSettings,
   IconUser,
 } from './components/Icons';
-import { Logo } from './components/Logo';
 import { Dropdown, Favicon } from './components/ui';
 import { Conversions } from './pages/Conversions';
 import { Events } from './pages/Events';
+import { Journeys } from './pages/Journeys';
+import { Performance, Uptime } from './pages/Monitoring';
+import { SharedShell } from './pages/Shared';
+import { Sharing } from './pages/Sharing';
 import { Login } from './pages/Login';
 import { Overview } from './pages/Overview';
 import { Realtime } from './pages/Realtime';
 import { Sessions } from './pages/Sessions';
-import { ProfileSettings, SettingsLayout, UsersSettings, WebsiteSettings, WebsitesSettings } from './pages/Settings';
+import {
+  BrandingSettings,
+  MonitoringSettings,
+  ProfileSettings,
+  SettingsLayout,
+  UsersSettings,
+  WebsiteSettings,
+  WebsitesSettings,
+} from './pages/Settings';
 import { WebsiteLayout } from './pages/WebsiteLayout';
 import { Website, Websites } from './pages/Websites';
 
+/** Navigation for one website; `base` is /websites/:id or a share link. */
+export function WebsiteNav({ websiteId, base, shared }: { websiteId: string; base: string; shared?: boolean }) {
+  const location = useLocation();
+  const keep = location.search;
+  const { data: website } = useApi<Website>(`/websites/${websiteId}`);
+  return (
+    <nav className="side-group">
+      <div className="side-site">
+        {website && <Favicon websiteId={websiteId} name={website.name} small />}
+        <span className="side-site-name">{website?.name ?? '…'}</span>
+      </div>
+      <div className="nav-section">Visitors</div>
+      <NavLink end to={`${base}${keep}`} className="nav-item">
+        <IconOverview /> Overview
+      </NavLink>
+      <NavLink to={`${base}/events${keep}`} className="nav-item">
+        <IconEvents /> Events
+      </NavLink>
+      <NavLink to={`${base}/conversions${keep}`} className="nav-item">
+        <IconGoal /> Conversions
+      </NavLink>
+      <NavLink to={`${base}/journeys${keep}`} className="nav-item">
+        <IconJourney /> Journeys
+      </NavLink>
+      {!shared && (
+        <NavLink to={`${base}/sessions${keep}`} className="nav-item">
+          <IconSessions /> Sessions
+        </NavLink>
+      )}
+      <NavLink to={`${base}/realtime${keep}`} className="nav-item">
+        <IconRealtime /> Realtime
+      </NavLink>
+      <div className="nav-section">Website</div>
+      <NavLink to={`${base}/uptime${keep}`} className="nav-item">
+        <IconUptime /> Uptime
+      </NavLink>
+      <NavLink to={`${base}/performance${keep}`} className="nav-item">
+        <IconPerformance /> Performance
+      </NavLink>
+      {!shared && (
+        <NavLink to={`/settings/websites/${websiteId}`} className="nav-item">
+          <IconSettings /> Site settings
+        </NavLink>
+      )}
+    </nav>
+  );
+}
+
 function Sidebar({ user }: { user: User | null }) {
   const navigate = useNavigate();
-  const location = useLocation();
   const match = useMatch('/websites/:websiteId/*');
   const websiteId = match?.params.websiteId;
-  const { data: website } = useApi<Website>(websiteId ? `/websites/${websiteId}` : null);
-  const keep = location.search;
 
   return (
     <aside className="sidebar">
       <Link to="/websites" className="brand">
-        <Logo size={28} />
-        <span>
-          <b>rusty</b>tracking
-        </span>
+        <Brand size={28} />
       </Link>
 
-      {websiteId && (
-        <nav className="side-group">
-          <div className="side-site">
-            {website && <Favicon websiteId={websiteId} name={website.name} small />}
-            <span className="side-site-name">{website?.name ?? '…'}</span>
-          </div>
-          <NavLink end to={`/websites/${websiteId}${keep}`} className="nav-item">
-            <IconOverview /> Overview
-          </NavLink>
-          <NavLink to={`/websites/${websiteId}/events${keep}`} className="nav-item">
-            <IconEvents /> Events
-          </NavLink>
-          <NavLink to={`/websites/${websiteId}/conversions${keep}`} className="nav-item">
-            <IconGoal /> Conversions
-          </NavLink>
-          <NavLink to={`/websites/${websiteId}/sessions${keep}`} className="nav-item">
-            <IconSessions /> Sessions
-          </NavLink>
-          <NavLink to={`/websites/${websiteId}/realtime${keep}`} className="nav-item">
-            <IconRealtime /> Realtime
-          </NavLink>
-          <NavLink to={`/settings/websites/${websiteId}`} className="nav-item">
-            <IconSettings /> Site settings
-          </NavLink>
-        </nav>
-      )}
+      {websiteId && <WebsiteNav websiteId={websiteId} base={`/websites/${websiteId}`} />}
 
       <nav className="side-group">
         {websiteId && <div className="nav-section">General</div>}
         <NavLink end to="/websites" className="nav-item">
           <IconGlobe /> Websites
+        </NavLink>
+        <NavLink to="/sharing" className="nav-item">
+          <IconShare /> Sharing
         </NavLink>
         <NavLink to="/settings" className="nav-item">
           <IconSettings /> Settings
@@ -151,13 +187,27 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/share/:shareId" element={<SharedShell />} />
+      <Route path="/share/:shareId/:websiteId" element={<SharedShell />}>
+        <Route index element={<Overview />} />
+        <Route path="events" element={<Events />} />
+        <Route path="conversions" element={<Conversions />} />
+        <Route path="journeys" element={<Journeys />} />
+        <Route path="realtime" element={<Realtime />} />
+        <Route path="uptime" element={<Uptime />} />
+        <Route path="performance" element={<Performance />} />
+      </Route>
       <Route element={<Shell />}>
         <Route index element={<Navigate to="/websites" replace />} />
         <Route path="/websites" element={<Websites />} />
+        <Route path="/sharing" element={<Sharing />} />
         <Route path="/websites/:websiteId" element={<WebsiteLayout />}>
           <Route index element={<Overview />} />
           <Route path="events" element={<Events />} />
           <Route path="conversions" element={<Conversions />} />
+          <Route path="journeys" element={<Journeys />} />
+          <Route path="uptime" element={<Uptime />} />
+          <Route path="performance" element={<Performance />} />
           <Route path="sessions" element={<Sessions />} />
           <Route path="sessions/:sessionId" element={<Sessions />} />
           <Route path="realtime" element={<Realtime />} />
@@ -167,6 +217,8 @@ export function App() {
           <Route path="websites" element={<WebsitesSettings />} />
           <Route path="websites/:websiteId" element={<WebsiteSettings />} />
           <Route path="users" element={<UsersSettings />} />
+          <Route path="monitoring" element={<MonitoringSettings />} />
+          <Route path="branding" element={<BrandingSettings />} />
           <Route path="profile" element={<ProfileSettings />} />
         </Route>
         <Route path="*" element={<Navigate to="/websites" replace />} />

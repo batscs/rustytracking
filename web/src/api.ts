@@ -5,6 +5,15 @@ const USER_KEY = 'rt.user';
 
 export type User = { id: string; username: string; role: string; isAdmin: boolean; createdAt: string };
 
+// Public share links: a read-only token for one website, kept in memory only.
+let shareToken: string | null = null;
+export function setShareToken(token: string | null) {
+  shareToken = token;
+}
+export function isShared() {
+  return shareToken !== null;
+}
+
 export function getToken(): string | null {
   try {
     return localStorage.getItem(TOKEN_KEY);
@@ -56,14 +65,15 @@ export function buildQuery(params?: Params) {
 export async function api<T = any>(method: string, path: string, body?: unknown, params?: Params): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   const token = getToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (shareToken) headers['x-umami-share-token'] = shareToken;
+  else if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const res = await fetch(`/api${path}${buildQuery(params)}`, {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  if (res.status === 401 && !path.startsWith('/auth/login')) {
+  if (res.status === 401 && !shareToken && !path.startsWith('/auth/login')) {
     setAuth(null);
     if (!location.pathname.startsWith('/login')) location.href = '/login';
   }
@@ -117,4 +127,29 @@ export function useApi<T = any>(path: string | null, params?: Params, refreshMs?
   }, [load, refreshMs]);
 
   return { data, error, loading, reload: load };
+}
+
+export type Branding = { name: string | null; logo: string | null };
+let brandingCache: Promise<Branding> | null = null;
+const brandingListeners = new Set<(b: Branding) => void>();
+
+/** White-label name and logo (public). */
+export function useBranding(): Branding | null {
+  const [b, setB] = useState<Branding | null>(null);
+  useEffect(() => {
+    if (!brandingCache) brandingCache = get<Branding>('/branding').catch(() => ({ name: null, logo: null }));
+    let live = true;
+    brandingCache.then(v => live && setB(v));
+    brandingListeners.add(setB);
+    return () => {
+      live = false;
+      brandingListeners.delete(setB);
+    };
+  }, []);
+  return b;
+}
+
+export function refreshBranding() {
+  brandingCache = get<Branding>('/branding').catch(() => ({ name: null, logo: null }));
+  brandingCache.then(v => brandingListeners.forEach(l => l(v)));
 }

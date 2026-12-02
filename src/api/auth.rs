@@ -32,6 +32,9 @@ pub struct AuthUser {
     pub role: String,
     #[serde(rename = "createdAt")]
     pub created_at: String,
+    /// Set for visitors of a public share link: the only website (uuid) they may read.
+    #[serde(skip)]
+    pub share: Option<String>,
 }
 
 impl AuthUser {
@@ -71,7 +74,7 @@ pub fn load_user(conn: &rusqlite::Connection, user_id: &str) -> rusqlite::Result
         [user_id],
         |r| {
             Ok((
-                AuthUser { id: r.get(0)?, username: r.get(1)?, role: r.get(2)?, created_at: iso(r.get(3)?) },
+                AuthUser { id: r.get(0)?, username: r.get(1)?, role: r.get(2)?, created_at: iso(r.get(3)?), share: None },
                 r.get::<_, String>(4)?,
             ))
         },
@@ -83,6 +86,29 @@ impl FromRequestParts<AppState> for AuthUser {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        // Public share links: read-only (GET) access to one website.
+        if let Some(share) = parts.headers.get("x-umami-share-token").and_then(|v| v.to_str().ok()) {
+            // Only website reports; never sessions (per-visitor data), users or settings.
+            let path = parts.uri.path();
+            let allowed = (path.starts_with("/api/websites/") || path.starts_with("/api/realtime/"))
+                && !path.contains("/sessions")
+                && !path.ends_with("/monitor");
+            if parts.method != axum::http::Method::GET || !allowed {
+                return Err(AppError::unauthorized());
+            }
+            let claims: AuthClaims = state.secrets.verify(share.trim()).ok_or_else(AppError::unauthorized)?;
+            let w = state.website(&claims.uid).ok_or_else(AppError::unauthorized)?;
+            if claims.t != "s" || claims.exp < now_ms() || w.share_id.as_deref() != Some(claims.pwd.as_str()) {
+                return Err(AppError::unauthorized());
+            }
+            return Ok(AuthUser {
+                id: format!("share:{}", w.uuid),
+                username: "share".into(),
+                role: "viewer".into(),
+                created_at: String::new(),
+                share: Some(w.uuid),
+            });
+        }
         let token = parts
             .headers
             .get("authorization")
@@ -155,6 +181,18 @@ pub async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -
 
     let token = issue_token(&state, &user, &hash);
     Ok(Json(json!({ "token": token, "user": user.to_json() })))
+}
+
+/// Resolves a public share id to its website and a short-lived read-only token
+/// (same shape as Umami's `GET /api/share/:shareId`).
+pub async fn share(State(state): State<AppState>, axum::extract::Path(share_id): axum::extract::Path<String>) -> ApiResult<Json<Value>> {
+    let w = {
+        let sites = state.websites.read().unwrap();
+        sites.values().find(|w| !w.pending && w.share_id.as_deref() == Some(share_id.as_str())).cloned()
+    }
+    .ok_or_else(AppError::not_found)?;
+    let token = state.secrets.sign(&AuthClaims { uid: w.uuid.clone(), pwd: share_id, exp: now_ms() + 24 * 3600 * 1000, t: "s".into() });
+    Ok(Json(json!({ "websiteId": w.uuid, "token": token })))
 }
 
 pub async fn logout() -> Json<Value> {

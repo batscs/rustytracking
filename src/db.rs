@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 
 use crate::error::AppError;
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS user (
@@ -174,6 +174,53 @@ CREATE TABLE IF NOT EXISTS goal (
 CREATE INDEX IF NOT EXISTS goal_website ON goal(website_id);
 "#;
 
+/// v4: uptime and PageSpeed monitoring. Raw uptime checks are kept for a few days and
+/// rolled up per hour; PageSpeed stores only scores and key metrics (no Lighthouse JSON).
+const SCHEMA_V4: &str = r#"
+CREATE TABLE IF NOT EXISTS monitor (
+  website_id INTEGER PRIMARY KEY,
+  url TEXT NOT NULL,
+  uptime_on INTEGER NOT NULL DEFAULT 0,
+  uptime_interval INTEGER NOT NULL DEFAULT 60,
+  speed_on INTEGER NOT NULL DEFAULT 0,
+  speed_interval INTEGER NOT NULL DEFAULT 86400,
+  speed_strategy TEXT NOT NULL DEFAULT 'mobile',
+  speed_error TEXT
+);
+CREATE TABLE IF NOT EXISTS uptime_check (
+  website_id INTEGER NOT NULL,
+  ts INTEGER NOT NULL,
+  status INTEGER NOT NULL,
+  ms INTEGER NOT NULL,
+  PRIMARY KEY (website_id, ts)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS uptime_hour (
+  website_id INTEGER NOT NULL,
+  hour INTEGER NOT NULL,
+  checks INTEGER NOT NULL,
+  failures INTEGER NOT NULL,
+  ms_sum INTEGER NOT NULL,
+  ms_max INTEGER NOT NULL,
+  PRIMARY KEY (website_id, hour)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS incident (
+  id INTEGER PRIMARY KEY,
+  website_id INTEGER NOT NULL,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  reason TEXT
+);
+CREATE INDEX IF NOT EXISTS incident_website ON incident(website_id, started_at);
+CREATE TABLE IF NOT EXISTS pagespeed (
+  website_id INTEGER NOT NULL,
+  ts INTEGER NOT NULL,
+  strategy TEXT NOT NULL,
+  perf REAL, a11y REAL, bp REAL, seo REAL,
+  fcp REAL, si REAL, lcp REAL, tbt REAL, cls REAL,
+  PRIMARY KEY (website_id, strategy, ts)
+) WITHOUT ROWID;
+"#;
+
 /// Clears referrers that point at the tracked site itself (internal navigation).
 /// Live collection already drops them; Umami stored them, so imported data has them.
 pub const CLEAR_SELF_REFERRERS: &str = r#"
@@ -200,6 +247,9 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         if n > 0 {
             tracing::info!("cleared {n} self-referrals (internal navigation)");
         }
+    }
+    if version < 4 {
+        conn.execute_batch(SCHEMA_V4)?;
     }
     if version < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;
