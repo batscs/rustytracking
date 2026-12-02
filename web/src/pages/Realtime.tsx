@@ -8,6 +8,7 @@ import { Empty, Loading, Tabs } from '../components/ui';
 import { Flag, MetricLabel, browserLabel, countryName, deviceLabel, formatLongNumber, osLabel } from '../format';
 import { TIMEZONE } from '../dates';
 import { useDashboard } from '../hooks';
+import { getLang, locale, t } from '../i18n';
 import { SessionLink } from './Sessions';
 
 type RealtimeEvent = {
@@ -33,7 +34,7 @@ function Ranked({ data, type, label }: { data?: Record<string, number>; type: st
     <div className="metric-rows">
       <div className="metric-row header">
         <span>{label}</span>
-        <span className="metric-row-value">Count</span>
+        <span className="metric-row-value">{t('Count')}</span>
         <span />
       </div>
       {rows.map(([k, v]) => {
@@ -71,10 +72,10 @@ export function Realtime() {
   const start = Math.floor(now / 60000) * 60000 - 30 * 60000;
   const metrics = data
     ? [
-        { label: 'Views', value: data.totals.views },
-        { label: 'Visitors', value: data.totals.visitors },
-        { label: 'Events', value: data.totals.events },
-        { label: 'Countries', value: data.totals.countries },
+        { label: t('Views'), value: data.totals.views },
+        { label: t('Visitors'), value: data.totals.visitors },
+        { label: t('Events'), value: data.totals.events },
+        { label: t('Countries'), value: data.totals.countries },
       ]
     : null;
   const events: RealtimeEvent[] = (data?.events ?? []).filter((e: RealtimeEvent) => tab === 'all' || e.__type === tab);
@@ -82,7 +83,7 @@ export function Realtime() {
   return (
     <div className="page">
       <div className="realtime-note muted small">
-        <span className="pulse" /> Live · last 30 minutes · refreshes every 5 seconds
+        <span className="pulse" /> {t('Live · last 30 minutes · refreshes every 5 seconds')}
       </div>
       <MetricsBar metrics={metrics} loading={loading} />
       <section className="panel">
@@ -90,41 +91,47 @@ export function Realtime() {
       </section>
       <div className="grid two">
         <section className="panel">
-          <h2 className="panel-title">Activity</h2>
+          <h2 className="panel-title">{t('Activity')}</h2>
           <Tabs
             tabs={[
-              { id: 'all', label: 'All' },
-              { id: 'pageview', label: 'Views' },
-              { id: 'session', label: 'Visitors' },
-              { id: 'event', label: 'Events' },
+              { id: 'all', label: t('All') },
+              { id: 'pageview', label: t('Views') },
+              { id: 'session', label: t('Visitors') },
+              { id: 'event', label: t('Events') },
             ]}
             value={tab}
             onChange={setTab}
           />
           {!data && <Loading />}
-          {data && events.length === 0 && <Empty>No activity in the last 30 minutes.</Empty>}
+          {data && events.length === 0 && <Empty>{t('No activity in the last 30 minutes.')}</Empty>}
           <div className="realtime-log">
             {events.map((e, i) => (
               <div className="realtime-row" key={`${e.sessionId}-${e.createdAt}-${e.__type}-${i}`}>
                 <span className={`activity-dot ${e.__type}`} />
-                <span className="muted nowrap small">{new Date(e.createdAt).toLocaleTimeString()}</span>
+                <span className="muted nowrap small">{new Date(e.createdAt).toLocaleTimeString(locale())}</span>
                 <span className="realtime-text">
                   {e.__type === 'session' ? (
                     <>
                       <SessionLink websiteId={websiteId} sessionId={e.sessionId}>
-                        Visitor
+                        {t('Visitor')}
                       </SessionLink>{' '}
-                      from <Flag code={e.country} /> {countryName(e.country)} using {browserLabel(e.browser)} on {osLabel(e.os)}{' '}
-                      {deviceLabel(e.device).toLowerCase()}
+                      {t('from')} <Flag code={e.country} />{' '}
+                      {t('{country} using {browser} on {os} {device}', {
+                        country: countryName(e.country),
+                        browser: browserLabel(e.browser),
+                        os: osLabel(e.os),
+                        // German nouns keep their capital letter.
+                        device: getLang() === 'de' ? deviceLabel(e.device) : deviceLabel(e.device).toLowerCase(),
+                      })}
                     </>
                   ) : e.__type === 'event' ? (
                     <>
-                      Triggered event <b>{e.eventName}</b> on {e.urlPath}
+                      {t('Triggered event')} <b>{e.eventName}</b> {t('on {path}', { path: e.urlPath })}
                     </>
                   ) : (
                     <>
-                      Viewed page <b>{e.urlPath}</b>
-                      {e.referrerDomain && <span className="muted"> from {e.referrerDomain}</span>}
+                      {t('Viewed page')} <b>{e.urlPath}</b>
+                      {e.referrerDomain && <span className="muted"> {t('from {referrer}', { referrer: e.referrerDomain })}</span>}
                     </>
                   )}
                 </span>
@@ -135,16 +142,16 @@ export function Realtime() {
         <section className="panel">
           <Tabs
             tabs={[
-              { id: 'urls', label: 'Pages' },
-              { id: 'referrers', label: 'Referrers' },
+              { id: 'urls', label: t('Pages') },
+              { id: 'referrers', label: t('Referrers') },
             ]}
             value={sourceTab}
             onChange={setSourceTab}
           />
           {sourceTab === 'urls' ? (
-            <Ranked data={data?.urls} type="path" label="Page" />
+            <Ranked data={data?.urls} type="path" label={t('Page')} />
           ) : (
-            <Ranked data={data?.referrers} type="referrer" label="Referrer" />
+            <Ranked data={data?.referrers} type="referrer" label={t('Referrer')} />
           )}
         </section>
       </div>
@@ -153,8 +160,8 @@ export function Realtime() {
           <WorldMap data={data?.countries} />
         </section>
         <section className="panel">
-          <h2 className="panel-title">Countries</h2>
-          <Ranked data={data?.countries} type="country" label="Country" />
+          <h2 className="panel-title">{t('Countries')}</h2>
+          <Ranked data={data?.countries} type="country" label={t('Country')} />
         </section>
       </div>
     </div>

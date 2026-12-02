@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { t } from '../i18n';
 
 export function Panel({ children, className = '', title }: { children: ReactNode; className?: string; title?: ReactNode }) {
   return (
@@ -49,7 +50,7 @@ export function Modal({ children, onClose, wide }: { children: ReactNode; onClos
   return createPortal(
     <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true">
-        <button className="modal-close icon-button" onClick={onClose} aria-label="Close">
+        <button className="modal-close icon-button" onClick={onClose} aria-label={t('Close')}>
           ✕
         </button>
         {children}
@@ -61,7 +62,7 @@ export function Modal({ children, onClose, wide }: { children: ReactNode; onClos
 
 export function Loading() {
   return (
-    <div className="loading" aria-label="Loading">
+    <div className="loading" aria-label={t('Loading')}>
       <span />
       <span />
       <span />
@@ -69,13 +70,13 @@ export function Loading() {
   );
 }
 
-export function Empty({ children = 'No data available.' }: { children?: ReactNode }) {
-  return <div className="empty">{children}</div>;
+export function Empty({ children }: { children?: ReactNode }) {
+  return <div className="empty">{children ?? t('No data available.')}</div>;
 }
 
 export function ErrorMessage({ error }: { error: Error | null | undefined }) {
   if (!error) return null;
-  return <div className="error-message">{error.message}</div>;
+  return <div className="error-message">{t(error.message)}</div>;
 }
 
 export function Dropdown({
@@ -119,7 +120,7 @@ export function CopyField({ value }: { value: string }) {
       <input readOnly value={value} onFocus={e => e.target.select()} />
       <button
         className="icon-button"
-        title="Copy"
+        title={t('Copy')}
         onClick={() => {
           navigator.clipboard?.writeText(value).then(() => {
             setCopied(true);

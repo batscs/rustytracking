@@ -3,6 +3,8 @@ import { isShared, useApi } from '../api';
 import { DateRangePicker, FilterButton, FilterChips } from '../components/controls';
 import { Dropdown, Favicon } from '../components/ui';
 import type { Website } from './Websites';
+import { formatNumber } from '../format';
+import { t } from '../i18n';
 
 export function WebsiteLayout() {
   const { websiteId = '' } = useParams();
@@ -58,7 +60,7 @@ export function WebsiteLayout() {
           )}
           {active && (
             <span className="active-badge">
-              <span className="pulse" /> {active.visitors} online
+              <span className="pulse" /> {t('{n} online', { n: formatNumber(active.visitors) })}
             </span>
           )}
           <div className="header-controls">

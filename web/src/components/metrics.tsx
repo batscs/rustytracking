@@ -2,6 +2,7 @@ import { ReactNode, useMemo, useState } from 'react';
 import { useApi } from '../api';
 import { MetricLabel, formatLongNumber, formatNumber, formatShortTime, useSubdivisions } from '../format';
 import { useDashboard } from '../hooks';
+import { t } from '../i18n';
 import { Empty, ErrorMessage, Loading, Modal } from './ui';
 
 export type Metric = {
@@ -17,7 +18,7 @@ export function MetricsBar({ metrics, loading }: { metrics: Metric[] | null; loa
     <div className="metrics-bar">
       {(metrics ?? [null, null, null, null, null]).map((m, i) => (
         <div className="metric-card" key={m?.label ?? i}>
-          <div className="metric-card-label">{m?.label ?? ' '}</div>
+          <div className="metric-card-label">{m ? t(m.label) : ' '}</div>
           <div className="metric-card-value">
             {m ? (m.format ?? formatLongNumber)(m.value) : loading ? '…' : '0'}
             {m && m.prev !== undefined && <Change m={m} />}
@@ -50,18 +51,18 @@ export function statsToMetrics(data: any): Metric[] | null {
   const rate = (b: number, v: number) => (v ? (Math.min(v, b) / v) * 100 : 0);
   const dur = (t: number, v: number) => (v ? t / v : 0);
   return [
-    { label: 'Visitors', value: visitors, prev: c?.visitors },
-    { label: 'Visits', value: visits, prev: c?.visits },
-    { label: 'Views', value: pageviews, prev: c?.pageviews },
+    { label: t('Visitors'), value: visitors, prev: c?.visitors },
+    { label: t('Visits'), value: visits, prev: c?.visits },
+    { label: t('Views'), value: pageviews, prev: c?.pageviews },
     {
-      label: 'Bounce rate',
+      label: t('Bounce rate'),
       value: rate(bounces, visits),
       prev: c ? rate(c.bounces, c.visits) : undefined,
       format: n => `${Math.round(n)}%`,
       reverseColors: true,
     },
     {
-      label: 'Visit duration',
+      label: t('Visit duration'),
       value: dur(totaltime, visits),
       prev: c ? dur(c.totaltime, c.visits) : undefined,
       format: formatShortTime,
@@ -104,7 +105,7 @@ function MetricRows({
       {header && (
         <div className="fill-row header">
           <span />
-          <span className="metric-row-value">{metricLabel}</span>
+          <span className="metric-row-value">{t(metricLabel)}</span>
         </div>
       )}
       {rows.map((r, i) => (
@@ -131,7 +132,7 @@ export function MetricsTable({
   type,
   title,
   limit = 10,
-  metricLabel = 'Visitors',
+  metricLabel,
   header = true,
 }: {
   websiteId: string;
@@ -142,6 +143,7 @@ export function MetricsTable({
   header?: boolean;
 }) {
   const { query, setFilter } = useDashboard(websiteId);
+  metricLabel = metricLabel ? t(metricLabel) : t('Visitors');
   useSubdivisions();
   const { data, loading, error } = useApi<Row[]>(`/websites/${websiteId}/metrics`, { ...query, type, limit: 500 });
   const [expanded, setExpanded] = useState(false);
@@ -164,7 +166,7 @@ export function MetricsTable({
           {rows.length > limit && (
             <div className="metrics-more">
               <button className="button small" onClick={() => setExpanded(true)}>
-                More ›
+                {t('More')} ›
               </button>
             </div>
           )}
@@ -196,12 +198,14 @@ function ExpandedMetrics({
   const filtered = search ? rows.filter(r => (r.x ?? '').toLowerCase().includes(search.toLowerCase())) : rows;
   return (
     <div className="expanded-metrics">
-      <h2>{title}</h2>
-      <input className="search-input" placeholder="Search" value={search} onChange={e => setSearch(e.target.value)} autoFocus />
+      <h2>{t(title)}</h2>
+      <input className="search-input" placeholder={t('Search')} value={search} onChange={e => setSearch(e.target.value)} autoFocus />
       <div className="expanded-scroll">
         {filtered.length ? <MetricRows type={type} rows={filtered} metricLabel={metricLabel} onSelect={onSelect} /> : <Empty />}
       </div>
-      <div className="muted small">{formatNumber(filtered.length)} rows</div>
+      <div className="muted small">
+        {filtered.length === 1 ? t('1 row') : t('{n} rows', { n: formatNumber(filtered.length) })}
+      </div>
     </div>
   );
 }
@@ -219,18 +223,18 @@ export function TabbedMetrics({
   extra?: ReactNode;
 }) {
   const [tab, setTab] = useState(tabs[0].id);
-  const current = tabs.find(t => t.id === tab) ?? tabs[0];
+  const current = tabs.find(x => x.id === tab) ?? tabs[0];
   return (
     <section className="panel metrics-panel">
       <div className="section-tabs" role="tablist">
-        <h2 className="panel-title">{heading}</h2>
+        <h2 className="panel-title">{t(heading)}</h2>
         {tabs.length > 1 &&
-          tabs.map(t => (
-            <button key={t.id} role="tab" aria-selected={t.id === tab} className={`stab${t.id === tab ? ' active' : ''}`} onClick={() => setTab(t.id)}>
-              {t.label}
+          tabs.map(x => (
+            <button key={x.id} role="tab" aria-selected={x.id === tab} className={`stab${x.id === tab ? ' active' : ''}`} onClick={() => setTab(x.id)}>
+              {t(x.label)}
             </button>
           ))}
-        <span className="section-metric">{current.metricLabel ?? 'Visitors'}</span>
+        <span className="section-metric">{current.metricLabel ? t(current.metricLabel) : t('Visitors')}</span>
       </div>
       <MetricsTable key={current.id} websiteId={websiteId} type={current.id} title={current.label} metricLabel={current.metricLabel} header={false} />
       {extra}

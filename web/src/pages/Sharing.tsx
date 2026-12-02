@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { SortHeader, compareBy, useSort } from '../components/Sort';
 import { post, useApi } from '../api';
 import { Empty, Favicon, Loading } from '../components/ui';
 import { timeAgo } from '../dates';
+import { LANGS, locale, t } from '../i18n';
 import type { Website } from './Websites';
 
 /** Pages a share link can show besides the overview (same keys as the server). */
@@ -32,18 +34,18 @@ function ShareConfig({ w, onChange }: { w: Website; onChange: () => void }) {
       setMsg({ ok: true, text: ok });
       onChange();
     } catch (err) {
-      setMsg({ ok: false, text: (err as Error).message });
+      setMsg({ ok: false, text: t((err as Error).message) });
     }
   };
   const toggle = (page: string, on: boolean) => {
     const next = SHARE_PAGES.map(([k]) => k).filter(k => (k === page ? on : pages.includes(k)));
     // Everything selected is stored as "all", so pages added later show up too.
-    save({ sharePages: next.length === SHARE_PAGES.length ? null : next }, 'Saved.');
+    save({ sharePages: next.length === SHARE_PAGES.length ? null : next }, t('Saved.'));
   };
   const rename = () => {
     if (name === w.shareId) return;
-    if (!confirm('Change the link? The old link stops working.')) return;
-    save({ shareId: name }, 'Link changed.');
+    if (!confirm(t('Change the link? The old link stops working.'))) return;
+    save({ shareId: name }, t('Link changed.'));
   };
   const monitoringOff = (page: string) =>
     (page === 'uptime' && !w.uptimeOn) || (page === 'performance' && !w.speedOn);
@@ -51,7 +53,7 @@ function ShareConfig({ w, onChange }: { w: Website; onChange: () => void }) {
   return (
     <div className="share-config">
       <div className="share-config-block">
-        <div className="share-config-title">Link</div>
+        <div className="share-config-title">{t('Link')}</div>
         <form
           className="share-name"
           onSubmit={e => {
@@ -62,25 +64,49 @@ function ShareConfig({ w, onChange }: { w: Website; onChange: () => void }) {
           <span className="share-prefix">{location.origin}/dashboard/</span>
           <input value={name} onChange={e => setName(e.target.value.trim())} spellCheck={false} />
           <button className="button small primary" type="submit" disabled={name === w.shareId || !NAME_RE.test(name)}>
-            Save
+            {t('Save')}
           </button>
         </form>
-        <p className="muted small">Letters, digits, - and _ (3–64). Changing the link makes the old one stop working.</p>
+        <p className="muted small">{t('Letters, digits, - and _ (3–64). Changing the link makes the old one stop working.')}</p>
       </div>
       <div className="share-config-block">
-        <div className="share-config-title">Pages the visitor can see</div>
+        <div className="share-config-title">{t('Pages the visitor can see')}</div>
         <div className="share-pages">
           <label className="share-page">
-            <input type="checkbox" checked disabled /> Overview
+            <input type="checkbox" checked disabled /> {t('Overview')}
           </label>
           {SHARE_PAGES.map(([k, label]) => (
-            <label key={k} className="share-page" title={monitoringOff(k) ? 'Monitoring is off for this website, so the page is hidden anyway' : undefined}>
-              <input type="checkbox" checked={pages.includes(k)} onChange={e => toggle(k, e.target.checked)} /> {label}
-              {monitoringOff(k) && <span className="muted small"> (monitoring off)</span>}
+            <label key={k} className="share-page" title={monitoringOff(k) ? t('Monitoring is off for this website, so the page is hidden anyway') : undefined}>
+              <input type="checkbox" checked={pages.includes(k)} onChange={e => toggle(k, e.target.checked)} /> {t(label)}
+              {monitoringOff(k) && <span className="muted small"> {t('(monitoring off)')}</span>}
             </label>
           ))}
         </div>
-        <p className="muted small">Hidden pages are also blocked for the link on the server, not just left out of the menu.</p>
+        <p className="muted small">{t('Hidden pages are also blocked for the link on the server, not just left out of the menu.')}</p>
+      </div>
+      <div className="share-config-block">
+        <div className="share-config-title">{t('Defaults for visitors')}</div>
+        <div className="share-defaults">
+          <label>
+            {t('Theme')}
+            <select value={w.shareTheme ?? 'dark'} onChange={e => save({ shareTheme: e.target.value }, t('Saved.'))}>
+              <option value="dark">{t('Dark')}</option>
+              <option value="light">{t('Light')}</option>
+            </select>
+          </label>
+          <label>
+            {t('Language')}
+            <select value={w.shareLang ?? ''} onChange={e => save({ shareLang: e.target.value || null }, t('Saved.'))}>
+              <option value="">{t('Visitor’s browser')}</option>
+              {LANGS.map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <p className="muted small">{t('Visitors can switch both on the dashboard; their choice is remembered in their browser.')}</p>
       </div>
       {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
     </div>
@@ -92,7 +118,7 @@ function ShareRow({ w, onChange }: { w: Website; onChange: () => void }) {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(false);
   const update = async (shareId: boolean) => {
-    if (!shareId && !confirm(`Turn off the public link for ${w.name}? People with the link lose access.`)) return;
+    if (!shareId && !confirm(t('Turn off the public link for {name}? People with the link lose access.', { name: w.name }))) return;
     setBusy(true);
     try {
       await post(`/websites/${w.id}`, { shareId });
@@ -103,7 +129,7 @@ function ShareRow({ w, onChange }: { w: Website; onChange: () => void }) {
     }
   };
   const regenerate = async () => {
-    if (!confirm('Create a new random link? The old link stops working.')) return;
+    if (!confirm(t('Create a new random link? The old link stops working.'))) return;
     await update(true);
   };
   const copy = async () => {
@@ -133,38 +159,40 @@ function ShareRow({ w, onChange }: { w: Website; onChange: () => void }) {
             <>
               <input readOnly value={shareUrl(w.shareId)} onFocus={e => e.target.select()} />
               <button className="button small" onClick={copy}>
-                {copied ? 'Copied' : 'Copy'}
+                {copied ? t('Copied') : t('Copy')}
               </button>
               <a className="button small" href={shareUrl(w.shareId)} target="_blank" rel="noreferrer">
-                Open
+                {t('Open')}
               </a>
               <button className={`button small${open ? ' active' : ''}`} onClick={() => setOpen(!open)}>
-                Configure
+                {t('Configure')}
               </button>
-              <button className="button small" onClick={regenerate} disabled={busy} title="Create a new random link; the old one stops working">
-                New link
+              <button className="button small" onClick={regenerate} disabled={busy} title={t('Create a new random link; the old one stops working')}>
+                {t('New link')}
               </button>
             </>
           ) : (
-            <span className="muted small">Not shared</span>
+            <span className="muted small">{t('Not shared')}</span>
           )}
         </div>
-        <div className="share-seen small" title={w.shareViewedAt ? new Date(w.shareViewedAt).toLocaleString() : undefined}>
+        <div className="share-seen small" title={w.shareViewedAt ? new Date(w.shareViewedAt).toLocaleString(locale()) : undefined}>
           {w.shareId && (
             <>
               {w.shareViewedAt ? (
                 <>
-                  <span className="muted">Last opened</span> {timeAgo(w.shareViewedAt)} ·{' '}
-                  {w.shareViews === 1 ? '1 visit' : `${w.shareViews ?? 0} visits`}
+                  <span className="muted">{t('Last opened')}</span> {timeAgo(w.shareViewedAt)} ·{' '}
+                  {w.shareViews === 1 ? t('1 visit') : t('{n} visits', { n: w.shareViews ?? 0 })}
                 </>
               ) : (
-                <span className="muted">Not opened yet</span>
+                <span className="muted">{t('Not opened yet')}</span>
               )}
-              <div className="muted">{shown === SHARE_PAGES.length + 1 ? 'All pages' : `${shown} of ${SHARE_PAGES.length + 1} pages`}</div>
+              <div className="muted">
+                {shown === SHARE_PAGES.length + 1 ? t('All pages') : t('{n} of {total} pages', { n: shown, total: SHARE_PAGES.length + 1 })}
+              </div>
             </>
           )}
         </div>
-        <label className="switch" title={w.shareId ? 'Public link is on' : 'Public link is off'}>
+        <label className="switch" title={w.shareId ? t('Public link is on') : t('Public link is off')}>
           <input type="checkbox" checked={!!w.shareId} disabled={busy} onChange={e => update(e.target.checked)} />
           <span className="slider" />
         </label>
@@ -174,23 +202,45 @@ function ShareRow({ w, onChange }: { w: Website; onChange: () => void }) {
   );
 }
 
+const SHARE_SORT_KEYS = ['name', 'opened'] as const;
+type ShareSortKey = (typeof SHARE_SORT_KEYS)[number];
+
 export function Sharing() {
   const { data, reload } = useApi<{ data: Website[] }>('/websites', { pageSize: 500 });
+  const { sort, toggle } = useSort<ShareSortKey>('rt.sort.sharing', { key: 'name', dir: 'asc' }, SHARE_SORT_KEYS);
+  const list = useMemo(
+    () =>
+      [...(data?.data ?? [])].sort(
+        (a, b) =>
+          (sort.key === 'name'
+            ? compareBy(a.name, b.name, sort.dir)
+            : // Sites that are not shared or never opened go last either way.
+              compareBy(a.shareId ? a.shareViewedAt : null, b.shareId ? b.shareViewedAt : null, sort.dir)) ||
+          a.name.localeCompare(b.name),
+      ),
+    [data, sort],
+  );
   return (
     <div className="page sharing">
       <div className="page-header">
-        <h1>Sharing</h1>
+        <h1>{t('Sharing')}</h1>
       </div>
       <p className="muted page-intro">
-        A public link opens a read-only dashboard of one website without a login. Under “Configure” you choose the link name and
-        which pages the visitor sees. Visitor sessions and settings are never shown. “Last opened” only counts people who are
-        not logged in here; reloads within 30 minutes count as one visit.
+        {t(
+          'A public link opens a read-only dashboard of one website without a login. Under “Configure” you choose the link name and which pages the visitor sees. Visitor sessions and settings are never shown. “Last opened” only counts people who are not logged in here; reloads within 30 minutes count as one visit.',
+        )}
       </p>
       {!data && <Loading />}
-      {data && data.data.length === 0 && <Empty>No websites yet.</Empty>}
+      {data && data.data.length === 0 && <Empty>{t('No websites yet.')}</Empty>}
       {data && data.data.length > 0 && (
         <div className="share-list">
-          {data.data.map(w => (
+          <div className="share-row share-head">
+            <SortHeader label={t('Website')} k="name" sort={sort} onSort={toggle} />
+            <span />
+            <SortHeader label={t('Last opened')} k="opened" sort={sort} onSort={toggle} numeric />
+            <span />
+          </div>
+          {list.map(w => (
             <ShareRow key={w.id} w={w} onChange={reload} />
           ))}
         </div>

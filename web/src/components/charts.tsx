@@ -11,6 +11,7 @@ import {
 } from 'chart.js';
 import { Unit, buckets, formatBucket } from '../dates';
 import { formatLongNumber } from '../format';
+import { t } from '../i18n';
 
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend);
 
@@ -142,7 +143,7 @@ export function PageviewsChart({
           labels,
           datasets: [
             {
-              label: 'Visitors',
+              label: t('Visitors'),
               data: fill(sessions, labels),
               backgroundColor: cssVar('--data') || primary,
               borderRadius: { topLeft: 2, topRight: 2 },
@@ -152,7 +153,7 @@ export function PageviewsChart({
               categoryPercentage: 0.88,
             },
             {
-              label: 'Views',
+              label: t('Views'),
               data: fill(pageviews, labels),
               backgroundColor: secondary,
               borderRadius: { topLeft: 2, topRight: 2 },

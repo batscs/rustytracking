@@ -241,8 +241,13 @@ pub async fn share(
             })
             .await?;
     }
+    let wid = w.id;
+    let (theme, lang): (Option<String>, Option<String>) = state
+        .db
+        .run(move |conn| Ok(conn.query_row("SELECT share_theme, share_lang FROM website WHERE id = ?1", [wid], |r| Ok((r.get(0)?, r.get(1)?)))?))
+        .await?;
     let token = state.secrets.sign(&AuthClaims { uid: w.uuid.clone(), pwd: share_id, exp: now_ms() + 24 * 3600 * 1000, t: "s".into() });
-    Ok(Json(json!({ "websiteId": w.uuid, "token": token })))
+    Ok(Json(json!({ "websiteId": w.uuid, "token": token, "theme": theme, "lang": lang })))
 }
 
 pub async fn logout() -> Json<Value> {

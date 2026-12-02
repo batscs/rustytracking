@@ -19,6 +19,7 @@ import {
   IconUser,
 } from './components/Icons';
 import { Dropdown, Favicon } from './components/ui';
+import { t } from './i18n';
 import { Conversions } from './pages/Conversions';
 import { Events } from './pages/Events';
 import { Journeys } from './pages/Journeys';
@@ -61,49 +62,49 @@ export function WebsiteNav({ websiteId, base, shared }: { websiteId: string; bas
         {website && <Favicon websiteId={websiteId} name={website.name} small />}
         <span className="side-site-name">{website?.name ?? '…'}</span>
       </div>
-      <div className="nav-section">Visitors</div>
+      <div className="nav-section">{t('Visitors')}</div>
       <NavLink end to={`${base}${keep}`} className="nav-item">
-        <IconOverview /> Overview
+        <IconOverview /> {t('Overview')}
       </NavLink>
       {can('events') && (
         <NavLink to={`${base}/events${keep}`} className="nav-item">
-          <IconEvents /> Events
+          <IconEvents /> {t('Events')}
         </NavLink>
       )}
       {can('conversions') && (
         <NavLink to={`${base}/conversions${keep}`} className="nav-item">
-          <IconGoal /> Conversions
+          <IconGoal /> {t('Conversions')}
         </NavLink>
       )}
       {can('journeys') && (
         <NavLink to={`${base}/journeys${keep}`} className="nav-item">
-          <IconJourney /> Journeys
+          <IconJourney /> {t('Journeys')}
         </NavLink>
       )}
       {!shared && (
         <NavLink to={`${base}/sessions${keep}`} className="nav-item">
-          <IconSessions /> Sessions
+          <IconSessions /> {t('Sessions')}
         </NavLink>
       )}
       {can('realtime') && (
         <NavLink to={`${base}/realtime${keep}`} className="nav-item">
-          <IconRealtime /> Realtime
+          <IconRealtime /> {t('Realtime')}
         </NavLink>
       )}
-      {(!shared || (website?.uptimeOn && can('uptime')) || (website?.speedOn && can('performance'))) && <div className="nav-section">Website</div>}
+      {(!shared || (website?.uptimeOn && can('uptime')) || (website?.speedOn && can('performance'))) && <div className="nav-section">{t('Website')}</div>}
       {website?.uptimeOn && can('uptime') && (
         <NavLink to={`${base}/uptime${keep}`} className="nav-item">
-          <IconUptime /> Uptime
+          <IconUptime /> {t('Uptime')}
         </NavLink>
       )}
       {website?.speedOn && can('performance') && (
         <NavLink to={`${base}/performance${keep}`} className="nav-item">
-          <IconPerformance /> Performance
+          <IconPerformance /> {t('Performance')}
         </NavLink>
       )}
       {!shared && (
         <NavLink to={`/websites/${websiteId}/settings`} className="nav-item">
-          <IconSettings /> Site settings
+          <IconSettings /> {t('Site settings')}
         </NavLink>
       )}
     </nav>
@@ -124,20 +125,20 @@ function Sidebar({ user }: { user: User | null }) {
       {websiteId ? (
         <>
           <Link to="/websites" className="side-back">
-            <IconChevron /> All websites
+            <IconChevron /> {t('All websites')}
           </Link>
           <WebsiteNav websiteId={websiteId} base={`/websites/${websiteId}`} />
         </>
       ) : (
         <nav className="side-group">
           <NavLink end to="/websites" className="nav-item">
-            <IconGlobe /> Websites
+            <IconGlobe /> {t('Websites')}
           </NavLink>
           <NavLink to="/sharing" className="nav-item">
-            <IconShare /> Sharing
+            <IconShare /> {t('Sharing')}
           </NavLink>
           <NavLink to="/settings" className="nav-item">
-            <IconSettings /> Settings
+            <IconSettings /> {t('Settings')}
           </NavLink>
         </nav>
       )}
@@ -150,7 +151,7 @@ function Sidebar({ user }: { user: User | null }) {
               <span className="side-user-avatar">
                 <IconUser />
               </span>
-              <span className="side-user-name">{user?.username ?? 'Account'}</span>
+              <span className="side-user-name">{user?.username ?? t('Account')}</span>
               <IconChevron />
             </button>
           )}
@@ -164,7 +165,7 @@ function Sidebar({ user }: { user: User | null }) {
                     navigate('/settings/profile');
                   }}
                 >
-                  <IconUser /> Profile
+                  <IconUser /> {t('Profile')}
                 </button>
               </li>
               <li>
@@ -175,7 +176,7 @@ function Sidebar({ user }: { user: User | null }) {
                     navigate('/login');
                   }}
                 >
-                  <IconLogout /> Log out
+                  <IconLogout /> {t('Log out')}
                 </button>
               </li>
             </ul>

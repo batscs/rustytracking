@@ -4,25 +4,29 @@ import { isShared, post, useApi } from '../api';
 import { MetricsBar } from '../components/metrics';
 import { Empty, Loading, Tabs } from '../components/ui';
 import { useDashboard } from '../hooks';
+import { locale, t } from '../i18n';
+
+/** A number with a fixed count of decimals, in the reader's notation (1.5 / 1,5). */
+const dec = (n: number, digits: number) => n.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 const fmtMs = (ms: number | null | undefined) =>
-  ms == null ? '–' : ms >= 1000 ? `${(ms / 1000).toFixed(ms >= 10_000 ? 0 : 1)} s` : `${Math.round(ms)} ms`;
+  ms == null ? '–' : ms >= 1000 ? `${dec(ms / 1000, ms >= 10_000 ? 0 : 1)} s` : `${dec(ms, 0)} ms`;
 
 function fmtDuration(ms: number) {
   const s = Math.round(ms / 1000);
   if (s < 90) return `${s} s`;
   if (s < 5400) return `${Math.round(s / 60)} min`;
-  if (s < 172_800) return `${(s / 3600).toFixed(1)} h`;
-  return `${(s / 86_400).toFixed(1)} days`;
+  if (s < 172_800) return `${dec(s / 3600, 1)} h`;
+  return t('{n} days', { n: dec(s / 86_400, 1) });
 }
 
-function SetupHint({ websiteId, what }: { websiteId: string; what: string }) {
+function SetupHint({ websiteId, message }: { websiteId: string; message: string }) {
   return (
     <Empty>
-      <p>{what} is not set up for this website.</p>
+      <p>{message}</p>
       {!isShared() && (
         <Link className="button" to={`/websites/${websiteId}/settings?tab=monitoring`}>
-          Set up monitoring
+          {t('Set up monitoring')}
         </Link>
       )}
     </Empty>
@@ -54,9 +58,13 @@ function StatusBar({ series }: { series: UptimeData['series'] }) {
         const state = b.checks === 0 ? 'none' : b.failures === 0 ? 'up' : b.failures >= b.checks ? 'down' : 'partial';
         const label =
           b.checks === 0
-            ? 'No checks'
-            : `${(((b.checks - b.failures) / b.checks) * 100).toFixed(b.failures ? 1 : 0)}% up · ${b.checks} checks${b.failures ? ` · ${b.failures} failed` : ''}`;
-        return <span key={b.t} className={`status-seg ${state}`} title={`${new Date(b.t).toLocaleString()}\n${label}`} />;
+            ? t('No checks')
+            : [
+                t('{pct} % up', { pct: dec(((b.checks - b.failures) / b.checks) * 100, b.failures ? 1 : 0) }),
+                t(b.checks === 1 ? '{n} check' : '{n} checks', { n: b.checks }),
+                ...(b.failures ? [t('{n} failed', { n: b.failures })] : []),
+              ].join(' · ');
+        return <span key={b.t} className={`status-seg ${state}`} title={`${new Date(b.t).toLocaleString(locale())}\n${label}`} />;
       })}
     </div>
   );
@@ -86,14 +94,14 @@ function ResponseChart({ series }: { series: UptimeData['series'] }) {
               key={b.t}
               className={`resp-bar${b.failures ? ' failed' : ''}`}
               style={{ height: b.avg == null ? 0 : `${Math.max(1.5, (b.avg / top) * 100)}%` }}
-              title={`${new Date(b.t).toLocaleString()}\nØ ${fmtMs(b.avg)} · max ${fmtMs(b.max)}`}
+              title={`${new Date(b.t).toLocaleString(locale())}\n${t('Ø {avg} · max {max}', { avg: fmtMs(b.avg), max: fmtMs(b.max) })}`}
             />
           ))}
         </div>
       </div>
       <div className="resp-labels">
-        <span>{series[0] && new Date(series[0].t).toLocaleDateString()}</span>
-        <span>{series.length > 0 && new Date(series[series.length - 1].t).toLocaleString()}</span>
+        <span>{series[0] && new Date(series[0].t).toLocaleDateString(locale())}</span>
+        <span>{series.length > 0 && new Date(series[series.length - 1].t).toLocaleString(locale())}</span>
       </div>
     </div>
   );
@@ -108,75 +116,75 @@ export function Uptime() {
     () =>
       data
         ? [
-            { label: 'Availability', value: data.availability ?? 0, format: (n: number) => (data.availability == null ? '–' : `${n.toFixed(n >= 99.995 ? 0 : 2)} %`) },
-            { label: 'Ø response time', value: data.avgMs ?? 0, format: () => fmtMs(data.avgMs) },
-            { label: 'Last response', value: data.last?.ms ?? 0, format: () => fmtMs(data.last?.ms) },
-            { label: 'Checks', value: data.checks },
-            { label: 'Incidents', value: data.incidents.length },
+            { label: t('Availability'), value: data.availability ?? 0, format: (n: number) => (data.availability == null ? '–' : `${dec(n, n >= 99.995 ? 0 : 2)} %`) },
+            { label: t('Ø response time'), value: data.avgMs ?? 0, format: () => fmtMs(data.avgMs) },
+            { label: t('Last response'), value: data.last?.ms ?? 0, format: () => fmtMs(data.last?.ms) },
+            { label: t('Checks'), value: data.checks },
+            { label: t('Incidents'), value: data.incidents.length },
           ]
         : null,
     [data],
   );
 
   if (!data) return <Loading />;
-  if (!data.enabled && data.checks === 0) return <div className="page"><section className="panel"><SetupHint websiteId={websiteId} what="Uptime monitoring" /></section></div>;
+  if (!data.enabled && data.checks === 0) return <div className="page"><section className="panel"><SetupHint websiteId={websiteId} message={t('Uptime monitoring is not set up for this website.')} /></section></div>;
 
   return (
     <div className="page">
       <div className="monitor-status">
         <span className={`status-pill ${!data.enabled ? 'paused' : data.down ? 'down' : 'up'}`}>
-          <span className="dot" /> {!data.enabled ? 'Paused' : data.down ? 'Down' : 'Up'}
+          <span className="dot" /> {!data.enabled ? t('Paused') : data.down ? t('Down') : t('Up')}
         </span>
         {data.url && (
           <span className="muted">
-            {data.url} · checked every {fmtDuration((data.interval ?? 60) * 1000)}
-            {data.last && <> · last check {new Date(data.last.t).toLocaleString()}</>}
+            {data.url} · {t('checked every {interval}', { interval: fmtDuration((data.interval ?? 60) * 1000) })}
+            {data.last && <> · {t('last check {time}', { time: new Date(data.last.t).toLocaleString(locale()) })}</>}
           </span>
         )}
       </div>
       <MetricsBar metrics={metrics} />
       <section className="panel">
-        <h2 className="panel-title">Availability over time</h2>
+        <h2 className="panel-title">{t('Availability over time')}</h2>
         <StatusBar series={data.series} />
         <div className="status-legend muted small">
           <span>
-            <i className="status-seg up" /> up
+            <i className="status-seg up" /> {t('up')}
           </span>
           <span>
-            <i className="status-seg partial" /> partly down
+            <i className="status-seg partial" /> {t('partly down')}
           </span>
           <span>
-            <i className="status-seg down" /> down
+            <i className="status-seg down" /> {t('down')}
           </span>
           <span>
-            <i className="status-seg none" /> no data
+            <i className="status-seg none" /> {t('no data')}
           </span>
         </div>
       </section>
       <section className="panel">
-        <h2 className="panel-title">Response time</h2>
+        <h2 className="panel-title">{t('Response time')}</h2>
         <ResponseChart series={data.series} />
       </section>
       <section className="panel">
-        <h2 className="panel-title">Incidents</h2>
+        <h2 className="panel-title">{t('Incidents')}</h2>
         {data.incidents.length === 0 ? (
-          <Empty>No downtime in this period.</Empty>
+          <Empty>{t('No downtime in this period.')}</Empty>
         ) : (
           <div className="table-wrap">
             <table className="table">
               <thead>
                 <tr>
-                  <th>Started</th>
-                  <th>Duration</th>
-                  <th>Reason</th>
+                  <th>{t('Started')}</th>
+                  <th>{t('Duration')}</th>
+                  <th>{t('Reason')}</th>
                 </tr>
               </thead>
               <tbody>
                 {data.incidents.map(i => (
                   <tr key={i.start}>
-                    <td className="nowrap">{new Date(i.start).toLocaleString()}</td>
-                    <td className="nowrap">{i.end ? fmtDuration(i.durationMs) : <span className="status-pill down small"><span className="dot" /> ongoing</span>}</td>
-                    <td className="muted">{i.reason}</td>
+                    <td className="nowrap">{new Date(i.start).toLocaleString(locale())}</td>
+                    <td className="nowrap">{i.end ? fmtDuration(i.durationMs) : <span className="status-pill down small"><span className="dot" /> {t('ongoing')}</span>}</td>
+                    <td className="muted">{i.reason && t(i.reason)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -273,7 +281,7 @@ export function Performance() {
   const [queued, setQueued] = useState(false);
 
   if (!data) return <Loading />;
-  if (!data.enabled && !data.latest && !data.error) return <div className="page"><section className="panel"><SetupHint websiteId={websiteId} what="PageSpeed tracking" /></section></div>;
+  if (!data.enabled && !data.latest && !data.error) return <div className="page"><section className="panel"><SetupHint websiteId={websiteId} message={t('PageSpeed tracking is not set up for this website.')} /></section></div>;
 
   const runNow = async () => {
     await post(`/websites/${websiteId}/pagespeed/run`);
@@ -292,37 +300,37 @@ export function Performance() {
         {data.strategies.length > 1 || data.strategies.includes('desktop') ? (
           <Tabs
             tabs={[
-              { id: 'mobile', label: 'Mobile' },
-              { id: 'desktop', label: 'Desktop' },
+              { id: 'mobile', label: t('Mobile') },
+              { id: 'desktop', label: t('Desktop') },
             ]}
             value={strategy}
             onChange={setStrategy}
           />
         ) : (
-          <span className="muted">Mobile</span>
+          <span className="muted">{t('Mobile')}</span>
         )}
-        <span className="muted small">{latest ? `Last measured ${new Date(latest.t).toLocaleString()}` : 'No measurement in this period yet'}</span>
+        <span className="muted small">{latest ? t('Last measured {time}', { time: new Date(latest.t).toLocaleString(locale()) }) : t('No measurement in this period yet')}</span>
         {!isShared() && (
           <button className="button small" onClick={runNow} disabled={queued}>
-            {queued ? 'Measuring…' : 'Measure now'}
+            {queued ? t('Measuring…') : t('Measure now')}
           </button>
         )}
       </div>
-      {data.error && !isShared() && <div className="error-message">Last PageSpeed run failed: {data.error}</div>}
+      {data.error && !isShared() && <div className="error-message">{t('Last PageSpeed run failed: {error}', { error: t(data.error) })}</div>}
 
       <div className="score-grid">
         {CATEGORIES.map(c => (
           <div key={c.key} className="score-card">
             <ScoreRing score={(latest?.[c.key] as number | null) ?? null} />
-            <b>{c.label}</b>
-            <span className="muted small">{c.hint}</span>
+            <b>{t(c.label)}</b>
+            <span className="muted small">{t(c.hint)}</span>
             <Sparkline values={data.history.map(h => h[c.key] as number | null)} />
           </div>
         ))}
       </div>
 
       <section className="panel">
-        <h2 className="panel-title">Load time in detail</h2>
+        <h2 className="panel-title">{t('Load time in detail')}</h2>
         {!latest ? (
           <Empty />
         ) : (
@@ -334,16 +342,16 @@ export function Performance() {
                 <div key={m.key} className="speed-metric">
                   <div className="speed-metric-head">
                     <span>
-                      <b>{m.name}</b> <span className="muted small">{m.label}</span>
+                      <b>{t(m.name)}</b> <span className="muted small">{m.label}</span>
                     </span>
-                    <b>{v == null ? '–' : m.cls ? v.toFixed(2) : fmtMs(v)}</b>
+                    <b>{v == null ? '–' : m.cls ? dec(v, 2) : fmtMs(v)}</b>
                   </div>
                   <div className="speed-bar">
                     <span className={tone(score)} style={{ width: `${score ?? 0}%` }} />
                   </div>
                   <div className="speed-metric-foot muted small">
-                    <span>{score == null ? '–' : `${score} of 100 points`}</span>
-                    <span>Weight {m.weight} %</span>
+                    <span>{score == null ? '–' : t('{score} of 100 points', { score })}</span>
+                    <span>{t('Weight {n} %', { n: m.weight })}</span>
                   </div>
                 </div>
               );

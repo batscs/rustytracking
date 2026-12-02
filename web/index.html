@@ -9,7 +9,9 @@
     <script>
       (function () {
         try {
-          var t = localStorage.getItem('rt.theme');
+          var p = location.pathname;
+          var shared = p.indexOf('/dashboard/') === 0 || p.indexOf('/share/') === 0;
+          var t = localStorage.getItem(shared ? 'rt.share.theme' : 'rt.theme');
           if (t === 'light') document.documentElement.setAttribute('data-theme', 'light');
         } catch (e) {}
       })();

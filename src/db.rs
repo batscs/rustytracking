@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 
 use crate::error::AppError;
 
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS user (
@@ -234,6 +234,10 @@ CREATE TABLE IF NOT EXISTS share_view (
 /// v6: which pages a public dashboard shows (comma list; NULL = all).
 const SCHEMA_V6: &str = "ALTER TABLE website ADD COLUMN share_pages TEXT;";
 
+/// v7: default theme ("light"/"dark") and language ("en"/"de") of a public dashboard;
+/// NULL = dark theme / the visitor's browser language.
+const SCHEMA_V7: &str = "ALTER TABLE website ADD COLUMN share_theme TEXT; ALTER TABLE website ADD COLUMN share_lang TEXT;";
+
 /// Live collection already drops them; Umami stored them, so imported data has them.
 pub const CLEAR_SELF_REFERRERS: &str = r#"
 UPDATE website_event SET referrer_domain = NULL
@@ -268,6 +272,9 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     }
     if version < 6 {
         conn.execute_batch(SCHEMA_V6)?;
+    }
+    if version < 7 {
+        conn.execute_batch(SCHEMA_V7)?;
     }
     if version < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;

@@ -3,6 +3,7 @@ import { useApi } from '../api';
 import { RANGE_OPTIONS, canGoForward } from '../dates';
 import { FILTER_FIELDS, OPERATORS, useDashboard } from '../hooks';
 import { MetricLabel, formatNumber, useSubdivisions } from '../format';
+import { locale, t } from '../i18n';
 import { Dropdown } from './ui';
 
 function toInputDate(ms: number) {
@@ -18,10 +19,10 @@ export function DateRangePicker({ websiteId }: { websiteId: string }) {
 
   return (
     <div className="date-controls">
-      <button className="icon-button bordered" onClick={() => setOffset(range.offset - 1)} disabled={range.value === 'all'} title="Previous">
+      <button className="icon-button bordered" onClick={() => setOffset(range.offset - 1)} disabled={range.value === 'all'} title={t('Previous')}>
         ‹
       </button>
-      <button className="icon-button bordered" onClick={() => setOffset(range.offset + 1)} disabled={!canGoForward(range)} title="Next">
+      <button className="icon-button bordered" onClick={() => setOffset(range.offset + 1)} disabled={!canGoForward(range)} title={t('Next')}>
         ›
       </button>
       <Dropdown
@@ -36,16 +37,16 @@ export function DateRangePicker({ websiteId }: { websiteId: string }) {
           custom ? (
             <div className="custom-range" onClick={e => e.stopPropagation()}>
               <label>
-                From
+                {t('From')}
                 <input type="date" value={from} onChange={e => setFrom(e.target.value)} />
               </label>
               <label>
-                To
+                {t('To')}
                 <input type="date" value={to} onChange={e => setTo(e.target.value)} />
               </label>
               <div className="row gap">
                 <button className="button small" onClick={() => setCustom(false)}>
-                  Back
+                  {t('Back')}
                 </button>
                 <button
                   className="button small primary"
@@ -61,7 +62,7 @@ export function DateRangePicker({ websiteId }: { websiteId: string }) {
                     }
                   }}
                 >
-                  Apply
+                  {t('Apply')}
                 </button>
               </div>
             </div>
@@ -76,12 +77,12 @@ export function DateRangePicker({ websiteId }: { websiteId: string }) {
                       close();
                     }}
                   >
-                    {o.label}
+                    {t(o.label)}
                   </button>
                 </li>
               ))}
               <li className="divider-before">
-                <button onClick={() => setCustom(true)}>Custom range…</button>
+                <button onClick={() => setCustom(true)}>{t('Custom range…')}</button>
               </li>
             </ul>
           )
@@ -106,8 +107,8 @@ function FilterValueInput({
   const [search, setSearch] = useState(value);
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
-    const t = setTimeout(() => setDebounced(search), 250);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setDebounced(search), 250);
+    return () => clearTimeout(timer);
   }, [search]);
   useSubdivisions();
   const { data } = useApi<{ value: string }[]>(`/websites/${websiteId}/values`, {
@@ -119,7 +120,7 @@ function FilterValueInput({
   return (
     <div className="filter-value">
       <input
-        placeholder="Value"
+        placeholder={t('Value')}
         value={search}
         onChange={e => {
           setSearch(e.target.value);
@@ -158,7 +159,7 @@ export function FilterButton({ websiteId }: { websiteId: string }) {
     <Dropdown
       button={() => (
         <button className="button">
-          <span aria-hidden>⏷</span> Filter
+          <span aria-hidden>⏷</span> {t('Filter')}
         </button>
       )}
     >
@@ -167,17 +168,17 @@ export function FilterButton({ websiteId }: { websiteId: string }) {
           <ul className="menu scroll">
             {FILTER_FIELDS.map(f => (
               <li key={f.name}>
-                <button onClick={() => setField(f.name)}>{f.label}</button>
+                <button onClick={() => setField(f.name)}>{t(f.label)}</button>
               </li>
             ))}
           </ul>
         ) : (
           <div className="filter-editor" onClick={e => e.stopPropagation()}>
-            <div className="filter-editor-title">{FILTER_FIELDS.find(f => f.name === field)?.label}</div>
+            <div className="filter-editor-title">{t(FILTER_FIELDS.find(f => f.name === field)?.label ?? field)}</div>
             <select value={operator} onChange={e => setOperator(e.target.value)}>
               {OPERATORS.map(o => (
                 <option key={o.value} value={o.value}>
-                  {o.label}
+                  {t(o.label)}
                 </option>
               ))}
             </select>
@@ -190,7 +191,7 @@ export function FilterButton({ websiteId }: { websiteId: string }) {
                   setValue('');
                 }}
               >
-                Back
+                {t('Back')}
               </button>
               <button
                 className="button small primary"
@@ -203,7 +204,7 @@ export function FilterButton({ websiteId }: { websiteId: string }) {
                   close();
                 }}
               >
-                Apply
+                {t('Apply')}
               </button>
             </div>
           </div>
@@ -220,17 +221,17 @@ export function FilterChips({ websiteId }: { websiteId: string }) {
     <div className="filter-chips">
       {filters.map(f => (
         <span className="chip" key={f.name}>
-          <b>{FILTER_FIELDS.find(x => x.name === f.name)?.label ?? f.name}</b>
-          <span className="muted">{OPERATORS.find(o => o.value === f.operator)?.label ?? f.operator}</span>
+          <b>{t(FILTER_FIELDS.find(x => x.name === f.name)?.label ?? f.name)}</b>
+          <span className="muted">{t(OPERATORS.find(o => o.value === f.operator)?.label ?? f.operator)}</span>
           <MetricLabel type={f.name} value={f.value} />
-          <button className="chip-remove" onClick={() => removeFilter(f.name)} aria-label="Remove filter">
+          <button className="chip-remove" onClick={() => removeFilter(f.name)} aria-label={t('Remove filter')}>
             ✕
           </button>
         </span>
       ))}
       {filters.length > 1 && (
         <button className="link-button" onClick={clearFilters}>
-          Clear all
+          {t('Clear all')}
         </button>
       )}
     </div>
@@ -249,9 +250,11 @@ export function WebsiteControls({ websiteId, hideDate }: { websiteId: string; hi
   );
 }
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+/** Short weekday name, 0 = Sunday (7 Jan 2024 was a Sunday). */
+const dayName = (d: number) => new Date(2024, 0, 7 + d).toLocaleDateString(locale(), { weekday: 'short' });
 
 export function WeeklyTraffic({ websiteId }: { websiteId: string }) {
+  const DAYS = Array.from({ length: 7 }, (_, d) => dayName(d));
   const { query } = useDashboard(websiteId);
   const { data } = useApi<number[][]>(`/websites/${websiteId}/sessions/weekly`, query);
   const max = Math.max(1, ...(data ?? []).flat());
@@ -276,7 +279,11 @@ export function WeeklyTraffic({ websiteId }: { websiteId: string }) {
               const v = data?.[d]?.[h] ?? 0;
               const size = v ? 4 + 12 * Math.sqrt(v / max) : 0;
               return (
-                <div key={h} className="weekly-cell" title={`${DAYS[d]} ${String(h).padStart(2, '0')}:00 — ${formatNumber(v)} visitors`}>
+                <div key={h} className="weekly-cell" title={
+                  v === 1
+                    ? t('{day} {time} — 1 visitor', { day: DAYS[d], time: `${String(h).padStart(2, '0')}:00` })
+                    : t('{day} {time} — {n} visitors', { day: DAYS[d], time: `${String(h).padStart(2, '0')}:00`, n: formatNumber(v) })
+                }>
                   <span className="dot-bg" />
                   {v > 0 && <span className="dot" style={{ width: size, height: size }} />}
                 </div>

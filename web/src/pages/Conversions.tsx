@@ -5,6 +5,7 @@ import { MetricsBar } from '../components/metrics';
 import { Empty, Loading, Tabs } from '../components/ui';
 import { MetricLabel, formatLongNumber } from '../format';
 import { useDashboard } from '../hooks';
+import { getLang, t } from '../i18n';
 
 export type Goal = { id: string; name: string; type: 'event' | 'path'; value: string };
 
@@ -30,12 +31,12 @@ const BREAKDOWNS = [
 type By = (typeof BREAKDOWNS)[number]['id'];
 
 const rate = (c: number, v: number) => (v ? Math.min(100, (c / v) * 100) : 0);
-const fmtRate = (n: number) => `${n.toFixed(1)}%`;
+const fmtRate = (n: number) => (getLang() === 'de' ? `${n.toFixed(1).replace('.', ',')} %` : `${n.toFixed(1)}%`);
 
 function RateCell({ value, max, avg }: { value: number; max: number; avg?: number }) {
   const tone = avg === undefined || avg === 0 ? '' : value >= avg * 1.2 ? ' good' : value <= avg * 0.8 ? ' bad' : '';
   return (
-    <span className={`metric-row-pct${tone}`} title={avg ? `Site average: ${fmtRate(avg)}` : undefined}>
+    <span className={`metric-row-pct${tone}`} title={avg ? t('Site average: {rate}', { rate: fmtRate(avg) }) : undefined}>
       <span className="bar" style={{ width: `${max ? (value / max) * 100 : 0}%` }} />
       <span className="pct-text">{fmtRate(value)}</span>
     </span>
@@ -53,9 +54,9 @@ export function Conversions() {
     if (!data) return null;
     const c = data.comparison;
     return [
-      { label: 'Visitors', value: data.visitors, prev: c.visitors },
-      { label: 'Converted', value: data.converted, prev: c.converted },
-      { label: 'Conversion rate', value: rate(data.converted, data.visitors), prev: rate(c.converted, c.visitors), format: fmtRate },
+      { label: t('Visitors'), value: data.visitors, prev: c.visitors },
+      { label: t('Converted'), value: data.converted, prev: c.converted },
+      { label: t('Conversion rate'), value: rate(data.converted, data.visitors), prev: rate(c.converted, c.visitors), format: fmtRate },
     ];
   }, [data]);
 
@@ -64,10 +65,10 @@ export function Conversions() {
       <div className="page">
         <section className="panel">
           <Empty>
-            <p>No goals yet. Mark a custom event (e.g. a contact form submit) or a page (e.g. /thank-you) as a conversion.</p>
+            <p>{t('No goals yet. Mark a custom event (e.g. a contact form submit) or a page (e.g. /thank-you) as a conversion.')}</p>
             {!isShared() && (
               <Link className="button" to={`/websites/${websiteId}/settings?tab=goals`}>
-                Set up goals
+                {t('Set up goals')}
               </Link>
             )}
           </Empty>
@@ -89,10 +90,10 @@ export function Conversions() {
       <div className="grid one-two">
         <section className="panel">
           <div className="panel-head">
-            <h2 className="panel-title">Goals</h2>
+            <h2 className="panel-title">{t('Goals')}</h2>
             {!isShared() && (
               <Link className="button small" to={`/websites/${websiteId}/settings?tab=goals`}>
-                Edit goals
+                {t('Edit goals')}
               </Link>
             )}
           </div>
@@ -100,13 +101,13 @@ export function Conversions() {
           {data && (
             <div className="metric-rows">
               <div className="conv-row header">
-                <span>Goal</span>
-                <span className="metric-row-value">Converted</span>
-                <span className="metric-row-value">Rate</span>
+                <span>{t('Goal')}</span>
+                <span className="metric-row-value">{t('Converted')}</span>
+                <span className="metric-row-value">{t('Rate')}</span>
               </div>
               <div className={`conv-row clickable${goal === '' ? ' selected' : ''}`} onClick={() => setGoal('')}>
                 <span className="metric-row-label">
-                  <b>All goals</b>
+                  <b>{t('All goals')}</b>
                 </span>
                 <span className="metric-row-value">{formatLongNumber(data.converted)}</span>
                 <span className="metric-row-value muted">{fmtRate(rate(data.converted, data.visitors))}</span>
@@ -114,7 +115,7 @@ export function Conversions() {
               {data.goals.map(g => (
                 <div key={g.id} className={`conv-row clickable${goal === g.id ? ' selected' : ''}`} onClick={() => setGoal(g.id)}>
                   <span className="metric-row-label">
-                    <span className={`badge${g.type === 'event' ? ' event' : ''}`}>{g.type === 'event' ? 'Event' : 'Page'}</span> {g.name}
+                    <span className={`badge${g.type === 'event' ? ' event' : ''}`}>{g.type === 'event' ? t('Event') : t('Page')}</span> {g.name}
                     {g.name !== g.value && <span className="muted small"> · {g.value}</span>}
                   </span>
                   <span className="metric-row-value">{formatLongNumber(g.converted)}</span>
@@ -127,24 +128,24 @@ export function Conversions() {
         <section className="panel">
           <div className="panel-head">
             <h2 className="panel-title">
-              Where conversions come from{selected && <span className="muted"> · {selected.name}</span>}
+              {t('Where conversions come from')}{selected && <span className="muted"> · {selected.name}</span>}
             </h2>
           </div>
-          <Tabs tabs={BREAKDOWNS.map(b => ({ id: b.id, label: b.label }))} value={by} onChange={setBy} />
+          <Tabs tabs={BREAKDOWNS.map(b => ({ id: b.id, label: t(b.label) }))} value={by} onChange={setBy} />
           {!data && <Loading />}
           {data && rows.length === 0 && <Empty />}
           {data && rows.length > 0 && (
             <div className="metric-rows">
               <div className="conv-row wide header">
                 <span />
-                <span className="metric-row-value">Visitors</span>
-                <span className="metric-row-value">Converted</span>
-                <span className="metric-row-value">Rate</span>
+                <span className="metric-row-value">{t('Visitors')}</span>
+                <span className="metric-row-value">{t('Converted')}</span>
+                <span className="metric-row-value">{t('Rate')}</span>
               </div>
               {rows.map((r, i) => (
                 <div key={`${r.x}-${i}`} className="conv-row wide">
                   <span className="metric-row-label">
-                    {r.x === null ? <span className="muted">{by === 'referrer' ? '(direct / none)' : '(none)'}</span> : <MetricLabel type={breakdownType} value={r.x} />}
+                    {r.x === null ? <span className="muted">{by === 'referrer' ? t('(direct / none)') : t('(none)')}</span> : <MetricLabel type={breakdownType} value={r.x} />}
                   </span>
                   <span className="metric-row-value muted">{formatLongNumber(r.visitors)}</span>
                   <span className="metric-row-value">{formatLongNumber(r.converted)}</span>
@@ -155,10 +156,10 @@ export function Conversions() {
           )}
           {by === 'utmTerm' && (
             <p className="muted small hint">
-              Google Ads does not put the search keyword into the URL by itself. Add this as <b>Final URL suffix</b> in your
-              Google Ads account (Microsoft Ads supports the same placeholders):
+              {t('Google Ads does not put the search keyword into the URL by itself. Add this as')} <b>{t('Final URL suffix')}</b>{' '}
+              {t('in your Google Ads account (Microsoft Ads supports the same placeholders):')}
               <code className="block">utm_source=google&amp;utm_medium=cpc&amp;utm_campaign={'{campaignid}'}&amp;utm_term={'{keyword}'}</code>
-              Organic Google searches never pass the keyword; use Google Search Console for those.
+              {t('Organic Google searches never pass the keyword; use Google Search Console for those.')}
             </p>
           )}
         </section>

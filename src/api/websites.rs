@@ -28,7 +28,7 @@ const COLUMNS: &str = "website_id, name, domain, share_id, reset_at, user_id, cr
     coalesce((SELECT uptime_on FROM monitor m WHERE m.website_id = website.id), 0),
     coalesce((SELECT speed_on FROM monitor m WHERE m.website_id = website.id), 0),
     (SELECT last_at FROM share_view v WHERE v.website_id = website.id),
-    coalesce((SELECT views FROM share_view v WHERE v.website_id = website.id), 0), share_pages";
+    coalesce((SELECT views FROM share_view v WHERE v.website_id = website.id), 0), share_pages, share_theme, share_lang";
 
 fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     let allowed: Option<String> = r.get(8)?;
@@ -48,6 +48,8 @@ fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "shareViewedAt": r.get::<_, Option<i64>>(12)?.map(iso),
         "shareViews": r.get::<_, i64>(13)?,
         "sharePages": r.get::<_, Option<String>>(14)?.map(|s| crate::state::parse_share_pages(&s)),
+        "shareTheme": r.get::<_, Option<String>>(15)?,
+        "shareLang": r.get::<_, Option<String>>(16)?,
     }))
 }
 
@@ -89,6 +91,12 @@ pub struct WebsiteBody {
     /// Pages a share link shows besides the overview; null = all.
     #[serde(rename = "sharePages", default, deserialize_with = "some_value")]
     share_pages: Option<Value>,
+    /// Default theme of the public dashboard: "light", "dark" or null.
+    #[serde(rename = "shareTheme", default, deserialize_with = "some_value")]
+    share_theme: Option<Value>,
+    /// Default language of the public dashboard: "en", "de" or null (visitor's browser).
+    #[serde(rename = "shareLang", default, deserialize_with = "some_value")]
+    share_lang: Option<Value>,
 }
 
 fn allowed_to_string(v: &Option<Value>) -> Option<Option<String>> {
@@ -215,9 +223,21 @@ pub async fn update(
         )),
         Some(_) => Some(None),
     };
+    // Some(None) = default, Some(Some(v)) = one of the allowed values.
+    let pick = |v: &Option<Value>, allowed: &[&str]| -> Option<Option<String>> {
+        v.as_ref().map(|v| v.as_str().filter(|s| allowed.contains(s)).map(String::from))
+    };
+    let theme = pick(&body.share_theme, &["light", "dark"]);
+    let lang = pick(&body.share_lang, &["en", "de"]);
     let out = state
         .db
         .run(move |conn| {
+            if let Some(v) = theme {
+                conn.execute("UPDATE website SET share_theme = ?2 WHERE id = ?1", params![w.id, v])?;
+            }
+            if let Some(v) = lang {
+                conn.execute("UPDATE website SET share_lang = ?2 WHERE id = ?1", params![w.id, v])?;
+            }
             if let Some(p) = pages {
                 conn.execute("UPDATE website SET share_pages = ?2 WHERE id = ?1", params![w.id, p])?;
             }

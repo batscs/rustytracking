@@ -5,6 +5,7 @@ import { WeeklyTraffic } from '../components/controls';
 import { MetricsBar, TabbedMetrics, statsToMetrics } from '../components/metrics';
 import { WorldMap } from '../components/WorldMap';
 import { useDashboard } from '../hooks';
+import { t } from '../i18n';
 
 export function Overview() {
   const { websiteId = '' } = useParams();
@@ -29,23 +30,23 @@ export function Overview() {
       <div className="grid two">
         <TabbedMetrics
           websiteId={websiteId}
-          heading="Pages"
+          heading={t('Pages')}
           tabs={[
-            { id: 'path', label: 'Path' },
-            { id: 'fullPath', label: 'URL' },
-            { id: 'title', label: 'Title' },
-            { id: 'entry', label: 'Entry' },
-            { id: 'exit', label: 'Exit' },
+            { id: 'path', label: t('Path') },
+            { id: 'fullPath', label: t('URL') },
+            { id: 'title', label: t('Title') },
+            { id: 'entry', label: t('Entry') },
+            { id: 'exit', label: t('Exit') },
           ]}
         />
         <TabbedMetrics
           websiteId={websiteId}
-          heading="Sources"
+          heading={t('Sources')}
           tabs={[
-            { id: 'referrer', label: 'Referrers' },
-            { id: 'channel', label: 'Channels' },
-            { id: 'utmSource', label: 'UTM source' },
-            { id: 'utmCampaign', label: 'UTM campaign' },
+            { id: 'referrer', label: t('Referrers') },
+            { id: 'channel', label: t('Channels') },
+            { id: 'utmSource', label: t('UTM source') },
+            { id: 'utmCampaign', label: t('UTM campaign') },
           ]}
         />
       </div>
@@ -53,22 +54,22 @@ export function Overview() {
       <div className="grid two">
         <TabbedMetrics
           websiteId={websiteId}
-          heading="Environment"
+          heading={t('Environment')}
           tabs={[
-            { id: 'browser', label: 'Browsers' },
-            { id: 'os', label: 'OS' },
-            { id: 'device', label: 'Devices' },
-            { id: 'screen', label: 'Screens' },
-            { id: 'language', label: 'Languages' },
+            { id: 'browser', label: t('Browsers') },
+            { id: 'os', label: t('OS') },
+            { id: 'device', label: t('Devices') },
+            { id: 'screen', label: t('Screens') },
+            { id: 'language', label: t('Languages') },
           ]}
         />
         <TabbedMetrics
           websiteId={websiteId}
-          heading="Location"
+          heading={t('Location')}
           tabs={[
-            { id: 'country', label: 'Countries' },
-            { id: 'region', label: 'Regions' },
-            { id: 'city', label: 'Cities' },
+            { id: 'country', label: t('Countries') },
+            { id: 'region', label: t('Regions') },
+            { id: 'city', label: t('Cities') },
           ]}
         />
       </div>
@@ -78,19 +79,19 @@ export function Overview() {
           <WorldMap data={countries} />
         </section>
         <section className="panel">
-          <h2 className="panel-title">Traffic</h2>
+          <h2 className="panel-title">{t('Traffic')}</h2>
           <WeeklyTraffic websiteId={websiteId} />
         </section>
       </div>
 
       <div className="grid two">
-        <TabbedMetrics websiteId={websiteId} heading="Events" tabs={[{ id: 'event', label: 'Events', metricLabel: 'Count' }]} />
+        <TabbedMetrics websiteId={websiteId} heading={t('Events')} tabs={[{ id: 'event', label: t('Events'), metricLabel: t('Count') }]} />
         <TabbedMetrics
           websiteId={websiteId}
-          heading="Hosts"
+          heading={t('Hosts')}
           tabs={[
-            { id: 'hostname', label: 'Hostnames' },
-            { id: 'tag', label: 'Tags' },
+            { id: 'hostname', label: t('Hostnames') },
+            { id: 'tag', label: t('Tags') },
           ]}
         />
       </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { WebsiteNav, useSurfaceScroll } from '../App';
 import { get, setShareToken, useApi } from '../api';
+import { LANGS, Lang, Theme, applyDefaultLang, applyDefaultTheme, getLang, getTheme, setLang, setTheme, t } from '../i18n';
 import { SHARE_PAGES } from './Sharing';
 import type { Website } from './Websites';
 import { Brand } from '../components/Brand';
@@ -18,10 +19,13 @@ export function SharedShell() {
 
   useEffect(() => {
     let live = true;
-    get<{ websiteId: string; token: string }>(`/share/${shareId}`)
+    get<{ websiteId: string; token: string; theme: string | null; lang: string | null }>(`/share/${shareId}`)
       .then(r => {
         if (!live) return;
         setShareToken(r.token);
+        // The dashboard's defaults, unless the visitor picked their own.
+        applyDefaultLang(r.lang);
+        applyDefaultTheme(r.theme);
         setResolved({ websiteId: r.websiteId });
       })
       .catch(() => live && setFailed(true));
@@ -39,7 +43,7 @@ export function SharedShell() {
             <Brand size={56} large />
           </div>
           <p className="muted" style={{ textAlign: 'center' }}>
-            This link is not valid anymore.
+            {t('This link is not valid anymore.')}
           </p>
         </div>
       </div>
@@ -58,6 +62,9 @@ export function SharedShell() {
           <Brand size={28} />
         </div>
         <WebsiteNav websiteId={websiteId} base={base} shared />
+        <div className="side-bottom">
+          <VisitorPrefs />
+        </div>
       </aside>
       <main className="surface" ref={surface}>
         <SharedPage websiteId={websiteId} base={base} />
@@ -78,4 +85,31 @@ function SharedPage({ websiteId, base }: { websiteId: string; base: string }) {
     ((w.sharePages && !w.sharePages.includes(page)) || (page === 'uptime' && !w.uptimeOn) || (page === 'performance' && !w.speedOn));
   if (hidden) return <Navigate to={`${base}${search}`} replace />;
   return <WebsiteLayout />;
+}
+
+/** Theme and language for visitors of a public dashboard; remembered in their browser. */
+function VisitorPrefs() {
+  const [theme, set] = useState<Theme>(getTheme);
+  const next: Theme = theme === 'dark' ? 'light' : 'dark';
+  return (
+    <div className="visitor-prefs">
+      <button
+        className="button small"
+        onClick={() => {
+          setTheme(next);
+          set(next);
+        }}
+        title={next === 'light' ? t('Switch to the light theme') : t('Switch to the dark theme')}
+      >
+        {theme === 'dark' ? '☀' : '☾'} {next === 'light' ? t('Light') : t('Dark')}
+      </button>
+      <select value={getLang()} onChange={e => setLang(e.target.value as Lang)} aria-label={t('Language')}>
+        {LANGS.map(([k, label]) => (
+          <option key={k} value={k}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
 }

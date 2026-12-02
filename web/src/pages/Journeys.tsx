@@ -5,6 +5,7 @@ import { useApi } from '../api';
 import { Empty, Loading } from '../components/ui';
 import { formatLongNumber } from '../format';
 import { useDashboard } from '../hooks';
+import { locale, t } from '../i18n';
 
 type Step = { type: 'page' | 'event'; value: string };
 type JourneyData = {
@@ -20,7 +21,7 @@ type JourneyData = {
 function StepLabel({ s }: { s: Step }) {
   return s.type === 'event' ? (
     <span className="step event">
-      <span className="badge event">Event</span> {s.value}
+      <span className="badge event">{t('Event')}</span> {s.value}
     </span>
   ) : (
     <span className="step">{s.value}</span>
@@ -49,21 +50,21 @@ export function Journeys() {
   const { data: pages } = useApi<{ x: string }[]>(`/websites/${websiteId}/metrics`, { ...query, type: 'path', limit: 50 });
 
   const base = data?.shown || 1;
-  const pct = (n: number) => `${((n / base) * 100).toFixed(n / base < 0.1 ? 1 : 0)}%`;
+  const pct = (n: number) => `${((n / base) * 100).toLocaleString(locale(), { maximumFractionDigits: n / base < 0.1 ? 1 : 0 })}%`;
 
   return (
     <div className="page">
       <section className="panel journey-controls">
         <div className="journey-query">
-          <span>Show</span>
+          <span>{t('Show')}</span>
           <select value={steps} onChange={e => setSteps(Number(e.target.value))}>
             {[3, 4, 5, 6, 7, 8].map(n => (
               <option key={n} value={n}>
-                {n} steps
+                {t('{n} steps', { n })}
               </option>
             ))}
           </select>
-          <span>of visits</span>
+          <span>{t('of visits')}</span>
           <select
             value={mode}
             onChange={e => {
@@ -71,9 +72,9 @@ export function Journeys() {
               setThrough('');
             }}
           >
-            <option value="all">from the start</option>
-            <option value="end">leading to</option>
-            <option value="start">after</option>
+            <option value="all">{t('from the start')}</option>
+            <option value="end">{t('leading to')}</option>
+            <option value="start">{t('after')}</option>
           </select>
           {mode !== 'all' && (
             <>
@@ -85,12 +86,12 @@ export function Journeys() {
                   setThrough('');
                 }}
               >
-                <option value="e">event</option>
-                <option value="p">page</option>
+                <option value="e">{t('event')}</option>
+                <option value="p">{t('page')}</option>
               </select>
               <input
                 list={`journey-${kind}`}
-                placeholder={kind === 'e' ? 'e.g. booking-request' : 'e.g. /contact'}
+                placeholder={kind === 'e' ? t('e.g. booking-request') : t('e.g. /contact')}
                 value={value}
                 onChange={e => {
                   setValue(e.target.value);
@@ -103,29 +104,30 @@ export function Journeys() {
           )}
         </div>
         <p className="muted small">
-          Each visit is shown as the pages it viewed and the events it triggered, in order. Use the filter above (referrer, UTM
-          campaign, country, …) to look only at certain visitors, and click a step to follow only the visits that went through it.
+          {t(
+            'Each visit is shown as the pages it viewed and the events it triggered, in order. Use the filter above (referrer, UTM campaign, country, …) to look only at certain visitors, and click a step to follow only the visits that went through it.',
+          )}
         </p>
       </section>
 
       {!data && loading && <Loading />}
-      {data && data.visits === 0 && <Empty>No visits match.</Empty>}
+      {data && data.visits === 0 && <Empty>{t('No visits match.')}</Empty>}
       {data && data.visits > 0 && (
         <>
           <div className="journey-summary muted">
-            {formatLongNumber(data.visits)} visits
+            {t(data.visits === 1 ? '{n} visit' : '{n} visits', { n: formatLongNumber(data.visits) })}
             {contains && (
               <>
                 {' '}
-                {anchor === 'end' ? 'that reached' : 'after'} <b>{value}</b>
+                {anchor === 'end' ? t('that reached') : t('after')} <b>{value}</b>
               </>
             )}
             {through && (
               <>
                 {' '}
-                · {formatLongNumber(data.shown)} through the selected step{' '}
+                · {t('{n} through the selected step', { n: formatLongNumber(data.shown) })}{' '}
                 <button className="link-button" onClick={() => setThrough('')}>
-                  clear
+                  {t('clear')}
                 </button>
               </>
             )}
@@ -139,12 +141,12 @@ export function Journeys() {
               selected={through}
               onSelect={id => setThrough(through === id ? '' : id)}
               columnTitle={i =>
-                data.anchor === 'end' && contains ? (i === data.steps - 1 ? 'Goal' : `${data.steps - 1 - i} before`) : i === 0 && !contains ? 'Entry' : `Step ${i + 1}`
+                data.anchor === 'end' && contains ? (i === data.steps - 1 ? t('Goal') : (data.steps - 1 - i === 1 ? t('1 before') : t('{n} before', { n: data.steps - 1 - i }))) : i === 0 && !contains ? t('Entry') : t('Step {n}', { n: i + 1 })
               }
             />
           </section>
           <section className="panel">
-            <h2 className="panel-title">Most common journeys</h2>
+            <h2 className="panel-title">{t('Most common journeys')}</h2>
             <div className="journey-paths">
               {data.paths.map((p, i) => (
                 <div key={i} className="journey-path">

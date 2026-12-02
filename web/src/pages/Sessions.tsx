@@ -19,6 +19,7 @@ import {
 } from '../format';
 import { timeAgo } from '../dates';
 import { useDashboard } from '../hooks';
+import { locale, t } from '../i18n';
 
 type SessionRow = {
   id: string;
@@ -47,11 +48,11 @@ export function Sessions() {
   useSubdivisions();
 
   useEffect(() => {
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       setDebounced(search);
       setPage(1);
     }, 300);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [search]);
 
   const { data: stats, reload: reloadStats } = useApi(`/websites/${websiteId}/sessions/stats`, query);
@@ -64,11 +65,11 @@ export function Sessions() {
     () =>
       stats
         ? [
-            { label: 'Visitors', value: stats.visitors.value },
-            { label: 'Visits', value: stats.visits.value },
-            { label: 'Views', value: stats.pageviews.value },
-            { label: 'Events', value: stats.events.value },
-            { label: 'Countries', value: stats.countries.value },
+            { label: t('Visitors'), value: stats.visitors.value },
+            { label: t('Visits'), value: stats.visits.value },
+            { label: t('Views'), value: stats.pageviews.value },
+            { label: t('Events'), value: stats.events.value },
+            { label: t('Countries'), value: stats.countries.value },
           ]
         : null,
     [stats],
@@ -81,8 +82,8 @@ export function Sessions() {
       <div className="grid two-one">
         <section className="panel">
           <div className="panel-head">
-            <h2 className="panel-title">Sessions</h2>
-            <input className="search-input" placeholder="Search" value={search} onChange={e => setSearch(e.target.value)} />
+            <h2 className="panel-title">{t('Sessions')}</h2>
+            <input className="search-input" placeholder={t('Search')} value={search} onChange={e => setSearch(e.target.value)} />
           </div>
           <ErrorMessage error={error} />
           {!data && loading && <Loading />}
@@ -92,13 +93,13 @@ export function Sessions() {
               <table className="table sessions-table">
                 <thead>
                   <tr>
-                    <th>Session</th>
-                    <th className="num">Visits</th>
-                    <th className="num">Views</th>
-                    <th className="num">Events</th>
-                    <th>Location</th>
-                    <th>Environment</th>
-                    <th>Last seen</th>
+                    <th>{t('Session')}</th>
+                    <th className="num">{t('Visits')}</th>
+                    <th className="num">{t('Views')}</th>
+                    <th className="num">{t('Events')}</th>
+                    <th>{t('Location')}</th>
+                    <th>{t('Environment')}</th>
+                    <th>{t('Last seen')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -136,19 +137,19 @@ export function Sessions() {
           {pages > 1 && (
             <div className="pager">
               <button className="button small" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>
-                ‹ Prev
+                ‹ {t('Prev')}
               </button>
               <span className="muted small">
-                Page {page} of {pages} · {formatNumber(data?.count ?? 0)} sessions
+                {t('Page {page} of {pages}', { page, pages })} · {t('{n} sessions', { n: formatNumber(data?.count ?? 0) })}
               </span>
               <button className="button small" disabled={page >= pages} onClick={() => setPage(p => p + 1)}>
-                Next ›
+                {t('Next')} ›
               </button>
             </div>
           )}
         </section>
         <section className="panel">
-          <h2 className="panel-title">Weekly traffic</h2>
+          <h2 className="panel-title">{t('Weekly traffic')}</h2>
           <WeeklyTraffic websiteId={websiteId} />
         </section>
       </div>
@@ -216,7 +217,7 @@ function ActivityList({ websiteId, sessionId }: { websiteId: string; sessionId: 
     <div className="activity">
       {data.map(a => {
         const d = new Date(a.createdAt);
-        const day = d.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+        const day = d.toLocaleDateString(locale(), { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
         const showDay = day !== lastDay;
         const newVisit = a.visitId !== lastVisit && lastVisit !== '';
         lastDay = day;
@@ -227,21 +228,21 @@ function ActivityList({ websiteId, sessionId }: { websiteId: string; sessionId: 
             {newVisit && !showDay && <div className="activity-visit-sep" />}
             <div className="activity-row">
               <span className={`activity-dot ${a.eventType === 2 ? 'event' : ''}`} />
-              <span className="activity-time">{d.toLocaleTimeString()}</span>
+              <span className="activity-time">{d.toLocaleTimeString(locale())}</span>
               {a.eventType === 2 ? (
                 <span>
-                  <span className="muted">Triggered event</span> <b>{a.eventName}</b>
+                  <span className="muted">{t('Triggered event')}</span> <b>{a.eventName}</b>
                   {a.hasData && (
                     <button className="link-button small" onClick={() => setOpen(open === a.eventId ? null : a.eventId)}>
-                      {open === a.eventId ? 'hide data' : 'show data'}
+                      {open === a.eventId ? t('hide data') : t('show data')}
                     </button>
                   )}
                 </span>
               ) : (
                 <span title={a.pageTitle ?? ''}>
-                  <span className="muted">Viewed page</span> <b>{a.urlPath}</b>
+                  <span className="muted">{t('Viewed page')}</span> <b>{a.urlPath}</b>
                   {a.urlQuery && <span className="muted small">?{a.urlQuery}</span>}
-                  {a.referrerDomain && <span className="muted small"> from {a.referrerDomain}</span>}
+                  {a.referrerDomain && <span className="muted small"> {t('from {referrer}', { referrer: a.referrerDomain })}</span>}
                 </span>
               )}
             </div>
@@ -258,7 +259,7 @@ function Properties({ websiteId, sessionId }: { websiteId: string; sessionId: st
     `/websites/${websiteId}/sessions/${sessionId}/properties`,
   );
   if (!data) return <Loading />;
-  if (!data.length) return <Empty>No properties. Use umami.identify() to attach data to a session.</Empty>;
+  if (!data.length) return <Empty>{t('No properties. Use umami.identify() to attach data to a session.')}</Empty>;
   return (
     <div className="event-data">
       {data.map(d => (
@@ -288,13 +289,13 @@ export function SessionModal({
   const canDelete = !!onDeleted && !!getStoredUser()?.isAdmin;
 
   const remove = async () => {
-    if (!s || !confirm(`Delete session ${s.id.slice(0, 8)} with ${s.views} views and ${s.events} events? This cannot be undone.`)) return;
+    if (!s || !confirm(t('Delete session {id} with {views} views and {events} events? This cannot be undone.', { id: s.id.slice(0, 8), views: s.views, events: s.events }))) return;
     setDeleting(true);
     try {
       await del(`/websites/${websiteId}/sessions/${sessionId}`);
       onDeleted?.();
     } catch (e) {
-      alert(e instanceof Error ? e.message : 'Delete failed');
+      alert(e instanceof Error ? t(e.message) : t('Delete failed'));
       setDeleting(false);
     }
   };
@@ -314,46 +315,46 @@ export function SessionModal({
             </div>
             {canDelete && (
               <button className="button danger session-delete" onClick={remove} disabled={deleting}>
-                {deleting ? 'Deleting…' : 'Delete session'}
+                {deleting ? t('Deleting…') : t('Delete session')}
               </button>
             )}
           </div>
           <div className="metrics-bar compact">
             <div className="metric-card">
-              <div className="metric-card-label">Visits</div>
+              <div className="metric-card-label">{t('Visits')}</div>
               <div className="metric-card-value">{formatNumber(s.visits)}</div>
             </div>
             <div className="metric-card">
-              <div className="metric-card-label">Views</div>
+              <div className="metric-card-label">{t('Views')}</div>
               <div className="metric-card-value">{formatNumber(s.views)}</div>
             </div>
             <div className="metric-card">
-              <div className="metric-card-label">Events</div>
+              <div className="metric-card-label">{t('Events')}</div>
               <div className="metric-card-value">{formatNumber(s.events)}</div>
             </div>
             <div className="metric-card">
-              <div className="metric-card-label">Visit duration</div>
+              <div className="metric-card-label">{t('Visit duration')}</div>
               <div className="metric-card-value">{formatShortTime(s.visits ? s.totaltime / s.visits : 0)}</div>
             </div>
           </div>
           <div className="session-info">
-            <Info label="Distinct ID" value={s.distinctId || '—'} />
-            <Info label="Last seen" value={s.lastAt ? timeAgo(s.lastAt) : '—'} title={s.lastAt} />
-            <Info label="First seen" value={s.firstAt ? timeAgo(s.firstAt) : '—'} title={s.firstAt} />
-            <Info label="Country" value={<span className="metric-label"><Flag code={s.country} />{s.country ? countryName(s.country) : '—'}</span>} />
-            <Info label="Region" value={s.region ? regionName(s.region) : '—'} />
-            <Info label="City" value={s.city || '—'} />
-            <Info label="Browser" value={<span className="metric-label"><img className="metric-icon" src={`/images/browser/${s.browser || 'unknown'}.png`} alt="" />{browserLabel(s.browser)}</span>} />
-            <Info label="OS" value={<span className="metric-label"><img className="metric-icon" src={`/images/os/${osIcon(s.os || 'unknown')}.png`} alt="" />{osLabel(s.os)}</span>} />
-            <Info label="Device" value={<span className="metric-label"><img className="metric-icon" src={`/images/device/${s.device || 'unknown'}.png`} alt="" />{deviceLabel(s.device)}</span>} />
-            <Info label="Screen" value={s.screen || '—'} />
-            <Info label="Language" value={s.language ? languageName(s.language) : '—'} />
-            <Info label="Referrer" value={s.referrerDomain || 'Direct'} />
+            <Info label={t('Distinct ID')} value={s.distinctId || '—'} />
+            <Info label={t('Last seen')} value={s.lastAt ? timeAgo(s.lastAt) : '—'} title={s.lastAt} />
+            <Info label={t('First seen')} value={s.firstAt ? timeAgo(s.firstAt) : '—'} title={s.firstAt} />
+            <Info label={t('Country')} value={<span className="metric-label"><Flag code={s.country} />{s.country ? countryName(s.country) : '—'}</span>} />
+            <Info label={t('Region')} value={s.region ? regionName(s.region) : '—'} />
+            <Info label={t('City')} value={s.city || '—'} />
+            <Info label={t('Browser')} value={<span className="metric-label"><img className="metric-icon" src={`/images/browser/${s.browser || 'unknown'}.png`} alt="" />{browserLabel(s.browser)}</span>} />
+            <Info label={t('OS')} value={<span className="metric-label"><img className="metric-icon" src={`/images/os/${osIcon(s.os || 'unknown')}.png`} alt="" />{osLabel(s.os)}</span>} />
+            <Info label={t('Device')} value={<span className="metric-label"><img className="metric-icon" src={`/images/device/${s.device || 'unknown'}.png`} alt="" />{deviceLabel(s.device)}</span>} />
+            <Info label={t('Screen')} value={s.screen || '—'} />
+            <Info label={t('Language')} value={s.language ? languageName(s.language) : '—'} />
+            <Info label={t('Referrer')} value={s.referrerDomain || t('Direct')} />
           </div>
           <Tabs
             tabs={[
-              { id: 'activity', label: 'Activity' },
-              { id: 'properties', label: 'Properties' },
+              { id: 'activity', label: t('Activity') },
+              { id: 'properties', label: t('Properties') },
             ]}
             value={tab}
             onChange={setTab}

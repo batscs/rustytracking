@@ -1,9 +1,11 @@
+import { SortHeader, compareBy, useSort } from '../components/Sort';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { get, useApi } from '../api';
 import { Empty, ErrorMessage, Favicon, Loading } from '../components/ui';
 import { formatLongNumber, formatNumber } from '../format';
 import { TIMEZONE, buckets, parseRange } from '../dates';
+import { t } from '../i18n';
 
 export type Website = {
   id: string;
@@ -17,6 +19,8 @@ export type Website = {
   shareViewedAt?: string | null;
   shareViews?: number;
   sharePages?: string[] | null;
+  shareTheme?: string | null;
+  shareLang?: string | null;
 };
 
 type Point = { x: string; y: number };
@@ -69,11 +73,15 @@ function Change({ pct }: { pct: number | null }) {
   );
 }
 
+const SITE_SORT_KEYS = ['name', 'trend', 'visitors', 'views', 'change', 'online'] as const;
+type SiteSortKey = (typeof SITE_SORT_KEYS)[number];
+
 export function Websites() {
   const { data, loading, error } = useApi<{ data: Website[] }>('/websites', { pageSize: 500 });
   const range = useMemo(() => parseRange('24hour'), []);
   const [search, setSearch] = useState('');
   const [sites, setSites] = useState<Record<string, SiteData>>({});
+  const { sort, toggle } = useSort<SiteSortKey>('rt.sort.websites', { key: 'name', dir: 'asc' }, SITE_SORT_KEYS);
 
   // Stats and online counts for all websites (also used for sorting and the summary).
   useEffect(() => {
@@ -89,10 +97,10 @@ export function Websites() {
           .catch(() => {});
       });
     load();
-    const t = setInterval(load, 60_000);
+    const timer = setInterval(load, 60_000);
     return () => {
       cancelled = true;
-      clearInterval(t);
+      clearInterval(timer);
     };
   }, [data, range]);
 
@@ -100,8 +108,27 @@ export function Websites() {
     const q = search.trim().toLowerCase();
     return (data?.data ?? [])
       .filter(w => !q || w.name.toLowerCase().includes(q) || (w.domain ?? '').toLowerCase().includes(q))
-      .sort((a, b) => (sites[b.id]?.stats?.visitors ?? -1) - (sites[a.id]?.stats?.visitors ?? -1) || a.name.localeCompare(b.name));
-  }, [data, search, sites]);
+      .sort((a, b) => {
+        const value = (w: Website): string | number | undefined => {
+          const st = sites[w.id]?.stats;
+          switch (sort.key) {
+            case 'name':
+              return w.name;
+            // The sparkline shows the last 24 hours of visitors.
+            case 'trend':
+            case 'visitors':
+              return st?.visitors;
+            case 'views':
+              return st?.pageviews;
+            case 'change':
+              return change(st?.visitors, st?.comparison?.visitors) ?? undefined;
+            case 'online':
+              return sites[w.id]?.online;
+          }
+        };
+        return compareBy(value(a), value(b), sort.dir) || a.name.localeCompare(b.name);
+      });
+  }, [data, search, sites, sort]);
 
   const totals = useMemo(() => {
     const all = Object.values(sites);
@@ -120,34 +147,34 @@ export function Websites() {
   return (
     <div className="page">
       <div className="sites-top">
-        <h1>Websites</h1>
+        <h1>{t('Websites')}</h1>
         <span className="muted">
-          {count} {count === 1 ? 'website' : 'websites'} · last 24 hours
+          {count === 1 ? t('1 website · last 24 hours') : t('{n} websites · last 24 hours', { n: count })}
         </span>
-        <input className="search-input" placeholder="Search" value={search} onChange={e => setSearch(e.target.value)} />
+        <input className="search-input" placeholder={t('Search')} value={search} onChange={e => setSearch(e.target.value)} />
         <Link className="button primary" to="/settings/websites?add=1">
-          Add website
+          {t('Add website')}
         </Link>
       </div>
 
       {count > 0 && (
         <div className="sites-summary">
           <div className="metric-card">
-            <div className="metric-card-label">Visitors</div>
+            <div className="metric-card-label">{t('Visitors')}</div>
             <div className="metric-card-value">
               {formatLongNumber(totals.visitors)}
               <SummaryChange now={totals.visitors} prev={totals.prevVisitors} />
             </div>
           </div>
           <div className="metric-card">
-            <div className="metric-card-label">Views</div>
+            <div className="metric-card-label">{t('Views')}</div>
             <div className="metric-card-value">
               {formatLongNumber(totals.views)}
               <SummaryChange now={totals.views} prev={totals.prevViews} />
             </div>
           </div>
           <div className="metric-card">
-            <div className="metric-card-label">Online now</div>
+            <div className="metric-card-label">{t('Online now')}</div>
             <div className="metric-card-value">{formatNumber(totals.online)}</div>
           </div>
         </div>
@@ -157,19 +184,19 @@ export function Websites() {
       {!data && loading && <Loading />}
       {data && count === 0 && (
         <Empty>
-          No websites yet. <Link to="/settings/websites?add=1">Add your first website</Link>.
+          {t('No websites yet.')} <Link to="/settings/websites?add=1">{t('Add your first website')}</Link>.
         </Empty>
       )}
       {list.length > 0 && (
         <div className="sites-table">
           <div className="sites-head">
             <span />
-            <span>Website</span>
-            <span>Last 24 hours</span>
-            <span>Visitors</span>
-            <span>Views</span>
-            <span>Change</span>
-            <span>Online</span>
+            <SortHeader label={t('Website')} k="name" sort={sort} onSort={toggle} />
+            <SortHeader label={t('Last 24 hours')} k="trend" sort={sort} onSort={toggle} numeric />
+            <SortHeader label={t('Visitors')} k="visitors" sort={sort} onSort={toggle} numeric />
+            <SortHeader label={t('Views')} k="views" sort={sort} onSort={toggle} numeric />
+            <SortHeader label={t('Change')} k="change" sort={sort} onSort={toggle} numeric />
+            <SortHeader label={t('Online')} k="online" sort={sort} onSort={toggle} numeric />
           </div>
           {list.map(w => {
             const d = sites[w.id];

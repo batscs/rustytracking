@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatLongNumber } from '../format';
+import { locale, t } from '../i18n';
 
 export type SankeyNode = {
   id: string;
@@ -33,13 +34,29 @@ const PALETTE = [
 
 const synthetic = (n: SankeyNode) => n.type === 'other' || n.type === 'exit' || n.type === 'entry';
 
+/** Display name of a node; the synthetic ones come from the server in English. */
+function nodeName(n: SankeyNode) {
+  switch (n.type) {
+    case 'other':
+      return t('Other');
+    case 'exit':
+      return t('Visit ended');
+    case 'entry':
+      return t('Visit started');
+    default:
+      return n.value;
+  }
+}
+
+const visits = (n: number) => t(n === 1 ? '{n} visit' : '{n} visits', { n: formatLongNumber(n) });
+
 function clip(text: string, max: number) {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
 }
 
 const pct = (n: number, of: number) => {
   const p = of > 0 ? (n / of) * 100 : 0;
-  return `${p < 10 && p > 0 ? p.toFixed(1) : Math.round(p)}%`;
+  return `${(p < 10 && p > 0 ? p : Math.round(p)).toLocaleString(locale(), { maximumFractionDigits: 1 })}%`;
 };
 
 type Placed = SankeyNode & { x: number; y: number; h: number; color: string; outAt: number; inAt: number };
@@ -119,15 +136,15 @@ export function Sankey({
       .sort((a, b) => placed.get(a.from)!.y - placed.get(b.from)!.y || placed.get(a.to)!.y - placed.get(b.to)!.y);
     const ribbons: Ribbon[] = sorted.map(l => {
       const f = placed.get(l.from)!;
-      const t = placed.get(l.to)!;
+      const to = placed.get(l.to)!;
       const tf = (l.count / Math.max(1, f.count)) * f.h;
-      const tt = (l.count / Math.max(1, t.count)) * t.h;
+      const tt = (l.count / Math.max(1, to.count)) * to.h;
       const y1 = f.y + f.outAt;
-      const y2 = t.y + t.inAt;
+      const y2 = to.y + to.inAt;
       f.outAt += tf;
-      t.inAt += tt;
+      to.inAt += tt;
       const x1 = f.x + NODE_W;
-      const x2 = t.x;
+      const x2 = to.x;
       const mid = (x1 + x2) / 2;
       const d = `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2} L${x2},${y2 + tt} C${mid},${y2 + tt} ${mid},${y1 + tf} ${x1},${y1 + tf} Z`;
       const share = l.count / Math.max(1, f.count);
@@ -139,7 +156,7 @@ export function Sankey({
         share,
         lx: mid,
         ly: (y1 + tf / 2 + y2 + tt / 2) / 2,
-        title: `${f.value} → ${t.value}\n${formatLongNumber(l.count)} visits · ${pct(l.count, f.count)} of “${f.value}”`,
+        title: `${nodeName(f)} → ${nodeName(to)}\n${visits(l.count)} · ${t('{pct} of “{name}”', { pct: pct(l.count, f.count), name: nodeName(f) })}`,
       };
     });
 
@@ -168,7 +185,7 @@ export function Sankey({
         height={layout.h}
         viewBox={`0 0 ${layout.w} ${layout.h}`}
         role="img"
-        aria-label={`Journeys over ${steps} steps, ${formatLongNumber(total)} visits`}
+        aria-label={t('Journeys over {steps} steps, {n} visits', { steps, n: formatLongNumber(total) })}
         className={hover ? 'has-hover' : undefined}
       >
         {Array.from({ length: steps }, (_, i) => (
@@ -202,7 +219,7 @@ export function Sankey({
         )}
         {[...layout.placed.values()].map(n => {
           const clickable = !synthetic(n) && !!onSelect;
-          const label = n.type === 'event' ? `⚡ ${n.value}` : n.value;
+          const label = n.type === 'event' ? `⚡ ${n.value}` : nodeName(n);
           const tall = n.h >= 36;
           return (
             <g
@@ -213,8 +230,8 @@ export function Sankey({
               onClick={clickable ? () => onSelect!(n.id) : undefined}
             >
               <title>
-                {`${n.value}\n${formatLongNumber(n.count)} visits · ${pct(n.count, total)}`}
-                {clickable ? '\nClick to follow only these visits' : ''}
+                {`${nodeName(n)}\n${visits(n.count)} · ${pct(n.count, total)}`}
+                {clickable ? `\n${t('Click to follow only these visits')}` : ''}
               </title>
               <rect x={n.x} y={n.y} width={NODE_W} height={n.h} rx={6} fill={n.color} />
               <text className="sankey-label" x={n.x + 9} y={n.y + (tall ? 16 : n.h / 2 + 4)}>

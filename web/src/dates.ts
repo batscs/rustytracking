@@ -1,3 +1,5 @@
+import { getLang, locale, t } from './i18n';
+
 export type Unit = 'minute' | 'hour' | 'day' | 'month' | 'year';
 
 export type DateRange = {
@@ -44,11 +46,12 @@ export function unitForSpan(ms: number): Unit {
   return 'month';
 }
 
-const fmtDay = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+const fmtDay = (d: Date) => d.toLocaleDateString(locale(), { month: 'short', day: 'numeric', year: 'numeric' });
 
 export function parseRange(value: string, offset = 0, allTime?: { startDate?: string | null; endDate?: string | null }): DateRange {
   const now = new Date();
-  const label = RANGE_OPTIONS.find(o => o.value === value)?.label ?? '';
+  const option = RANGE_OPTIONS.find(o => o.value === value)?.label;
+  const label = option ? t(option) : '';
 
   if (value.startsWith('range:')) {
     const [, s, e] = value.split(':');
@@ -84,7 +87,9 @@ export function parseRange(value: string, offset = 0, allTime?: { startDate?: st
         unit = 'hour';
         break;
       case 'week': {
-        const s = startOfDay(addDays(now, -now.getDay() + offset * 7));
+        // German weeks start on Monday.
+        const back = getLang() === 'de' ? (now.getDay() + 6) % 7 : now.getDay();
+        const s = startOfDay(addDays(now, -back + offset * 7));
         start = s;
         end = endOfDay(addDays(s, 6));
         unit = 'day';
@@ -213,14 +218,14 @@ export function formatBucket(label: string, unit: Unit, long = false) {
     case 'minute':
     case 'hour':
       return long
-        ? d.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-        : d.toLocaleTimeString(undefined, { hour: 'numeric', minute: unit === 'minute' ? '2-digit' : undefined });
+        ? d.toLocaleString(locale(), { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+        : d.toLocaleTimeString(locale(), { hour: 'numeric', minute: unit === 'minute' ? '2-digit' : undefined });
     case 'day':
       return long
-        ? d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
-        : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+        ? d.toLocaleDateString(locale(), { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+        : d.toLocaleDateString(locale(), { month: 'short', day: 'numeric' });
     case 'month':
-      return d.toLocaleDateString(undefined, { month: long ? 'long' : 'short', year: 'numeric' });
+      return d.toLocaleDateString(locale(), { month: long ? 'long' : 'short', year: 'numeric' });
     default:
       return String(d.getFullYear());
   }
@@ -228,7 +233,7 @@ export function formatBucket(label: string, unit: Unit, long = false) {
 
 export function timeAgo(iso: string) {
   const diff = (Date.now() - new Date(iso).getTime()) / 1000;
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  const rtf = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' });
   if (diff < 60) return rtf.format(-Math.round(diff), 'second');
   if (diff < 3600) return rtf.format(-Math.round(diff / 60), 'minute');
   if (diff < 86400) return rtf.format(-Math.round(diff / 3600), 'hour');

@@ -1,4 +1,5 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { LANGS, Lang, Theme, getLang, getTheme, locale, setLang, setTheme, t } from '../i18n';
+import { FormEvent, Fragment, ReactNode, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, User, del, getStoredUser, post, refreshBranding, setAuth, useApi, useBranding } from '../api';
 import { CopyField, Empty, ErrorMessage, Loading, Modal } from '../components/ui';
@@ -10,36 +11,36 @@ export function SettingsLayout() {
   return (
     <div className="page settings">
       <div className="page-header">
-        <h1>Settings</h1>
+        <h1>{t('Settings')}</h1>
       </div>
       <div className="settings-layout">
         <nav className="settings-nav">
           <NavLink to="/settings/websites" className="nav-item">
-            Websites
+            {t('Websites')}
           </NavLink>
           {user?.isAdmin && (
             <NavLink to="/settings/users" className="nav-item">
-              Users
+              {t('Users')}
             </NavLink>
           )}
           {user?.isAdmin && (
             <>
               <NavLink to="/settings/monitoring" className="nav-item">
-                Monitoring
+                {t('Monitoring')}
               </NavLink>
               <NavLink to="/settings/alerts" className="nav-item">
-                Alerts
+                {t('Alerts')}
               </NavLink>
               <NavLink to="/settings/email" className="nav-item">
-                Email
+                {t('Email')}
               </NavLink>
               <NavLink to="/settings/branding" className="nav-item">
-                Branding
+                {t('Branding')}
               </NavLink>
             </>
           )}
           <NavLink to="/settings/profile" className="nav-item">
-            Profile
+            {t('Profile')}
           </NavLink>
         </nav>
         <div className="settings-content">
@@ -50,8 +51,19 @@ export function SettingsLayout() {
   );
 }
 
+/** Fills `{name}` placeholders of a translated sentence with JSX (links, code, bold). */
+function rich(text: string, parts: Record<string, ReactNode>): ReactNode {
+  return text.split(/\{(\w+)\}/).map((piece, i) => <Fragment key={i}>{i % 2 ? parts[piece] : piece}</Fragment>);
+}
+
 function domainsToText(list?: string[]) {
   return (list ?? []).join('\n');
+}
+
+function roleLabel(role: string | undefined) {
+  if (role === 'admin') return t('Admin');
+  if (role === 'user') return t('User');
+  return role ?? '';
 }
 
 function WebsiteForm({
@@ -82,7 +94,7 @@ function WebsiteForm({
       setTimeout(() => setSaved(false), 2000);
       onSaved(w);
     } catch (err) {
-      setError((err as ApiError).message);
+      setError(t((err as ApiError).message));
     } finally {
       setBusy(false);
     }
@@ -91,21 +103,25 @@ function WebsiteForm({
   return (
     <form className="form" onSubmit={submit}>
       <label>
-        Name
+        {t('Name')}
         <input value={name} onChange={e => setName(e.target.value)} required maxLength={100} />
       </label>
       <label>
-        Domain
+        {t('Domain')}
         <input value={domain} onChange={e => setDomain(e.target.value)} placeholder="example.com" />
       </label>
       {showId && (
         <label>
-          Website ID <span className="muted small">(optional — paste an existing Umami website ID to keep your tracking code)</span>
-          <input value={id} onChange={e => setId(e.target.value)} placeholder="auto-generated" className="mono" />
+          {t('Website ID')}{' '}
+          <span className="muted small">
+            {t('(optional — paste an existing Umami website ID to keep your tracking code)')}
+          </span>
+          <input value={id} onChange={e => setId(e.target.value)} placeholder={t('auto-generated')} className="mono" />
         </label>
       )}
       <label>
-        Allowed domains <span className="muted small">(optional — one per line; use *.example.com for subdomains)</span>
+        {t('Allowed domains')}{' '}
+        <span className="muted small">{t('(optional — one per line; use *.example.com for subdomains)')}</span>
         <textarea
           rows={3}
           value={allowed}
@@ -113,16 +129,17 @@ function WebsiteForm({
           placeholder={'example.com\n*.example.com'}
         />
         <span className="hint">
-          When set, events are only accepted if the page hostname (and the browser's Origin header) matches. Protects
-          against a leaked website ID being used on other sites. Leave empty to accept all.
+          {t(
+            "When set, events are only accepted if the page hostname (and the browser's Origin header) matches. Protects against a leaked website ID being used on other sites. Leave empty to accept all.",
+          )}
         </span>
       </label>
       <ErrorMessage error={error ? new Error(error) : null} />
       <div className="row gap">
         <button className="button primary" disabled={busy}>
-          {initial?.id ? 'Save' : 'Add website'}
+          {initial?.id ? t('Save') : t('Add website')}
         </button>
-        {saved && <span className="muted">Saved.</span>}
+        {saved && <span className="muted">{t('Saved.')}</span>}
       </div>
     </form>
   );
@@ -137,22 +154,22 @@ export function WebsitesSettings() {
   return (
     <div>
       <div className="section-header">
-        <h2>Websites</h2>
+        <h2>{t('Websites')}</h2>
         <button className="button primary" onClick={() => setParams({ add: '1' })}>
-          + Add website
+          {t('+ Add website')}
         </button>
       </div>
       {getStoredUser()?.isAdmin && <Migration onChange={reload} />}
       <ErrorMessage error={error} />
       {!data && loading && <Loading />}
-      {data && data.data.length === 0 && <Empty>No websites yet.</Empty>}
+      {data && data.data.length === 0 && <Empty>{t('No websites yet.')}</Empty>}
       {data && data.data.length > 0 && (
         <table className="table">
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Domain</th>
-              <th>Restricted to</th>
+              <th>{t('Name')}</th>
+              <th>{t('Domain')}</th>
+              <th>{t('Restricted to')}</th>
               <th />
             </tr>
           </thead>
@@ -163,10 +180,10 @@ export function WebsitesSettings() {
                   <Link to={`/websites/${w.id}`}>{w.name}</Link>
                 </td>
                 <td className="muted">{w.domain}</td>
-                <td className="muted small">{w.allowedDomains.length ? w.allowedDomains.join(', ') : 'any domain'}</td>
+                <td className="muted small">{w.allowedDomains.length ? w.allowedDomains.join(', ') : t('any domain')}</td>
                 <td className="right">
                   <Link className="button small" to={`/websites/${w.id}/settings`}>
-                    Edit
+                    {t('Edit')}
                   </Link>
                 </td>
               </tr>
@@ -176,7 +193,7 @@ export function WebsitesSettings() {
       )}
       {adding && (
         <Modal onClose={() => setParams({})}>
-          <h2>Add website</h2>
+          <h2>{t('Add website')}</h2>
           <WebsiteForm
             showId
             onSaved={w => {
@@ -217,17 +234,22 @@ function ImportBanner() {
     if (data && data.state !== 'running') setPoll(undefined);
   }, [data]);
   if (!data || data.state === 'idle') return null;
-  const counts = `${data.websites} websites, ${data.sessions.toLocaleString()} sessions, ${data.events.toLocaleString()} events`;
+  const counts = t('{websites} websites, {sessions} sessions, {events} events', {
+    websites: data.websites.toLocaleString(locale()),
+    sessions: data.sessions.toLocaleString(locale()),
+    events: data.events.toLocaleString(locale()),
+  });
+  const message = data.message ? t(data.message) : '';
   return (
     <div className={`banner ${data.state}`}>
-      <b>Umami import</b>{' '}
-      {data.state === 'running' && <>running ({data.step}) — {counts} so far…</>}
+      <b>{t('Umami import')}</b>{' '}
+      {data.state === 'running' && <>{t('running ({step}) — {counts} so far…', { step: data.step ?? '', counts })}</>}
       {data.state === 'done' && (
         <>
-          finished. {data.message} {data.events > 0 && `Imported ${counts}.`}
+          {t('finished.')} {message} {data.events > 0 && t('Imported {counts}.', { counts })}
         </>
       )}
-      {data.state === 'error' && <>failed: {data.message}</>}
+      {data.state === 'error' && <>{t('failed: {message}', { message })}</>}
       {data.file && <div className="muted small mono">{data.file}</div>}
     </div>
   );
@@ -254,7 +276,7 @@ function Migration({ onChange }: { onChange: () => void }) {
 
   const dismiss = async (d: Discovered) => {
     const label = d.hostname || d.id;
-    if (confirm(`Dismiss ${label}? Its collected data is deleted and the ID is ignored from now on.`)) {
+    if (confirm(t('Dismiss {label}? Its collected data is deleted and the ID is ignored from now on.', { label }))) {
       await post(`/websites/${d.id}/dismiss`);
       reload();
     }
@@ -265,29 +287,30 @@ function Migration({ onChange }: { onChange: () => void }) {
       <ImportBanner />
       <div className="discover-row">
         <div>
-          <b>Discover website IDs</b>
+          <b>{t('Discover website IDs')}</b>
           <div className="muted small">
-            Accept events for unknown website IDs and list them below for approval. Turn this on while you point your old
-            Umami domain at rustytracking; data is kept from the first request. Turn it off when you are done.
+            {t(
+              'Accept events for unknown website IDs and list them below for approval. Turn this on while you point your old Umami domain at rustytracking; data is kept from the first request. Turn it off when you are done.',
+            )}
           </div>
         </div>
-        <label className="switch" title={discover ? 'On' : 'Off'}>
+        <label className="switch" title={discover ? t('On') : t('Off')}>
           <input type="checkbox" checked={discover} disabled={busy || !settings} onChange={toggle} />
           <span className="slider" />
         </label>
       </div>
       {found && found.length > 0 && (
         <div className="discovered">
-          <h3>Discovered websites</h3>
+          <h3>{t('Discovered websites')}</h3>
           <div className="table-wrap">
             <table className="table">
               <thead>
                 <tr>
-                  <th>Hostname</th>
-                  <th>Website ID</th>
-                  <th className="num">Visitors</th>
-                  <th className="num">Events</th>
-                  <th>Last seen</th>
+                  <th>{t('Hostname')}</th>
+                  <th>{t('Website ID')}</th>
+                  <th className="num">{t('Visitors')}</th>
+                  <th className="num">{t('Events')}</th>
+                  <th>{t('Last seen')}</th>
                   <th />
                 </tr>
               </thead>
@@ -295,12 +318,12 @@ function Migration({ onChange }: { onChange: () => void }) {
                 {found.map(d => (
                   <tr key={d.id}>
                     <td>
-                      <b>{d.hostname || 'unknown'}</b>
+                      <b>{d.hostname || t('unknown')}</b>
                     </td>
                     <td className="mono small">{d.id}</td>
-                    <td className="num">{d.visitors.toLocaleString()}</td>
-                    <td className="num">{d.events.toLocaleString()}</td>
-                    <td className="muted nowrap">{d.lastSeen ? new Date(d.lastSeen).toLocaleString() : '—'}</td>
+                    <td className="num">{d.visitors.toLocaleString(locale())}</td>
+                    <td className="num">{d.events.toLocaleString(locale())}</td>
+                    <td className="muted nowrap">{d.lastSeen ? new Date(d.lastSeen).toLocaleString(locale()) : '—'}</td>
                     <td className="right nowrap">
                       <button
                         className="button small primary"
@@ -309,10 +332,10 @@ function Migration({ onChange }: { onChange: () => void }) {
                           setName(d.hostname || '');
                         }}
                       >
-                        Approve
+                        {t('Approve')}
                       </button>{' '}
                       <button className="button small" onClick={() => dismiss(d)}>
-                        Dismiss
+                        {t('Dismiss')}
                       </button>
                     </td>
                   </tr>
@@ -334,17 +357,20 @@ function Migration({ onChange }: { onChange: () => void }) {
               onChange();
             }}
           >
-            <h2>Approve website</h2>
+            <h2>{t('Approve website')}</h2>
             <p className="muted">
               <span className="mono small">{approving.id}</span>
               <br />
-              The {approving.visitors} visitors and {approving.events} events collected so far are kept.
+              {t('The {visitors} visitors and {events} events collected so far are kept.', {
+                visitors: approving.visitors.toLocaleString(locale()),
+                events: approving.events.toLocaleString(locale()),
+              })}
             </p>
             <label>
-              Name
+              {t('Name')}
               <input value={name} onChange={e => setName(e.target.value)} required autoFocus />
             </label>
-            <button className="button primary">Approve and track</button>
+            <button className="button primary">{t('Approve and track')}</button>
           </form>
         </Modal>
       )}
@@ -379,11 +405,11 @@ function GoalsSettings({ websiteId }: { websiteId: string }) {
       setValue('');
       reload();
     } catch (err) {
-      setError((err as Error).message);
+      setError(t((err as Error).message));
     }
   };
   const remove = async (g: Goal) => {
-    if (!confirm(`Delete goal "${g.name}"? Collected data is kept; only the goal is removed.`)) return;
+    if (!confirm(t('Delete goal "{name}"? Collected data is kept; only the goal is removed.', { name: g.name }))) return;
     await del(`/websites/${websiteId}/goals/${g.id}`);
     reload();
   };
@@ -391,40 +417,40 @@ function GoalsSettings({ websiteId }: { websiteId: string }) {
   return (
     <div className="form goals-settings">
       <p className="muted">
-        Mark custom events or pages as conversions. A visitor counts as converted when a visit reaches one of them. The
-        Conversions page shows the conversion rate and which channels, referrers, campaigns and keywords bring converting
-        visitors. Goals also apply to data collected before they were added.
+        {t(
+          'Mark custom events or pages as conversions. A visitor counts as converted when a visit reaches one of them. The Conversions page shows the conversion rate and which channels, referrers, campaigns and keywords bring converting visitors. Goals also apply to data collected before they were added.',
+        )}
       </p>
       {goals && goals.length > 0 && (
         <div className="goal-list">
           {goals.map(g => (
             <div key={g.id} className="goal-item">
-              <span className={`badge${g.type === 'event' ? ' event' : ''}`}>{g.type === 'event' ? 'Event' : 'Page'}</span>
+              <span className={`badge${g.type === 'event' ? ' event' : ''}`}>{g.type === 'event' ? t('Event') : t('Page')}</span>
               <b>{g.name}</b>
               {g.name !== g.value && <span className="muted mono small">{g.value}</span>}
               <button className="button small danger" onClick={() => remove(g)}>
-                Delete
+                {t('Delete')}
               </button>
             </div>
           ))}
         </div>
       )}
-      <h3>Add goal</h3>
+      <h3>{t('Add goal')}</h3>
       <form className="goal-form" onSubmit={add}>
         <select value={type} onChange={e => setType(e.target.value as 'event' | 'path')}>
-          <option value="event">Custom event</option>
-          <option value="path">Page visited</option>
+          <option value="event">{t('Custom event')}</option>
+          <option value="path">{t('Page visited')}</option>
         </select>
         <input
           list={`goal-values-${type}`}
-          placeholder={type === 'event' ? 'Event name, e.g. contact-submit' : 'Path, e.g. /thank-you or /booking/*'}
+          placeholder={type === 'event' ? t('Event name, e.g. contact-submit') : t('Path, e.g. /thank-you or /booking/*')}
           value={value}
           onChange={e => setValue(e.target.value)}
           required
         />
-        <input placeholder="Name (optional)" value={name} onChange={e => setName(e.target.value)} />
+        <input placeholder={t('Name (optional)')} value={name} onChange={e => setName(e.target.value)} />
         <button className="button primary" type="submit">
-          Add
+          {t('Add')}
         </button>
         <datalist id="goal-values-event">
           {events?.map(e => <option key={e.x} value={e.x} />)}
@@ -435,12 +461,29 @@ function GoalsSettings({ websiteId }: { websiteId: string }) {
       </form>
       {error && <div className="error-message">{error}</div>}
       <p className="muted small">
-        Use <code>*</code> in paths as a wildcard. Clicks on phone or e-mail links can be goals too: add{' '}
-        <code>data-umami-event="call"</code> to the <code>&lt;a href="tel:…"&gt;</code> link and use <code>call</code> as the event.
+        {rich(
+          t(
+            'Use {star} in paths as a wildcard. Clicks on phone or e-mail links can be goals too: add {attr} to the {link} link and use {call} as the event.',
+          ),
+          {
+            star: <code>*</code>,
+            attr: <code>data-umami-event="call"</code>,
+            link: <code>&lt;a href="tel:…"&gt;</code>,
+            call: <code>call</code>,
+          },
+        )}
       </p>
     </div>
   );
 }
+
+const WEBSITE_TABS = [
+  ['details', 'Details'],
+  ['code', 'Tracking code'],
+  ['goals', 'Goals'],
+  ['monitoring', 'Monitoring'],
+  ['data', 'Data'],
+];
 
 export function WebsiteSettings() {
   const { websiteId = '' } = useParams();
@@ -468,18 +511,12 @@ export function WebsiteSettings() {
   return (
     <div>
       <div className="page-header">
-        <h1>Site settings</h1>
+        <h1>{t('Site settings')}</h1>
       </div>
       <div className="tabs">
-        {[
-          ['details', 'Details'],
-          ['code', 'Tracking code'],
-          ['goals', 'Goals'],
-          ['monitoring', 'Monitoring'],
-          ['data', 'Data'],
-        ].map(([id, label]) => (
+        {WEBSITE_TABS.map(([id, label]) => (
           <button key={id} className={`tab${tab === id ? ' active' : ''}`} onClick={() => setParams({ tab: id })}>
-            {label}
+            {t(label)}
           </button>
         ))}
       </div>
@@ -487,7 +524,7 @@ export function WebsiteSettings() {
       {tab === 'details' && (
         <>
           <label className="form">
-            Website ID
+            {t('Website ID')}
             <CopyField value={website.id} />
           </label>
           <WebsiteForm initial={website} onSaved={() => reload()} />
@@ -497,33 +534,42 @@ export function WebsiteSettings() {
       {tab === 'code' && (
         <div className="form">
           <p>
-            Add this snippet to the <code>&lt;head&gt;</code> of your website. It is compatible with the Umami tracker, so
-            existing <code>data-*</code> options, <code>umami.track()</code> and <code>umami.identify()</code> work unchanged.
+            {rich(
+              t(
+                'Add this snippet to the {head} of your website. It is compatible with the Umami tracker, so existing {data} options, {track} and {identify} work unchanged.',
+              ),
+              {
+                head: <code>&lt;head&gt;</code>,
+                data: <code>data-*</code>,
+                track: <code>umami.track()</code>,
+                identify: <code>umami.identify()</code>,
+              },
+            )}
           </p>
           <textarea className="code" readOnly rows={3} value={trackingCode(website.id)} onFocus={e => e.target.select()} />
-          <h3>Custom events</h3>
+          <h3>{t('Custom events')}</h3>
           <pre className="code">{`<button data-umami-event="signup" data-umami-event-plan="pro">Sign up</button>
 
 <script>
   umami.track('download', { file: 'report.pdf' });
   umami.identify('user-123', { plan: 'pro' });
 </script>`}</pre>
-          <h3>Useful options</h3>
+          <h3>{t('Useful options')}</h3>
           <ul className="muted">
             <li>
-              <code>data-domains="example.com"</code> — only track on these hostnames (client side)
+              <code>data-domains="example.com"</code> — {t('only track on these hostnames (client side)')}
             </li>
             <li>
               <code>data-exclude-search="true"</code> / <code>data-exclude-hash="true"</code>
             </li>
             <li>
-              <code>data-do-not-track="true"</code> — respect the browser's Do Not Track setting
+              <code>data-do-not-track="true"</code> — {t("respect the browser's Do Not Track setting")}
             </li>
             <li>
-              <code>data-tag="v2"</code> — tag events, e.g. for A/B tests
+              <code>data-tag="v2"</code> — {t('tag events, e.g. for A/B tests')}
             </li>
             <li>
-              <code>data-auto-track="false"</code> — disable automatic page views
+              <code>data-auto-track="false"</code> — {t('disable automatic page views')}
             </li>
           </ul>
         </div>
@@ -536,20 +582,20 @@ export function WebsiteSettings() {
         <div className="danger-zone">
           <div className="danger-row">
             <div>
-              <b>Reset website</b>
-              <div className="muted small">Delete all collected data for this website. The website and its ID stay.</div>
+              <b>{t('Reset website')}</b>
+              <div className="muted small">{t('Delete all collected data for this website. The website and its ID stay.')}</div>
             </div>
             <button className="button danger" onClick={() => setConfirm('reset')}>
-              Reset
+              {t('Reset')}
             </button>
           </div>
           <div className="danger-row">
             <div>
-              <b>Delete website</b>
-              <div className="muted small">Delete the website and all of its data.</div>
+              <b>{t('Delete website')}</b>
+              <div className="muted small">{t('Delete the website and all of its data.')}</div>
             </div>
             <button className="button danger" onClick={() => setConfirm('delete')}>
-              Delete
+              {t('Delete')}
             </button>
           </div>
         </div>
@@ -557,18 +603,22 @@ export function WebsiteSettings() {
 
       {confirm && (
         <Modal onClose={() => setConfirm(null)}>
-          <h2>{confirm === 'reset' ? 'Reset website' : 'Delete website'}</h2>
+          <h2>{confirm === 'reset' ? t('Reset website') : t('Delete website')}</h2>
           <p>
-            This permanently deletes {confirm === 'reset' ? 'all data of' : ''} <b>{website.name}</b> and cannot be undone. Type{' '}
-            <b>{website.name}</b> to confirm.
+            {rich(
+              confirm === 'reset'
+                ? t('This permanently deletes all data of {name} and cannot be undone. Type {name} to confirm.')
+                : t('This permanently deletes {name} and cannot be undone. Type {name} to confirm.'),
+              { name: <b>{website.name}</b> },
+            )}
           </p>
           <input value={typed} onChange={e => setTyped(e.target.value)} autoFocus />
           <div className="row gap end" style={{ marginTop: 16 }}>
             <button className="button" onClick={() => setConfirm(null)}>
-              Cancel
+              {t('Cancel')}
             </button>
             <button className="button danger" disabled={typed !== website.name} onClick={doConfirm}>
-              {confirm === 'reset' ? 'Reset' : 'Delete'}
+              {confirm === 'reset' ? t('Reset') : t('Delete')}
             </button>
           </div>
         </Modal>
@@ -584,9 +634,9 @@ export function UsersSettings() {
   return (
     <div>
       <div className="section-header">
-        <h2>Users</h2>
+        <h2>{t('Users')}</h2>
         <button className="button primary" onClick={() => setEditing({ role: 'user' })}>
-          + Add user
+          {t('+ Add user')}
         </button>
       </div>
       <ErrorMessage error={error} />
@@ -595,9 +645,9 @@ export function UsersSettings() {
         <table className="table">
           <thead>
             <tr>
-              <th>Username</th>
-              <th>Role</th>
-              <th>Created</th>
+              <th>{t('Username')}</th>
+              <th>{t('Role')}</th>
+              <th>{t('Created')}</th>
               <th />
             </tr>
           </thead>
@@ -605,23 +655,23 @@ export function UsersSettings() {
             {data.data.map(u => (
               <tr key={u.id}>
                 <td>{u.username}</td>
-                <td>{u.role}</td>
-                <td className="muted">{new Date(u.createdAt).toLocaleDateString()}</td>
+                <td>{roleLabel(u.role)}</td>
+                <td className="muted">{new Date(u.createdAt).toLocaleDateString(locale())}</td>
                 <td className="right nowrap">
                   <button className="button small" onClick={() => setEditing(u)}>
-                    Edit
+                    {t('Edit')}
                   </button>{' '}
                   {u.id !== me?.id && (
                     <button
                       className="button small danger"
                       onClick={async () => {
-                        if (confirm(`Delete user ${u.username}? Their websites are transferred to you.`)) {
+                        if (confirm(t('Delete user {username}? Their websites are transferred to you.', { username: u.username }))) {
                           await del(`/users/${u.id}`);
                           reload();
                         }
                       }}
                     >
-                      Delete
+                      {t('Delete')}
                     </button>
                   )}
                 </td>
@@ -656,62 +706,63 @@ function UserForm({ user, onDone }: { user: Partial<User>; onDone: () => void })
       await post(user.id ? `/users/${user.id}` : '/users', { username, password: password || undefined, role });
       onDone();
     } catch (err) {
-      setError((err as Error).message);
+      setError(t((err as Error).message));
     }
   };
   return (
     <form className="form" onSubmit={submit}>
-      <h2>{user.id ? 'Edit user' : 'Add user'}</h2>
+      <h2>{user.id ? t('Edit user') : t('Add user')}</h2>
       <label>
-        Username
+        {t('Username')}
         <input value={username} onChange={e => setUsername(e.target.value)} required />
       </label>
       <label>
-        Password {user.id && <span className="muted small">(leave empty to keep)</span>}
+        {t('Password')} {user.id && <span className="muted small">{t('(leave empty to keep)')}</span>}
         <input type="password" value={password} onChange={e => setPassword(e.target.value)} required={!user.id} minLength={8} />
       </label>
       <label>
-        Role
+        {t('Role')}
         <select value={role} onChange={e => setRole(e.target.value)}>
-          <option value="user">User — sees only own websites</option>
-          <option value="admin">Admin — sees everything</option>
+          <option value="user">{t('User — sees only own websites')}</option>
+          <option value="admin">{t('Admin — sees everything')}</option>
         </select>
       </label>
       <ErrorMessage error={error ? new Error(error) : null} />
-      <button className="button primary">Save</button>
+      <button className="button primary">{t('Save')}</button>
     </form>
   );
 }
 
 function ThemeSwitch() {
-  const [theme, setTheme] = useState(() => {
-    try {
-      return localStorage.getItem('rt.theme') === 'light' ? 'light' : 'dark';
-    } catch {
-      return 'dark';
-    }
-  });
-  useEffect(() => {
-    const root = document.documentElement;
-    try {
-      if (theme === 'light') {
-        root.setAttribute('data-theme', 'light');
-        localStorage.setItem('rt.theme', 'light');
-      } else {
-        root.removeAttribute('data-theme');
-        localStorage.removeItem('rt.theme');
-      }
-    } catch {
-      /* ignore */
-    }
-    window.dispatchEvent(new Event('rt-theme'));
-  }, [theme]);
+  const [theme, set] = useState<Theme>(getTheme);
   return (
     <label>
-      Theme
-      <select value={theme} onChange={e => setTheme(e.target.value)}>
-        <option value="dark">Dark (default)</option>
-        <option value="light">Light</option>
+      {t('Theme')}
+      <select
+        value={theme}
+        onChange={e => {
+          const v = e.target.value as Theme;
+          set(v);
+          setTheme(v);
+        }}
+      >
+        <option value="dark">{t('Dark (default)')}</option>
+        <option value="light">{t('Light')}</option>
+      </select>
+    </label>
+  );
+}
+
+function LanguageSwitch() {
+  return (
+    <label>
+      {t('Language')}
+      <select value={getLang()} onChange={e => setLang(e.target.value as Lang)}>
+        {LANGS.map(([k, label]) => (
+          <option key={k} value={k}>
+            {label}
+          </option>
+        ))}
       </select>
     </label>
   );
@@ -727,53 +778,54 @@ export function ProfileSettings() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (next !== confirmPw) {
-      setMsg({ ok: false, text: 'Passwords do not match.' });
+      setMsg({ ok: false, text: t('Passwords do not match.') });
       return;
     }
     try {
       const res = await post('/me/password', { currentPassword: current, newPassword: next });
       setAuth(res.token, user);
-      setMsg({ ok: true, text: 'Password changed.' });
+      setMsg({ ok: true, text: t('Password changed.') });
       setCurrent('');
       setNext('');
       setConfirmPw('');
     } catch (err) {
-      setMsg({ ok: false, text: (err as Error).message });
+      setMsg({ ok: false, text: t((err as Error).message) });
     }
   };
 
   return (
     <div>
       <div className="section-header">
-        <h2>Profile</h2>
+        <h2>{t('Profile')}</h2>
       </div>
       <div className="form">
         <label>
-          Username
+          {t('Username')}
           <input value={user?.username ?? ''} readOnly />
         </label>
         <label>
-          Role
-          <input value={user?.role ?? ''} readOnly />
+          {t('Role')}
+          <input value={roleLabel(user?.role)} readOnly />
         </label>
         <ThemeSwitch />
+        <LanguageSwitch />
       </div>
-      <h3>Change password</h3>
+      <h3>{t('Change password')}</h3>
       <form className="form" onSubmit={submit}>
         <label>
-          Current password
+          {t('Current password')}
           <input type="password" value={current} onChange={e => setCurrent(e.target.value)} required autoComplete="current-password" />
         </label>
         <label>
-          New password
+          {t('New password')}
           <input type="password" value={next} onChange={e => setNext(e.target.value)} required minLength={8} autoComplete="new-password" />
         </label>
         <label>
-          Confirm new password
+          {t('Confirm new password')}
           <input type="password" value={confirmPw} onChange={e => setConfirmPw(e.target.value)} required minLength={8} autoComplete="new-password" />
         </label>
         {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
-        <button className="button primary">Change password</button>
+        <button className="button primary">{t('Change password')}</button>
       </form>
     </div>
   );
@@ -805,12 +857,12 @@ function IntervalInput({ value, onChange, min, max }: { value: number; onChange:
   };
   return (
     <span className="interval-input">
-      <span className="muted">every</span>
+      <span className="muted">{t('every')}</span>
       <input type="number" min={1} value={amount} onChange={e => set(Number(e.target.value) || 1, unit)} />
       <select value={unit} onChange={e => set(amount, e.target.value)}>
         {UNITS.map(u => (
           <option key={u.id} value={u.id}>
-            {u.label}
+            {t(u.label)}
           </option>
         ))}
       </select>
@@ -857,39 +909,44 @@ function MonitorSettings({ websiteId }: { websiteId: string }) {
     try {
       await post(`/websites/${websiteId}/monitor`, form);
       window.dispatchEvent(new Event('rt:website-changed'));
-      setMsg({ ok: true, text: 'Saved.' });
+      setMsg({ ok: true, text: t('Saved.') });
       reload();
     } catch (err) {
-      setMsg({ ok: false, text: (err as Error).message });
+      setMsg({ ok: false, text: t((err as Error).message) });
     }
   };
   const admin = !!getStoredUser()?.isAdmin;
   return (
     <form className="form monitor-form" onSubmit={save}>
       <p className="muted small">
-        Both are off by default, so drafts and demo sites are never checked. When on, the Uptime and Performance pages appear for
-        this website and on its share link.
+        {t(
+          'Both are off by default, so drafts and demo sites are never checked. When on, the Uptime and Performance pages appear for this website and on its share link.',
+        )}
       </p>
       <label>
-        URL to check
+        {t('URL to check')}
         <input value={form.url} onChange={e => set({ url: e.target.value })} placeholder="https://example.com" required />
       </label>
 
       <div className="monitor-block">
         <label className="check">
           <input type="checkbox" checked={form.uptimeOn} onChange={e => set({ uptimeOn: e.target.checked })} />
-          <b>Uptime</b>
-          <span className="muted">Request the URL regularly, record response time and outages</span>
+          <b>{t('Uptime')}</b>
+          <span className="muted">{t('Request the URL regularly, record response time and outages')}</span>
         </label>
         {form.uptimeOn && <IntervalInput value={form.uptimeInterval} onChange={v => set({ uptimeInterval: v })} min={30} max={86400} />}
         {form.uptimeOn && (
           <p className="muted small">
             {form.alertsConfigured ? (
-              'Alerts are sent when the site fails two checks in a row, and again when it is back.'
+              t('Alerts are sent when the site fails two checks in a row, and again when it is back.')
             ) : (
               <>
-                No alert channel set up yet.{' '}
-                {admin ? <Link to="/settings/alerts">Add a webhook or e-mail</Link> : 'Ask an admin to add a webhook or e-mail.'}
+                {t('No alert channel set up yet.')}{' '}
+                {admin ? (
+                  <Link to="/settings/alerts">{t('Add a webhook or e-mail')}</Link>
+                ) : (
+                  t('Ask an admin to add a webhook or e-mail.')
+                )}
               </>
             )}
           </p>
@@ -900,26 +957,30 @@ function MonitorSettings({ websiteId }: { websiteId: string }) {
         <label className="check">
           <input type="checkbox" checked={form.speedOn} onChange={e => set({ speedOn: e.target.checked })} />
           <b>PageSpeed</b>
-          <span className="muted">Google PageSpeed Insights scores and load times</span>
+          <span className="muted">{t('Google PageSpeed Insights scores and load times')}</span>
         </label>
         {form.speedOn && (
           <>
             <IntervalInput value={form.speedInterval} onChange={v => set({ speedInterval: v })} min={30} max={604800} />
             <label className="inline">
-              Device
+              {t('Device')}
               <select value={form.speedStrategy} onChange={e => set({ speedStrategy: e.target.value })}>
-                <option value="mobile">Mobile</option>
-                <option value="desktop">Desktop</option>
-                <option value="both">Mobile and desktop</option>
+                <option value="mobile">{t('Mobile')}</option>
+                <option value="desktop">{t('Desktop')}</option>
+                <option value="both">{t('Mobile and desktop')}</option>
               </select>
             </label>
             {!form.pagespeedKeySet && (
               <p className="muted small">
-                PageSpeed needs a Google API key (free); without one, requests usually fail because the shared quota is used up.{' '}
-                {admin ? <Link to="/settings/monitoring">Add a PageSpeed API key</Link> : 'Ask an admin to add a PageSpeed API key.'}
+                {t('PageSpeed needs a Google API key (free); without one, requests usually fail because the shared quota is used up.')}{' '}
+                {admin ? (
+                  <Link to="/settings/monitoring">{t('Add a PageSpeed API key')}</Link>
+                ) : (
+                  t('Ask an admin to add a PageSpeed API key.')
+                )}
               </p>
             )}
-            {form.speedError && <div className="error-message">Last run failed: {form.speedError}</div>}
+            {form.speedError && <div className="error-message">{t('Last run failed: {error}', { error: t(form.speedError) })}</div>}
           </>
         )}
       </div>
@@ -927,7 +988,7 @@ function MonitorSettings({ websiteId }: { websiteId: string }) {
       {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
       <div>
         <button className="button primary" type="submit">
-          Save
+          {t('Save')}
         </button>
       </div>
     </form>
@@ -958,9 +1019,9 @@ export function MonitoringSettings() {
       await post('/settings/monitoring', { pagespeedKey: value });
       setKey('');
       reload();
-      setMsg({ ok: true, text: value ? 'Saved.' : 'Key removed.' });
+      setMsg({ ok: true, text: value ? t('Saved.') : t('Key removed.') });
     } catch (err) {
-      setMsg({ ok: false, text: (err as Error).message });
+      setMsg({ ok: false, text: t((err as Error).message) });
     }
   };
   return (
@@ -972,29 +1033,37 @@ export function MonitoringSettings() {
       }}
     >
       <p className="muted small">
-        Uptime and PageSpeed are turned on per website under <b>Site settings → Monitoring</b>. Websites without them (drafts,
-        demos) are not checked at all.
+        {rich(
+          t(
+            'Uptime and PageSpeed are turned on per website under {where}. Websites without them (drafts, demos) are not checked at all.',
+          ),
+          { where: <b>{t('Site settings → Monitoring')}</b> },
+        )}
       </p>
       <h3>Google PageSpeed</h3>
       <label>
-        API key
+        {t('API key')}
         <input
           type="password"
           value={key}
           onChange={e => setKey(e.target.value)}
-          placeholder={data.pagespeedKeySet ? '•••••••• saved, type to replace' : 'From the Google Cloud console (PageSpeed Insights API)'}
+          placeholder={
+            data.pagespeedKeySet
+              ? t('•••••••• saved, type to replace')
+              : t('From the Google Cloud console (PageSpeed Insights API)')
+          }
           autoComplete="off"
         />
       </label>
-      <p className="muted small">Free. Without a key, requests share Google’s anonymous quota and usually fail.</p>
+      <p className="muted small">{t('Free. Without a key, requests share Google’s anonymous quota and usually fail.')}</p>
       {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
       <div className="row gap">
         <button className="button primary" type="submit" disabled={!key}>
-          Save
+          {t('Save')}
         </button>
         {data.pagespeedKeySet && (
           <button type="button" className="button" onClick={() => save('')}>
-            Remove key
+            {t('Remove key')}
           </button>
         )}
       </div>
@@ -1017,10 +1086,10 @@ export function AlertsSettings() {
     try {
       await post('/settings/monitoring', { webhook: form.webhook, emails: form.emails });
       reload();
-      setMsg({ ok: true, text: 'Saved.' });
+      setMsg({ ok: true, text: t('Saved.') });
       return true;
     } catch (err) {
-      setMsg({ ok: false, text: (err as Error).message });
+      setMsg({ ok: false, text: t((err as Error).message) });
       return false;
     }
   };
@@ -1028,36 +1097,38 @@ export function AlertsSettings() {
     if (!(await save())) return;
     try {
       const r = await post<{ ok: boolean; errors: string[] }>('/settings/monitoring/test');
-      setMsg(r.ok ? { ok: true, text: 'Test alert sent.' } : { ok: false, text: r.errors.join(' · ') });
+      setMsg(r.ok ? { ok: true, text: t('Test alert sent.') } : { ok: false, text: r.errors.map(x => t(x)).join(' · ') });
     } catch (err) {
-      setMsg({ ok: false, text: (err as Error).message });
+      setMsg({ ok: false, text: t((err as Error).message) });
     }
   };
   return (
     <form className="form" onSubmit={save}>
       <p className="muted small">
-        Sent for every website with uptime monitoring when it fails two checks in a row, and again when it is back.
+        {t('Sent for every website with uptime monitoring when it fails two checks in a row, and again when it is back.')}
       </p>
       <label>
-        Webhook URL
+        {t('Webhook URL')}
         <input value={form.webhook} onChange={e => set({ webhook: e.target.value })} placeholder="Slack, Discord, ntfy, n8n, ..." />
       </label>
       <label>
-        E-mail recipients
+        {t('E-mail recipients')}
         <input value={form.emails} onChange={e => set({ emails: e.target.value })} placeholder="ops@example.com, me@example.com" />
       </label>
       {form.emails.trim() !== '' && !form.emailConfigured && (
         <p className="muted small">
-          E-mail sending is not set up yet: <Link to="/settings/email">set up e-mail</Link>
+          {rich(t('E-mail sending is not set up yet: {link}'), {
+            link: <Link to="/settings/email">{t('set up e-mail')}</Link>,
+          })}
         </p>
       )}
       {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
       <div className="row gap">
         <button className="button primary" type="submit">
-          Save
+          {t('Save')}
         </button>
         <button className="button" type="button" onClick={test}>
-          Send test alert
+          {t('Send test alert')}
         </button>
       </div>
     </form>
@@ -1099,10 +1170,10 @@ export function EmailSettings() {
       });
       setPass('');
       reload();
-      setMsg({ ok: true, text: 'Saved.' });
+      setMsg({ ok: true, text: t('Saved.') });
       return true;
     } catch (err) {
-      setMsg({ ok: false, text: (err as Error).message });
+      setMsg({ ok: false, text: t((err as Error).message) });
       return false;
     }
   };
@@ -1110,62 +1181,66 @@ export function EmailSettings() {
     if (!(await save())) return;
     try {
       const r = await post<{ ok: boolean; error?: string }>('/settings/email/test', { to });
-      setMsg(r.ok ? { ok: true, text: `Test e-mail sent to ${to}.` } : { ok: false, text: r.error ?? 'Sending failed' });
+      setMsg(
+        r.ok
+          ? { ok: true, text: t('Test e-mail sent to {to}.', { to }) }
+          : { ok: false, text: r.error ? t(r.error) : t('Sending failed') },
+      );
     } catch (err) {
-      setMsg({ ok: false, text: (err as Error).message });
+      setMsg({ ok: false, text: t((err as Error).message) });
     }
   };
   const security = (v: string) => set({ security: v, port: v === 'tls' ? 465 : v === 'none' ? 25 : 587 });
   return (
     <form className="form" onSubmit={save}>
-      <p className="muted small">The SMTP server for every e-mail this instance sends, such as downtime alerts.</p>
+      <p className="muted small">{t('The SMTP server for every e-mail this instance sends, such as downtime alerts.')}</p>
       <div className="form-grid">
         <label>
-          SMTP server
+          {t('SMTP server')}
           <input value={form.host} onChange={e => set({ host: e.target.value })} placeholder="smtp.example.com" />
         </label>
         <label>
-          Encryption
+          {t('Encryption')}
           <select value={form.security} onChange={e => security(e.target.value)}>
             <option value="starttls">STARTTLS</option>
             <option value="tls">TLS</option>
-            <option value="none">None</option>
+            <option value="none">{t('None')}</option>
           </select>
         </label>
         <label>
-          Port
+          {t('Port')}
           <input type="number" value={form.port} onChange={e => set({ port: Number(e.target.value) })} />
         </label>
         <label>
-          Username
+          {t('Username')}
           <input value={form.user} onChange={e => set({ user: e.target.value })} autoComplete="off" />
         </label>
         <label>
-          Password
+          {t('Password')}
           <input
             type="password"
             value={pass}
             onChange={e => setPass(e.target.value)}
-            placeholder={form.passSet ? '•••••••• saved' : ''}
+            placeholder={form.passSet ? t('•••••••• saved') : ''}
             autoComplete="new-password"
           />
         </label>
         <label>
-          Sender
+          {t('Sender')}
           <input value={form.from} onChange={e => set({ from: e.target.value })} placeholder="Analytics <noreply@example.com>" />
         </label>
       </div>
       {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
       <div className="row gap">
         <button className="button primary" type="submit">
-          Save
+          {t('Save')}
         </button>
       </div>
-      <h3>Test</h3>
+      <h3>{t('Test')}</h3>
       <div className="row gap">
         <input value={to} onChange={e => setTo(e.target.value)} placeholder="you@example.com" type="email" style={{ maxWidth: 280 }} />
         <button className="button" type="button" onClick={test} disabled={!to.trim() || !form.host}>
-          Send test e-mail
+          {t('Send test e-mail')}
         </button>
       </div>
     </form>
@@ -1192,7 +1267,7 @@ export function BrandingSettings() {
   const pick = (file: File | undefined) => {
     if (!file) return;
     if (file.size > 290_000) {
-      setMsg({ ok: false, text: 'Please use an image under 300 KB (SVG or PNG work best).' });
+      setMsg({ ok: false, text: t('Please use an image under 300 KB (SVG or PNG work best).') });
       return;
     }
     const r = new FileReader();
@@ -1204,34 +1279,36 @@ export function BrandingSettings() {
     try {
       await post('/settings', { brandName: name, brandLogo: logo });
       refreshBranding();
-      setMsg({ ok: true, text: 'Saved.' });
+      setMsg({ ok: true, text: t('Saved.') });
     } catch (err) {
-      setMsg({ ok: false, text: (err as Error).message });
+      setMsg({ ok: false, text: t((err as Error).message) });
     }
   };
   return (
     <form className="form" onSubmit={save}>
       <p className="muted">
-        Replace the name and logo in the sidebar, on the login page and on public share links. Leave both empty to use the default.
+        {t(
+          'Replace the name and logo in the sidebar, on the login page and on public share links. Leave both empty to use the default.',
+        )}
       </p>
       <label>
-        Company name
-        <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Example Analytics" maxLength={60} />
+        {t('Company name')}
+        <input value={name} onChange={e => setName(e.target.value)} placeholder={t('e.g. Example Analytics')} maxLength={60} />
       </label>
       <div className="form-field">
-        <span>Logo</span>
+        <span>{t('Logo')}</span>
         <div className="logo-picker">
-          <div className="logo-preview">{logo ? <img src={logo} alt="" /> : <span className="muted small">Default</span>}</div>
+          <div className="logo-preview">{logo ? <img src={logo} alt="" /> : <span className="muted small">{t('Default')}</span>}</div>
           <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif" onChange={e => pick(e.target.files?.[0])} />
           {logo && (
             <button type="button" className="button small" onClick={() => setLogo('')}>
-              Remove
+              {t('Remove')}
             </button>
           )}
         </div>
       </div>
       <div className="brand-preview">
-        <span className="muted small">Preview</span>
+        <span className="muted small">{t('Preview')}</span>
         <div className="brand">
           {logo ? <img className="brand-logo" src={logo} alt="" style={{ height: 28 }} /> : null}
           {name ? (
@@ -1248,7 +1325,7 @@ export function BrandingSettings() {
       {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
       <div>
         <button className="button primary" type="submit">
-          Save
+          {t('Save')}
         </button>
       </div>
     </form>

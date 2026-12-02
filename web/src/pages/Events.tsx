@@ -6,6 +6,7 @@ import { MetricsBar, MetricsTable } from '../components/metrics';
 import { Empty, Loading, Tabs } from '../components/ui';
 import { Flag, countryName, formatNumber } from '../format';
 import { useDashboard } from '../hooks';
+import { locale, t } from '../i18n';
 import { SessionLink } from './Sessions';
 
 type EventRow = {
@@ -37,7 +38,7 @@ function ActivityLog({ websiteId }: { websiteId: string }) {
         <span />
         <input
           className="search-input"
-          placeholder="Search events or pages"
+          placeholder={t('Search events or pages')}
           value={search}
           onChange={e => {
             setSearch(e.target.value);
@@ -52,25 +53,25 @@ function ActivityLog({ websiteId }: { websiteId: string }) {
           <table className="table">
             <thead>
               <tr>
-                <th>Time</th>
-                <th>Activity</th>
-                <th>Location</th>
-                <th>Session</th>
+                <th>{t('Time')}</th>
+                <th>{t('Activity')}</th>
+                <th>{t('Location')}</th>
+                <th>{t('Session')}</th>
               </tr>
             </thead>
             <tbody>
               {data.data.map(e => (
                 <tr key={e.id}>
-                  <td className="nowrap muted">{new Date(e.createdAt).toLocaleString()}</td>
+                  <td className="nowrap muted">{new Date(e.createdAt).toLocaleString(locale())}</td>
                   <td>
                     {e.eventType === 2 ? (
                       <>
-                        <span className="badge event">Event</span> <b>{e.eventName}</b>{' '}
-                        <span className="muted small">on {e.urlPath}</span>
+                        <span className="badge event">{t('Event')}</span> <b>{e.eventName}</b>{' '}
+                        <span className="muted small">{t('on {path}', { path: e.urlPath })}</span>
                       </>
                     ) : (
                       <>
-                        <span className="badge">View</span> {e.urlPath}
+                        <span className="badge">{t('View')}</span> {e.urlPath}
                       </>
                     )}
                   </td>
@@ -94,13 +95,11 @@ function ActivityLog({ websiteId }: { websiteId: string }) {
       {pages > 1 && (
         <div className="pager">
           <button className="button small" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>
-            ‹ Prev
+            ‹ {t('Prev')}
           </button>
-          <span className="muted small">
-            Page {page} of {pages}
-          </span>
+          <span className="muted small">{t('Page {page} of {pages}', { page, pages })}</span>
           <button className="button small" disabled={page >= pages} onClick={() => setPage(p => p + 1)}>
-            Next ›
+            {t('Next')} ›
           </button>
         </div>
       )}
@@ -120,14 +119,14 @@ function PropertiesView({ websiteId }: { websiteId: string }) {
     selected ? { ...query, event: selected.event, propertyName: selected.prop } : undefined,
   );
   if (!data) return <Loading />;
-  if (!data.length) return <Empty>No event properties. Send data with umami.track('name', {'{'} key: 'value' {'}'}).</Empty>;
+  if (!data.length) return <Empty>{t('No event properties. Send data with {code}.', { code: "umami.track('name', { key: 'value' })" })}</Empty>;
   const total = (values ?? []).reduce((s, v) => s + v.total, 0);
   return (
     <div className="grid two">
       <div className="metric-rows">
         <div className="metric-row header">
-          <span>Event / property</span>
-          <span className="metric-row-value">Count</span>
+          <span>{t('Event / property')}</span>
+          <span className="metric-row-value">{t('Count')}</span>
           <span />
         </div>
         {data.map(p => (
@@ -145,20 +144,20 @@ function PropertiesView({ websiteId }: { websiteId: string }) {
         ))}
       </div>
       <div>
-        {!selected && <Empty>Select a property to see its values.</Empty>}
+        {!selected && <Empty>{t('Select a property to see its values.')}</Empty>}
         {selected && !values && <Loading />}
         {selected && values && (
           <div className="metric-rows">
             <div className="metric-row header">
               <span>{selected.prop}</span>
-              <span className="metric-row-value">Count</span>
+              <span className="metric-row-value">{t('Count')}</span>
               <span />
             </div>
             {values.map(v => {
               const pct = total ? (v.total / total) * 100 : 0;
               return (
                 <div key={v.value} className="metric-row">
-                  <span className="metric-row-label">{v.value || '(empty)'}</span>
+                  <span className="metric-row-label">{v.value || t('(empty)')}</span>
                   <span className="metric-row-value">{formatNumber(v.total)}</span>
                   <span className="metric-row-pct">
                     <span className="bar" style={{ width: `${pct}%` }} />
@@ -185,10 +184,10 @@ export function Events() {
     () =>
       stats?.data
         ? [
-            { label: 'Events', value: stats.data.events },
-            { label: 'Unique events', value: stats.data.uniqueEvents },
-            { label: 'Visitors', value: stats.data.visitors },
-            { label: 'Visits', value: stats.data.visits },
+            { label: t('Events'), value: stats.data.events },
+            { label: t('Unique events'), value: stats.data.uniqueEvents },
+            { label: t('Visitors'), value: stats.data.visitors },
+            { label: t('Visits'), value: stats.data.visits },
           ]
         : null,
     [stats],
@@ -202,15 +201,15 @@ export function Events() {
           <EventsChart data={series} startAt={range.startAt} endAt={range.endAt} unit={range.unit} />
         </section>
         <section className="panel">
-          <h2 className="panel-title">Events</h2>
-          <MetricsTable websiteId={websiteId} type="event" title="Events" metricLabel="Count" />
+          <h2 className="panel-title">{t('Events')}</h2>
+          <MetricsTable websiteId={websiteId} type="event" title={t('Events')} metricLabel={t('Count')} />
         </section>
       </div>
       <section className="panel">
         <Tabs
           tabs={[
-            { id: 'activity', label: 'Activity' },
-            { id: 'properties', label: 'Properties' },
+            { id: 'activity', label: t('Activity') },
+            { id: 'properties', label: t('Properties') },
           ]}
           value={tab}
           onChange={setTab}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { geoMercator, geoPath } from 'd3-geo';
 import { ALPHA3_TO_ALPHA2 } from '../countryCodes';
 import { countryName, formatNumber } from '../format';
+import { t } from '../i18n';
 
 type Feature = { type: string; id: string; properties: { name: string }; geometry: any };
 
@@ -62,7 +63,7 @@ export function WorldMap({ data }: { data?: { x: string | null; y: number }[] | 
       </svg>
       {hover && (
         <div className="map-tooltip">
-          {hover.name}: <b>{formatNumber(hover.value)}</b> visitors
+          {hover.name}: <b>{formatNumber(hover.value)}</b> {hover.value === 1 ? t('visitor') : t('visitors')}
         </div>
       )}
     </div>
