@@ -55,7 +55,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/websites/{id}/sessions", get(sessions::list))
         .route("/api/websites/{id}/sessions/stats", get(sessions::stats))
         .route("/api/websites/{id}/sessions/weekly", get(sessions::weekly))
-        .route("/api/websites/{id}/sessions/{sid}", get(sessions::detail))
+        .route("/api/websites/{id}/sessions/{sid}", get(sessions::detail).delete(sessions::delete))
         .route("/api/websites/{id}/sessions/{sid}/activity", get(sessions::activity))
         .route("/api/websites/{id}/sessions/{sid}/properties", get(sessions::properties))
 }

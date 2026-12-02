@@ -145,6 +145,22 @@ fn session_row_id(conn: &rusqlite::Connection, website: i64, sid: &str) -> Resul
         .ok_or_else(AppError::not_found)
 }
 
+/// Deletes a session with all its events (admin only), e.g. to remove bot traffic.
+pub async fn delete(State(state): State<AppState>, user: AuthUser, Path((id, sid)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+    if !user.is_admin() {
+        return Err(AppError::unauthorized());
+    }
+    let website = website_for(&state, &user, &id)?;
+    let wid = website.id;
+    let row = state.db.run(move |conn| session_row_id(conn, wid, &sid)).await?;
+    state
+        .writer
+        .send(crate::ingest::WriteOp::DeleteSession { session: row })
+        .await
+        .map_err(|_| AppError::internal("writer unavailable"))?;
+    Ok(Json(json!({ "ok": true })))
+}
+
 pub async fn detail(State(state): State<AppState>, user: AuthUser, Path((id, sid)): Path<(String, String)>) -> ApiResult<Json<Value>> {
     let website = website_for(&state, &user, &id)?;
     let wid = website.id;

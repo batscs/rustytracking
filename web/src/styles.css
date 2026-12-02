@@ -2197,3 +2197,8 @@ textarea {
     zoom: 1.25;
   }
 }
+.session-delete {
+  margin-left: auto;
+  margin-right: 36px;
+  align-self: flex-start;
+}

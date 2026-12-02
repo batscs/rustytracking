@@ -60,6 +60,11 @@ fn write_batch(conn: &Connection, sessions: &mut LruCache<String, i64>, batch: V
                 purge_website(conn, website, delete_website)?;
                 sessions.clear();
             }
+            WriteOp::DeleteSession { session } => {
+                flush(conn, sessions, std::mem::take(&mut inserts))?;
+                delete_session(conn, session)?;
+                sessions.clear();
+            }
             WriteOp::Retention { before } => {
                 flush(conn, sessions, std::mem::take(&mut inserts))?;
                 retention(conn, before)?;
@@ -149,7 +154,7 @@ fn flush(conn: &Connection, sessions: &mut LruCache<String, i64>, ops: Vec<Write
                         ])?;
                     }
                 }
-                WriteOp::Purge { .. } | WriteOp::Retention { .. } => {}
+                WriteOp::Purge { .. } | WriteOp::DeleteSession { .. } | WriteOp::Retention { .. } => {}
             }
         }
     }
@@ -222,6 +227,17 @@ fn purge_website(conn: &Connection, website: i64, delete_website: bool) -> rusql
         conn.execute("DELETE FROM website WHERE id = ?1", [website])?;
     }
     tracing::info!("purged website {website}: {events} events in {:?}", started.elapsed());
+    Ok(())
+}
+
+fn delete_session(conn: &Connection, session: i64) -> rusqlite::Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute("DELETE FROM event_data WHERE event_id IN (SELECT id FROM website_event WHERE session_id = ?1)", [session])?;
+    let events = tx.execute("DELETE FROM website_event WHERE session_id = ?1", [session])?;
+    tx.execute("DELETE FROM session_data WHERE session_id = ?1", [session])?;
+    tx.execute("DELETE FROM session WHERE id = ?1", [session])?;
+    tx.commit()?;
+    tracing::info!("deleted session {session} with {events} events");
     Ok(())
 }
 

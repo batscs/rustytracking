@@ -64,6 +64,8 @@ pub enum WriteOp {
     Identify { session: SessionRow, data: Vec<DataRow> },
     /// Delete all analytics for a website (reset); optionally the website row too.
     Purge { website: i64, delete_website: bool },
+    /// Delete one session (by row id) with all its events and data.
+    DeleteSession { session: i64 },
     /// Delete analytics older than the given timestamp (ms).
     Retention { before: i64 },
 }

@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useLocation } from 'react-router-dom';
-import { useApi } from '../api';
+import { del, getStoredUser, useApi } from '../api';
 import { WeeklyTraffic } from '../components/controls';
 import { MetricsBar } from '../components/metrics';
 import { Avatar, Empty, ErrorMessage, Loading, Modal, Tabs } from '../components/ui';
@@ -54,8 +54,8 @@ export function Sessions() {
     return () => clearTimeout(t);
   }, [search]);
 
-  const { data: stats } = useApi(`/websites/${websiteId}/sessions/stats`, query);
-  const { data, loading, error } = useApi<{ data: SessionRow[]; count: number; pageSize: number }>(
+  const { data: stats, reload: reloadStats } = useApi(`/websites/${websiteId}/sessions/stats`, query);
+  const { data, loading, error, reload } = useApi<{ data: SessionRow[]; count: number; pageSize: number }>(
     `/websites/${websiteId}/sessions`,
     { ...query, page, pageSize: 25, search: debounced },
   );
@@ -157,6 +157,14 @@ export function Sessions() {
           websiteId={websiteId}
           sessionId={sessionId}
           onClose={() => navigate(`/websites/${websiteId}/sessions${location.search}`)}
+          onDeleted={() => {
+            navigate(`/websites/${websiteId}/sessions${location.search}`);
+            // Deletion runs in the writer thread; give it a moment before refreshing.
+            setTimeout(() => {
+              reload();
+              reloadStats();
+            }, 400);
+          }}
         />
       )}
     </div>
@@ -263,9 +271,33 @@ function Properties({ websiteId, sessionId }: { websiteId: string; sessionId: st
   );
 }
 
-export function SessionModal({ websiteId, sessionId, onClose }: { websiteId: string; sessionId: string; onClose: () => void }) {
+export function SessionModal({
+  websiteId,
+  sessionId,
+  onClose,
+  onDeleted,
+}: {
+  websiteId: string;
+  sessionId: string;
+  onClose: () => void;
+  onDeleted?: () => void;
+}) {
   const { data: s, error } = useApi(`/websites/${websiteId}/sessions/${sessionId}`);
   const [tab, setTab] = useState<'activity' | 'properties'>('activity');
+  const [deleting, setDeleting] = useState(false);
+  const canDelete = !!onDeleted && !!getStoredUser()?.isAdmin;
+
+  const remove = async () => {
+    if (!s || !confirm(`Delete session ${s.id.slice(0, 8)} with ${s.views} views and ${s.events} events? This cannot be undone.`)) return;
+    setDeleting(true);
+    try {
+      await del(`/websites/${websiteId}/sessions/${sessionId}`);
+      onDeleted?.();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Delete failed');
+      setDeleting(false);
+    }
+  };
   useSubdivisions();
 
   return (
@@ -280,6 +312,11 @@ export function SessionModal({ websiteId, sessionId, onClose }: { websiteId: str
               <div className="label">ID</div>
               <code className="session-id">{s.id}</code>
             </div>
+            {canDelete && (
+              <button className="button danger session-delete" onClick={remove} disabled={deleting}>
+                {deleting ? 'Deleting…' : 'Delete session'}
+              </button>
+            )}
           </div>
           <div className="metrics-bar compact">
             <div className="metric-card">
