@@ -215,6 +215,18 @@ async fn process(
     if !state.config.disable_bot_check && ua::is_bot(&user_agent) {
         return Outcome::Ignored(json!({ "beep": "boop" }));
     }
+    // Real browsers always have a recognizable browser or OS. Clients with neither are
+    // scripted (monitoring, screenshot or prerender services with a custom user agent) and
+    // would otherwise show up as one "visitor" with thousands of views.
+    if !state.config.disable_bot_check
+        && str_field(payload, "browser").is_none()
+        && str_field(payload, "os").is_none()
+        && ua::browser_name(&user_agent).is_none()
+        && ua::os_name(&user_agent).is_none()
+    {
+        ua::log_unknown(&user_agent);
+        return Outcome::Ignored(json!({ "beep": "boop" }));
+    }
 
     let ip = str_field(payload, "ip").and_then(|s| parse_ip(&s)).or_else(|| client_ip(state, headers, peer));
     if ip_blocked(state, ip) {

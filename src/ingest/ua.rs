@@ -168,6 +168,17 @@ pub fn is_bot(ua: &str) -> bool {
     ua.trim().is_empty() || BOT_RE.is_match(ua)
 }
 
+/// Logs each ignored, unrecognized user agent once (up to 200 distinct ones), so admins can
+/// see which automated client was hitting the tracker.
+pub fn log_unknown(ua: &str) {
+    static SEEN: LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> = LazyLock::new(Default::default);
+    let ua: String = ua.chars().take(300).collect();
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if seen.len() < 200 && seen.insert(ua.clone()) {
+        tracing::info!("ignoring hits from unrecognized client (no browser/OS detected): {ua:?}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
