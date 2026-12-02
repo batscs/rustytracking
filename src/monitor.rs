@@ -36,12 +36,6 @@ pub const MAX_SPEED_INTERVAL: i64 = 7 * 86_400;
 pub const KEY_PAGESPEED: &str = "pagespeed_api_key";
 pub const KEY_WEBHOOK: &str = "alert_webhook";
 pub const KEY_EMAILS: &str = "alert_emails";
-pub const KEY_SMTP_HOST: &str = "smtp_host";
-pub const KEY_SMTP_PORT: &str = "smtp_port";
-pub const KEY_SMTP_USER: &str = "smtp_user";
-pub const KEY_SMTP_PASS: &str = "smtp_pass";
-pub const KEY_SMTP_FROM: &str = "smtp_from";
-pub const KEY_SMTP_SECURITY: &str = "smtp_security";
 
 /// Shared with the API: websites whose PageSpeed run was requested by hand.
 #[derive(Default)]
@@ -490,32 +484,12 @@ fn human_duration(ms: i64) -> String {
 pub struct AlertConfig {
     pub webhook: String,
     pub emails: Vec<String>,
-    pub smtp_host: String,
-    pub smtp_port: u16,
-    pub smtp_user: String,
-    pub smtp_pass: String,
-    pub smtp_from: String,
-    pub smtp_security: String,
+    pub smtp: crate::mail::SmtpConfig,
 }
 
 pub fn load_alert_config(conn: &rusqlite::Connection) -> rusqlite::Result<AlertConfig> {
     let get = |k: &str| db::get_kv(conn, "setting", k).map(|v| v.unwrap_or_default());
-    let security = get(KEY_SMTP_SECURITY)?;
-    let port = get(KEY_SMTP_PORT)?.parse().ok();
-    Ok(AlertConfig {
-        webhook: get(KEY_WEBHOOK)?,
-        emails: get(KEY_EMAILS)?.split([',', ';', '\n', ' ']).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect(),
-        smtp_host: get(KEY_SMTP_HOST)?,
-        smtp_port: port.unwrap_or(match security.as_str() {
-            "tls" => 465,
-            "none" => 25,
-            _ => 587,
-        }),
-        smtp_user: get(KEY_SMTP_USER)?,
-        smtp_pass: get(KEY_SMTP_PASS)?,
-        smtp_from: get(KEY_SMTP_FROM)?,
-        smtp_security: if security.is_empty() { "starttls".into() } else { security },
-    })
+    Ok(AlertConfig { webhook: get(KEY_WEBHOOK)?, emails: crate::mail::parse_list(&get(KEY_EMAILS)?), smtp: crate::mail::load(conn)? })
 }
 
 /// Sends the alert to every configured channel. Returns the errors per channel.
@@ -562,39 +536,20 @@ fn send_all(cfg: &AlertConfig, alert: &Alert) -> Vec<String> {
 }
 
 fn send_mail(cfg: &AlertConfig, subject: &str, alert: &Alert) -> Result<(), String> {
-    use lettre::message::header::ContentType;
-    use lettre::transport::smtp::authentication::Credentials;
-    use lettre::{Message, SmtpTransport, Transport};
-
-    if cfg.smtp_host.is_empty() {
-        return Err("SMTP host is not configured".into());
-    }
-    let from = if cfg.smtp_from.is_empty() { cfg.smtp_user.clone() } else { cfg.smtp_from.clone() };
-    let mut builder = Message::builder()
-        .from(from.parse().map_err(|e| format!("invalid sender '{from}': {e}"))?)
-        .subject(subject)
-        .header(ContentType::TEXT_PLAIN);
-    for to in &cfg.emails {
-        builder = builder.to(to.parse().map_err(|e| format!("invalid recipient '{to}': {e}"))?);
-    }
     let body = format!(
-        "{subject}\n\nWebsite: {}\nURL: {}\nStatus: {}\n{}",
+        "{subject}
+
+Website: {}
+URL: {}
+Status: {}
+{}",
         alert.website,
         alert.url,
         alert.reason,
-        alert.duration_ms.map(|d| format!("Downtime: {}\n", human_duration(d))).unwrap_or_default()
+        alert.duration_ms.map(|d| format!("Downtime: {}
+", human_duration(d))).unwrap_or_default()
     );
-    let email = builder.body(body).map_err(|e| e.to_string())?;
-    let transport = match cfg.smtp_security.as_str() {
-        "tls" => SmtpTransport::relay(&cfg.smtp_host).map_err(|e| e.to_string())?,
-        "none" => SmtpTransport::builder_dangerous(&cfg.smtp_host),
-        _ => SmtpTransport::starttls_relay(&cfg.smtp_host).map_err(|e| e.to_string())?,
-    };
-    let mut transport = transport.port(cfg.smtp_port).timeout(Some(Duration::from_secs(15)));
-    if !cfg.smtp_user.is_empty() {
-        transport = transport.credentials(Credentials::new(cfg.smtp_user.clone(), cfg.smtp_pass.clone()));
-    }
-    transport.build().send(&email).map(|_| ()).map_err(|e| e.to_string())
+    crate::mail::send(&cfg.smtp, &cfg.emails, subject, &body)
 }
 
 #[cfg(test)]

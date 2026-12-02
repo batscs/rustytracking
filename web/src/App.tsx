@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { User, get, getStoredUser, getToken, post, setAuth, useApi } from './api';
 import { Brand } from './components/Brand';
@@ -30,7 +30,9 @@ import { Overview } from './pages/Overview';
 import { Realtime } from './pages/Realtime';
 import { Sessions } from './pages/Sessions';
 import {
+  AlertsSettings,
   BrandingSettings,
+  EmailSettings,
   MonitoringSettings,
   ProfileSettings,
   SettingsLayout,
@@ -45,7 +47,12 @@ import { Website, Websites } from './pages/Websites';
 export function WebsiteNav({ websiteId, base, shared }: { websiteId: string; base: string; shared?: boolean }) {
   const location = useLocation();
   const keep = location.search;
-  const { data: website } = useApi<Website>(`/websites/${websiteId}`);
+  const { data: website, reload } = useApi<Website>(`/websites/${websiteId}`);
+  useEffect(() => {
+    const on = () => reload(true);
+    window.addEventListener('rt:website-changed', on);
+    return () => window.removeEventListener('rt:website-changed', on);
+  }, [reload]);
   return (
     <nav className="side-group">
       <div className="side-site">
@@ -73,13 +80,17 @@ export function WebsiteNav({ websiteId, base, shared }: { websiteId: string; bas
       <NavLink to={`${base}/realtime${keep}`} className="nav-item">
         <IconRealtime /> Realtime
       </NavLink>
-      <div className="nav-section">Website</div>
-      <NavLink to={`${base}/uptime${keep}`} className="nav-item">
-        <IconUptime /> Uptime
-      </NavLink>
-      <NavLink to={`${base}/performance${keep}`} className="nav-item">
-        <IconPerformance /> Performance
-      </NavLink>
+      {(!shared || website?.uptimeOn || website?.speedOn) && <div className="nav-section">Website</div>}
+      {website?.uptimeOn && (
+        <NavLink to={`${base}/uptime${keep}`} className="nav-item">
+          <IconUptime /> Uptime
+        </NavLink>
+      )}
+      {website?.speedOn && (
+        <NavLink to={`${base}/performance${keep}`} className="nav-item">
+          <IconPerformance /> Performance
+        </NavLink>
+      )}
       {!shared && (
         <NavLink to={`/settings/websites/${websiteId}`} className="nav-item">
           <IconSettings /> Site settings
@@ -159,8 +170,19 @@ function Sidebar({ user }: { user: User | null }) {
   );
 }
 
+/** The content surface scrolls on its own; start each page at the top. */
+export function useSurfaceScroll() {
+  const ref = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    ref.current?.scrollTo(0, 0);
+  }, [pathname]);
+  return ref;
+}
+
 function Shell() {
   const [user, setUser] = useState<User | null>(getStoredUser());
+  const surface = useSurfaceScroll();
 
   useEffect(() => {
     get<User>('/auth/verify')
@@ -176,7 +198,7 @@ function Shell() {
   return (
     <div className="shell">
       <Sidebar user={user} />
-      <main className="surface">
+      <main className="surface" ref={surface}>
         <Outlet />
       </main>
     </div>
@@ -218,6 +240,8 @@ export function App() {
           <Route path="websites/:websiteId" element={<WebsiteSettings />} />
           <Route path="users" element={<UsersSettings />} />
           <Route path="monitoring" element={<MonitoringSettings />} />
+          <Route path="alerts" element={<AlertsSettings />} />
+          <Route path="email" element={<EmailSettings />} />
           <Route path="branding" element={<BrandingSettings />} />
           <Route path="profile" element={<ProfileSettings />} />
         </Route>

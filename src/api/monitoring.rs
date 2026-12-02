@@ -312,12 +312,7 @@ pub async fn get_settings(State(state): State<AppState>, user: AuthUser) -> ApiR
                 "pagespeedKeySet": !key.is_empty(),
                 "webhook": c.webhook,
                 "emails": c.emails.join(", "),
-                "smtpHost": c.smtp_host,
-                "smtpPort": c.smtp_port,
-                "smtpUser": c.smtp_user,
-                "smtpPassSet": !c.smtp_pass.is_empty(),
-                "smtpFrom": c.smtp_from,
-                "smtpSecurity": c.smtp_security,
+                "emailConfigured": c.smtp.is_configured(),
             }))
         })
         .await?;
@@ -330,18 +325,6 @@ pub struct SettingsBody {
     pagespeed_key: Option<String>,
     webhook: Option<String>,
     emails: Option<String>,
-    #[serde(rename = "smtpHost")]
-    smtp_host: Option<String>,
-    #[serde(rename = "smtpPort")]
-    smtp_port: Option<Value>,
-    #[serde(rename = "smtpUser")]
-    smtp_user: Option<String>,
-    #[serde(rename = "smtpPass")]
-    smtp_pass: Option<String>,
-    #[serde(rename = "smtpFrom")]
-    smtp_from: Option<String>,
-    #[serde(rename = "smtpSecurity")]
-    smtp_security: Option<String>,
 }
 
 pub async fn set_settings(State(state): State<AppState>, user: AuthUser, Json(b): Json<SettingsBody>) -> ApiResult<Json<Value>> {
@@ -353,23 +336,8 @@ pub async fn set_settings(State(state): State<AppState>, user: AuthUser, Json(b)
     {
         return Err(AppError::bad_request("Webhook must be an http(s) URL"));
     }
-    let port = b.smtp_port.map(|p| match p {
-        Value::Number(n) => n.to_string(),
-        Value::String(s) => s.trim().to_string(),
-        _ => String::new(),
-    });
-    let security = b.smtp_security.map(|s| if matches!(s.as_str(), "tls" | "starttls" | "none") { s } else { "starttls".into() });
-    let pairs: Vec<(&'static str, Option<String>)> = vec![
-        (mon::KEY_PAGESPEED, b.pagespeed_key),
-        (mon::KEY_WEBHOOK, b.webhook),
-        (mon::KEY_EMAILS, b.emails),
-        (mon::KEY_SMTP_HOST, b.smtp_host),
-        (mon::KEY_SMTP_PORT, port),
-        (mon::KEY_SMTP_USER, b.smtp_user),
-        (mon::KEY_SMTP_PASS, b.smtp_pass),
-        (mon::KEY_SMTP_FROM, b.smtp_from),
-        (mon::KEY_SMTP_SECURITY, security),
-    ];
+    let pairs: Vec<(&'static str, Option<String>)> =
+        vec![(mon::KEY_PAGESPEED, b.pagespeed_key), (mon::KEY_WEBHOOK, b.webhook), (mon::KEY_EMAILS, b.emails)];
     state
         .db
         .run(move |conn| {

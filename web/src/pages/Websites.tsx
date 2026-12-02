@@ -12,6 +12,10 @@ export type Website = {
   allowedDomains: string[];
   shareId: string | null;
   createdAt: string;
+  uptimeOn?: boolean;
+  speedOn?: boolean;
+  shareViewedAt?: string | null;
+  shareViews?: number;
 };
 
 type Point = { x: string; y: number };

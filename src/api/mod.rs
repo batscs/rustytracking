@@ -1,5 +1,6 @@
 pub mod analytics;
 pub mod auth;
+pub mod email;
 pub mod events;
 pub mod filters;
 pub mod goals;
@@ -61,6 +62,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/websites/{id}/pagespeed/run", post(monitoring::run_pagespeed))
         .route("/api/settings/monitoring", get(monitoring::get_settings).post(monitoring::set_settings))
         .route("/api/settings/monitoring/test", post(monitoring::test_alert))
+        .route("/api/settings/email", get(email::get_settings).post(email::set_settings))
+        .route("/api/settings/email/test", post(email::test))
         // events
         .route("/api/websites/{id}/events", get(events::list))
         .route("/api/websites/{id}/events/series", get(events::series))

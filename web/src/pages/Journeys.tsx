@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
+import { Sankey, SankeyLink, SankeyNode } from '../components/Sankey';
 import { useParams } from 'react-router-dom';
 import { useApi } from '../api';
 import { Empty, Loading } from '../components/ui';
@@ -6,13 +7,13 @@ import { formatLongNumber } from '../format';
 import { useDashboard } from '../hooks';
 
 type Step = { type: 'page' | 'event'; value: string };
-type Node = Step & { key: string; count: number };
 type JourneyData = {
   visits: number;
   shown: number;
   steps: number;
   anchor: 'start' | 'end';
-  columns: { total: number; other: number; nodes: Node[] }[];
+  nodes: SankeyNode[];
+  links: SankeyLink[];
   paths: { steps: Step[]; count: number }[];
 };
 
@@ -47,9 +48,8 @@ export function Journeys() {
   const { data: events } = useApi<{ x: string }[]>(`/websites/${websiteId}/metrics`, { ...query, type: 'event', limit: 50 });
   const { data: pages } = useApi<{ x: string }[]>(`/websites/${websiteId}/metrics`, { ...query, type: 'path', limit: 50 });
 
-  const base = data?.visits || 1;
+  const base = data?.shown || 1;
   const pct = (n: number) => `${((n / base) * 100).toFixed(n / base < 0.1 ? 1 : 0)}%`;
-  const maxCol = useMemo(() => Math.max(1, ...(data?.columns.flatMap(c => c.nodes.map(n => n.count)) ?? [1])), [data]);
 
   return (
     <div className="page">
@@ -131,32 +131,17 @@ export function Journeys() {
             )}
           </div>
           <section className="panel">
-            <div className="journey-flow" style={{ gridTemplateColumns: `repeat(${data.steps}, minmax(140px, 1fr))` }}>
-              {data.columns.map((c, i) => (
-                <div key={i} className="journey-col">
-                  <div className="journey-col-head muted small">
-                    {data.anchor === 'end' && contains ? (i === data.steps - 1 ? 'Goal' : `${data.steps - 1 - i} before`) : `Step ${i + 1}`}
-                  </div>
-                  {c.nodes.map(n => {
-                    const key = `${i}|${n.key}`;
-                    return (
-                      <button
-                        key={n.key}
-                        className={`journey-node${through === key ? ' selected' : ''}${n.type === 'event' ? ' event' : ''}`}
-                        onClick={() => setThrough(through === key ? '' : key)}
-                        title={`${n.value} · ${formatLongNumber(n.count)} visits`}
-                      >
-                        <span className="journey-fill" style={{ width: `${(n.count / maxCol) * 100}%` }} />
-                        <span className="journey-node-label">{n.type === 'event' ? `⚡ ${n.value}` : n.value}</span>
-                        <span className="journey-node-count">{pct(n.count)}</span>
-                      </button>
-                    );
-                  })}
-                  {c.other > 0 && <div className="journey-other muted small">+ {formatLongNumber(c.other)} other</div>}
-                  {c.total === 0 && <div className="journey-other muted small">—</div>}
-                </div>
-              ))}
-            </div>
+            <Sankey
+              steps={data.steps}
+              nodes={data.nodes}
+              links={data.links}
+              total={data.shown}
+              selected={through}
+              onSelect={id => setThrough(through === id ? '' : id)}
+              columnTitle={i =>
+                data.anchor === 'end' && contains ? (i === data.steps - 1 ? 'Goal' : `${data.steps - 1 - i} before`) : i === 0 && !contains ? 'Entry' : `Step ${i + 1}`
+              }
+            />
           </section>
           <section className="panel">
             <h2 className="panel-title">Most common journeys</h2>

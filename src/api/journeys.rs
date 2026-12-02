@@ -19,6 +19,12 @@ use crate::state::AppState;
 
 type Q = Query<HashMap<String, String>>;
 
+/// Steps per column that are shown on their own; the rest is grouped as "other".
+const TOP_PER_COLUMN: usize = 7;
+const OTHER: &str = "::other";
+const EXIT: &str = "::exit";
+const ENTRY: &str = "::entry";
+
 /// "p:/path" for a page view, "e:name" for a custom event.
 fn token(event_type: i64, path: &str, name: Option<&str>) -> String {
     match (event_type, name) {
@@ -134,26 +140,75 @@ pub async fn journeys(State(state): State<AppState>, user: AuthUser, Path(id): P
             }
             let shown: i64 = counts.values().sum();
 
-            let mut columns: Vec<HashMap<&str, i64>> = vec![HashMap::new(); steps];
+            // Flow graph: the most frequent steps per column stay, the rest is grouped.
+            let mut per_col: Vec<HashMap<&str, i64>> = vec![HashMap::new(); steps];
             for (seq, n) in &counts {
                 for (i, s) in seq.iter().enumerate() {
-                    *columns[col(seq, i)].entry(s.as_str()).or_default() += n;
+                    *per_col[col(seq, i)].entry(s.as_str()).or_default() += n;
                 }
             }
-            let columns: Vec<Value> = columns
-                .into_iter()
+            let keep: Vec<HashSet<&str>> = per_col
+                .iter()
                 .map(|c| {
-                    let total: i64 = c.values().sum();
-                    let mut v: Vec<(&str, i64)> = c.into_iter().collect();
+                    let mut v: Vec<(&str, i64)> = c.iter().map(|(k, n)| (*k, *n)).collect();
                     v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-                    let other: i64 = v.iter().skip(8).map(|x| x.1).sum();
-                    json!({
-                        "total": total,
-                        "other": other,
-                        "nodes": v.iter().take(8).map(|(t, n)| { let mut o = token_json(t); o["key"] = json!(t); o["count"] = json!(n); o }).collect::<Vec<_>>(),
-                    })
+                    v.into_iter().take(TOP_PER_COLUMN).map(|x| x.0).collect()
                 })
                 .collect();
+            let node_key = |c: usize, t: &str| if keep[c].contains(t) { t.to_string() } else { OTHER.to_string() };
+            let mut nodes: HashMap<(usize, String), i64> = HashMap::new();
+            let mut links: HashMap<((usize, String), (usize, String)), i64> = HashMap::new();
+            for (seq, n) in &counts {
+                let mut prev: Option<(usize, String)> = None;
+                // Visits shorter than the graph begin (anchor end) or end (otherwise) inside it.
+                if j.anchor_end && seq.len() < steps {
+                    prev = Some((steps - seq.len() - 1, ENTRY.to_string()));
+                    *nodes.entry(prev.clone().unwrap()).or_default() += n;
+                }
+                for (i, s) in seq.iter().enumerate() {
+                    let c = col(seq, i);
+                    let id = (c, node_key(c, s));
+                    *nodes.entry(id.clone()).or_default() += n;
+                    if let Some(p) = prev.take() {
+                        *links.entry((p, id.clone())).or_default() += n;
+                    }
+                    prev = Some(id);
+                }
+                if !j.anchor_end && seq.len() < steps
+                    && let Some(p) = prev
+                {
+                    let id = (seq.len(), EXIT.to_string());
+                    *nodes.entry(id.clone()).or_default() += n;
+                    *links.entry((p, id)).or_default() += n;
+                }
+            }
+            let node_json = |(c, k): &(usize, String), n: i64| {
+                let mut o = match k.as_str() {
+                    OTHER => json!({ "type": "other", "value": "Other" }),
+                    EXIT => json!({ "type": "exit", "value": "Visit ended" }),
+                    ENTRY => json!({ "type": "entry", "value": "Visit started" }),
+                    t => token_json(t),
+                };
+                o["id"] = json!(format!("{c}|{k}"));
+                o["key"] = json!(k);
+                o["col"] = json!(c);
+                o["count"] = json!(n);
+                o
+            };
+            let mut nodes: Vec<((usize, String), i64)> = nodes.into_iter().collect();
+            // Per column: real steps by size, then "other", then entry/exit at the bottom.
+            let rank = |k: &str| match k {
+                OTHER => 1,
+                EXIT | ENTRY => 2,
+                _ => 0,
+            };
+            nodes.sort_by(|a, b| a.0.0.cmp(&b.0.0).then(rank(&a.0.1).cmp(&rank(&b.0.1))).then(b.1.cmp(&a.1)).then(a.0.1.cmp(&b.0.1)));
+            let nodes: Vec<Value> = nodes.iter().map(|(id, n)| node_json(id, *n)).collect();
+            let mut links: Vec<Value> = links
+                .into_iter()
+                .map(|((f, t), n)| json!({ "from": format!("{}|{}", f.0, f.1), "to": format!("{}|{}", t.0, t.1), "count": n }))
+                .collect();
+            links.sort_by(|a, b| b["count"].as_i64().cmp(&a["count"].as_i64()));
 
             let mut paths: Vec<(Vec<String>, i64)> = counts.into_iter().collect();
             paths.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.len().cmp(&b.0.len())));
@@ -163,7 +218,7 @@ pub async fn journeys(State(state): State<AppState>, user: AuthUser, Path(id): P
                 .map(|(seq, n)| json!({ "steps": seq.iter().map(|s| token_json(s)).collect::<Vec<_>>(), "count": n }))
                 .collect();
 
-            Ok(json!({ "visits": visits, "shown": shown, "steps": steps, "anchor": if anchor_end { "end" } else { "start" }, "columns": columns, "paths": paths }))
+            Ok(json!({ "visits": visits, "shown": shown, "steps": steps, "anchor": if anchor_end { "end" } else { "start" }, "nodes": nodes, "links": links, "paths": paths }))
         })
         .await?;
     Ok(Json(out))

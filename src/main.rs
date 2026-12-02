@@ -6,6 +6,7 @@ mod error;
 mod favicon;
 mod import;
 mod ingest;
+mod mail;
 mod monitor;
 mod state;
 mod web;

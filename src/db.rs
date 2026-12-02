@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 
 use crate::error::AppError;
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS user (
@@ -222,6 +222,15 @@ CREATE TABLE IF NOT EXISTS pagespeed (
 "#;
 
 /// Clears referrers that point at the tracked site itself (internal navigation).
+/// v5: when a public share link was last opened by someone who was not logged in.
+const SCHEMA_V5: &str = r#"
+CREATE TABLE IF NOT EXISTS share_view (
+  website_id INTEGER PRIMARY KEY,
+  last_at INTEGER NOT NULL,
+  views INTEGER NOT NULL DEFAULT 0
+);
+"#;
+
 /// Live collection already drops them; Umami stored them, so imported data has them.
 pub const CLEAR_SELF_REFERRERS: &str = r#"
 UPDATE website_event SET referrer_domain = NULL
@@ -250,6 +259,9 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     }
     if version < 4 {
         conn.execute_batch(SCHEMA_V4)?;
+    }
+    if version < 5 {
+        conn.execute_batch(SCHEMA_V5)?;
     }
     if version < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;

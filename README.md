@@ -148,11 +148,13 @@ prevent.
   rate per goal and per channel, referrer, UTM source/medium/campaign, keyword and
   landing page, colored against the site average. For Google Ads keywords, set the
   *Final URL suffix* to `utm_source=google&utm_medium=cpc&utm_campaign={campaignid}&utm_term={keyword}`.
-* **Journeys**: the most common paths through a visit, or the steps that led to a given
-  event or page. All dashboard filters (referrer, UTM, country, …) apply.
-* **Uptime** (Site settings → Monitoring): checks the URL every 30 s to 24 h. Two failed
-  checks in a row open an incident; alerts go to a webhook (Slack, Discord, ntfy, n8n,
-  …) and/or e-mail via SMTP (Settings → Monitoring & alerts). Raw checks are kept for
+* **Journeys**: a flow graph of the most common paths through a visit, or of the steps
+  that led to a given event or page. All dashboard filters (referrer, UTM, country, …)
+  apply; click a step to follow only the visits through it.
+* **Uptime** (Site settings → Monitoring, off by default per website): checks the URL
+  every 30 s to 24 h. Two failed checks in a row open an incident; alerts go to a
+  webhook (Slack, Discord, ntfy, n8n, …) and/or e-mail (Settings → Alerts; the SMTP
+  server is set once under Settings → Email). Raw checks are kept for
   7 days and rolled up per hour, so a website checked every minute uses about 250 KB
   plus ~200 KB per year.
 * **PageSpeed**: Google PageSpeed Insights scores (performance, accessibility, best
@@ -160,7 +162,8 @@ prevent.
   a free Google API key. Only the scores and metrics are stored (~100 bytes per run);
   runs older than 14 days are thinned to one per day.
 * **Sharing**: a public, read-only link per website (no sessions, no settings) that can
-  be turned off or replaced at any time. **Branding** (Settings) replaces the name and
+  be turned off or replaced at any time. The Sharing page shows when a link was last
+  opened by someone who is not logged in. **Branding** (Settings) replaces the name and
   logo everywhere, including on shared dashboards.
 
 ## Configuration

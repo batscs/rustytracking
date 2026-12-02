@@ -23,14 +23,20 @@ export function SettingsLayout() {
             </NavLink>
           )}
           {user?.isAdmin && (
-            <NavLink to="/settings/monitoring" className="nav-item">
-              Monitoring & alerts
-            </NavLink>
-          )}
-          {user?.isAdmin && (
-            <NavLink to="/settings/branding" className="nav-item">
-              Branding
-            </NavLink>
+            <>
+              <NavLink to="/settings/monitoring" className="nav-item">
+                Monitoring
+              </NavLink>
+              <NavLink to="/settings/alerts" className="nav-item">
+                Alerts
+              </NavLink>
+              <NavLink to="/settings/email" className="nav-item">
+                Email
+              </NavLink>
+              <NavLink to="/settings/branding" className="nav-item">
+                Branding
+              </NavLink>
+            </>
           )}
           <NavLink to="/settings/profile" className="nav-item">
             Profile
@@ -853,6 +859,7 @@ function MonitorSettings({ websiteId }: { websiteId: string }) {
     setMsg(null);
     try {
       await post(`/websites/${websiteId}/monitor`, form);
+      window.dispatchEvent(new Event('rt:website-changed'));
       setMsg({ ok: true, text: 'Saved.' });
       reload();
     } catch (err) {
@@ -862,6 +869,10 @@ function MonitorSettings({ websiteId }: { websiteId: string }) {
   const admin = !!getStoredUser()?.isAdmin;
   return (
     <form className="form monitor-form" onSubmit={save}>
+      <p className="muted small">
+        Both are off by default, so drafts and demo sites are never checked. When on, the Uptime and Performance pages appear for
+        this website and on its share link.
+      </p>
       <label>
         URL to check
         <input value={form.url} onChange={e => set({ url: e.target.value })} placeholder="https://example.com" required />
@@ -881,7 +892,7 @@ function MonitorSettings({ websiteId }: { websiteId: string }) {
             ) : (
               <>
                 No alert channel set up yet.{' '}
-                {admin ? <Link to="/settings/monitoring">Add a webhook or e-mail</Link> : 'Ask an admin to add a webhook or e-mail.'}
+                {admin ? <Link to="/settings/alerts">Add a webhook or e-mail</Link> : 'Ask an admin to add a webhook or e-mail.'}
               </>
             )}
           </p>
@@ -927,27 +938,77 @@ function MonitorSettings({ websiteId }: { websiteId: string }) {
 }
 
 // ---------------------------------------------------------------------------
-// Monitoring & alerts (admin)
+// Monitoring, alerts and e-mail (admin)
 // ---------------------------------------------------------------------------
 
 type AlertSettings = {
   pagespeedKeySet: boolean;
   webhook: string;
   emails: string;
-  smtpHost: string;
-  smtpPort: number;
-  smtpUser: string;
-  smtpPassSet: boolean;
-  smtpFrom: string;
-  smtpSecurity: string;
+  emailConfigured: boolean;
 };
+
+type Msg = { ok: boolean; text: string } | null;
 
 export function MonitoringSettings() {
   const { data, reload } = useApi<AlertSettings>('/settings/monitoring');
-  const [form, setForm] = useState<AlertSettings | null>(null);
   const [key, setKey] = useState('');
-  const [pass, setPass] = useState('');
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [msg, setMsg] = useState<Msg>(null);
+  if (!data) return <Loading />;
+  const save = async (value: string) => {
+    setMsg(null);
+    try {
+      await post('/settings/monitoring', { pagespeedKey: value });
+      setKey('');
+      reload();
+      setMsg({ ok: true, text: value ? 'Saved.' : 'Key removed.' });
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    }
+  };
+  return (
+    <form
+      className="form"
+      onSubmit={e => {
+        e.preventDefault();
+        save(key);
+      }}
+    >
+      <p className="muted small">
+        Uptime and PageSpeed are turned on per website under <b>Site settings → Monitoring</b>. Websites without them (drafts,
+        demos) are not checked at all.
+      </p>
+      <h3>Google PageSpeed</h3>
+      <label>
+        API key
+        <input
+          type="password"
+          value={key}
+          onChange={e => setKey(e.target.value)}
+          placeholder={data.pagespeedKeySet ? '•••••••• saved, type to replace' : 'From the Google Cloud console (PageSpeed Insights API)'}
+          autoComplete="off"
+        />
+      </label>
+      <p className="muted small">Free. Without a key, requests share Google’s anonymous quota and usually fail.</p>
+      {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
+      <div className="row gap">
+        <button className="button primary" type="submit" disabled={!key}>
+          Save
+        </button>
+        {data.pagespeedKeySet && (
+          <button type="button" className="button" onClick={() => save('')}>
+            Remove key
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+export function AlertsSettings() {
+  const { data, reload } = useApi<AlertSettings>('/settings/monitoring');
+  const [form, setForm] = useState<AlertSettings | null>(null);
+  const [msg, setMsg] = useState<Msg>(null);
   useEffect(() => {
     if (data) setForm(data);
   }, [data]);
@@ -957,19 +1018,7 @@ export function MonitoringSettings() {
     e?.preventDefault();
     setMsg(null);
     try {
-      await post('/settings/monitoring', {
-        webhook: form.webhook,
-        emails: form.emails,
-        smtpHost: form.smtpHost,
-        smtpPort: form.smtpPort,
-        smtpUser: form.smtpUser,
-        smtpFrom: form.smtpFrom,
-        smtpSecurity: form.smtpSecurity,
-        ...(key ? { pagespeedKey: key } : {}),
-        ...(pass ? { smtpPass: pass } : {}),
-      });
-      setKey('');
-      setPass('');
+      await post('/settings/monitoring', { webhook: form.webhook, emails: form.emails });
       reload();
       setMsg({ ok: true, text: 'Saved.' });
       return true;
@@ -989,27 +1038,9 @@ export function MonitoringSettings() {
   };
   return (
     <form className="form" onSubmit={save}>
-      <h3>Google PageSpeed</h3>
-      <label>
-        API key
-        <input
-          type="password"
-          value={key}
-          onChange={e => setKey(e.target.value)}
-          placeholder={form.pagespeedKeySet ? '•••••••• saved, type to replace' : 'From the Google Cloud console (PageSpeed Insights API)'}
-          autoComplete="off"
-        />
-      </label>
-      {form.pagespeedKeySet && (
-        <div>
-          <button type="button" className="button small" onClick={() => post('/settings/monitoring', { pagespeedKey: '' }).then(reload)}>
-            Remove key
-          </button>
-        </div>
-      )}
-
-      <h3>Downtime alerts</h3>
-      <p className="muted small">Sent for every website with uptime monitoring when it goes down and when it is back.</p>
+      <p className="muted small">
+        Sent for every website with uptime monitoring when it fails two checks in a row, and again when it is back.
+      </p>
       <label>
         Webhook URL
         <input value={form.webhook} onChange={e => set({ webhook: e.target.value })} placeholder="Slack, Discord, ntfy, n8n, ..." />
@@ -1018,42 +1049,11 @@ export function MonitoringSettings() {
         E-mail recipients
         <input value={form.emails} onChange={e => set({ emails: e.target.value })} placeholder="ops@example.com, me@example.com" />
       </label>
-      <div className="form-grid">
-        <label>
-          SMTP server
-          <input value={form.smtpHost} onChange={e => set({ smtpHost: e.target.value })} placeholder="smtp.example.com" />
-        </label>
-        <label>
-          Port
-          <input type="number" value={form.smtpPort} onChange={e => set({ smtpPort: Number(e.target.value) })} />
-        </label>
-        <label>
-          Encryption
-          <select value={form.smtpSecurity} onChange={e => set({ smtpSecurity: e.target.value })}>
-            <option value="starttls">STARTTLS (587)</option>
-            <option value="tls">TLS (465)</option>
-            <option value="none">None</option>
-          </select>
-        </label>
-        <label>
-          Username
-          <input value={form.smtpUser} onChange={e => set({ smtpUser: e.target.value })} autoComplete="off" />
-        </label>
-        <label>
-          Password
-          <input
-            type="password"
-            value={pass}
-            onChange={e => setPass(e.target.value)}
-            placeholder={form.smtpPassSet ? '•••••••• saved' : ''}
-            autoComplete="new-password"
-          />
-        </label>
-        <label>
-          Sender
-          <input value={form.smtpFrom} onChange={e => set({ smtpFrom: e.target.value })} placeholder="Monitoring <alerts@example.com>" />
-        </label>
-      </div>
+      {form.emails.trim() !== '' && !form.emailConfigured && (
+        <p className="muted small">
+          E-mail sending is not set up yet: <Link to="/settings/email">set up e-mail</Link>
+        </p>
+      )}
       {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
       <div className="row gap">
         <button className="button primary" type="submit">
@@ -1061,6 +1061,114 @@ export function MonitoringSettings() {
         </button>
         <button className="button" type="button" onClick={test}>
           Send test alert
+        </button>
+      </div>
+    </form>
+  );
+}
+
+type EmailConfig = {
+  host: string;
+  port: number;
+  user: string;
+  passSet: boolean;
+  from: string;
+  security: string;
+  configured: boolean;
+};
+
+export function EmailSettings() {
+  const { data, reload } = useApi<EmailConfig>('/settings/email');
+  const [form, setForm] = useState<EmailConfig | null>(null);
+  const [pass, setPass] = useState('');
+  const [to, setTo] = useState('');
+  const [msg, setMsg] = useState<Msg>(null);
+  useEffect(() => {
+    if (data) setForm(data);
+  }, [data]);
+  if (!form) return <Loading />;
+  const set = (patch: Partial<EmailConfig>) => setForm({ ...form, ...patch });
+  const save = async (e?: FormEvent) => {
+    e?.preventDefault();
+    setMsg(null);
+    try {
+      await post('/settings/email', {
+        host: form.host,
+        port: form.port,
+        user: form.user,
+        from: form.from,
+        security: form.security,
+        ...(pass ? { pass } : {}),
+      });
+      setPass('');
+      reload();
+      setMsg({ ok: true, text: 'Saved.' });
+      return true;
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+      return false;
+    }
+  };
+  const test = async () => {
+    if (!(await save())) return;
+    try {
+      const r = await post<{ ok: boolean; error?: string }>('/settings/email/test', { to });
+      setMsg(r.ok ? { ok: true, text: `Test e-mail sent to ${to}.` } : { ok: false, text: r.error ?? 'Sending failed' });
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    }
+  };
+  const security = (v: string) => set({ security: v, port: v === 'tls' ? 465 : v === 'none' ? 25 : 587 });
+  return (
+    <form className="form" onSubmit={save}>
+      <p className="muted small">The SMTP server for every e-mail this instance sends, such as downtime alerts.</p>
+      <div className="form-grid">
+        <label>
+          SMTP server
+          <input value={form.host} onChange={e => set({ host: e.target.value })} placeholder="smtp.example.com" />
+        </label>
+        <label>
+          Encryption
+          <select value={form.security} onChange={e => security(e.target.value)}>
+            <option value="starttls">STARTTLS</option>
+            <option value="tls">TLS</option>
+            <option value="none">None</option>
+          </select>
+        </label>
+        <label>
+          Port
+          <input type="number" value={form.port} onChange={e => set({ port: Number(e.target.value) })} />
+        </label>
+        <label>
+          Username
+          <input value={form.user} onChange={e => set({ user: e.target.value })} autoComplete="off" />
+        </label>
+        <label>
+          Password
+          <input
+            type="password"
+            value={pass}
+            onChange={e => setPass(e.target.value)}
+            placeholder={form.passSet ? '•••••••• saved' : ''}
+            autoComplete="new-password"
+          />
+        </label>
+        <label>
+          Sender
+          <input value={form.from} onChange={e => set({ from: e.target.value })} placeholder="Analytics <noreply@example.com>" />
+        </label>
+      </div>
+      {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
+      <div className="row gap">
+        <button className="button primary" type="submit">
+          Save
+        </button>
+      </div>
+      <h3>Test</h3>
+      <div className="row gap">
+        <input value={to} onChange={e => setTo(e.target.value)} placeholder="you@example.com" type="email" style={{ maxWidth: 280 }} />
+        <button className="button" type="button" onClick={test} disabled={!to.trim() || !form.host}>
+          Send test e-mail
         </button>
       </div>
     </form>

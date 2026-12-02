@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { post, useApi } from '../api';
 import { Empty, Favicon, Loading } from '../components/ui';
+import { timeAgo } from '../dates';
 import type { Website } from './Websites';
 
 function shareUrl(shareId: string) {
@@ -62,6 +63,19 @@ function ShareRow({ w, onChange }: { w: Website; onChange: () => void }) {
           <span className="muted small">Not shared</span>
         )}
       </div>
+      <div className="share-seen small" title={w.shareViewedAt ? new Date(w.shareViewedAt).toLocaleString() : undefined}>
+        {w.shareId &&
+          (w.shareViewedAt ? (
+            <>
+              <span className="muted">Last opened</span> {timeAgo(w.shareViewedAt)}
+              <div className="muted">
+                {w.shareViews === 1 ? '1 visit' : `${w.shareViews ?? 0} visits`}
+              </div>
+            </>
+          ) : (
+            <span className="muted">Not opened yet</span>
+          ))}
+      </div>
       <label className="switch" title={w.shareId ? 'Public link is on' : 'Public link is off'}>
         <input type="checkbox" checked={!!w.shareId} disabled={busy} onChange={e => update(e.target.checked)} />
         <span className="slider" />
@@ -79,8 +93,9 @@ export function Sharing() {
       </div>
       <p className="muted page-intro">
         A public link opens a read-only dashboard of one website without a login: overview, events, conversions, journeys,
-        realtime, uptime and performance. Visitor sessions and settings are never shown. Links can be turned off or replaced at
-        any time.
+        realtime, and uptime and performance where monitoring is on. Visitor sessions and settings are never shown. Links can be
+        turned off or replaced at any time. “Last opened” only counts people who are not logged in here; reloads within 30
+        minutes count as one visit.
       </p>
       {!data && <Loading />}
       {data && data.data.length === 0 && <Empty>No websites yet.</Empty>}

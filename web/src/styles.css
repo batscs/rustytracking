@@ -2359,7 +2359,7 @@ code.block {
 }
 .share-row {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr) auto;
+  grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr) minmax(150px, auto) auto;
   align-items: center;
   gap: 16px;
   padding: 12px 4px;
@@ -2383,9 +2383,13 @@ code.block {
   font-family: var(--mono, ui-monospace, monospace);
   font-size: 12px;
 }
+.share-seen {
+  line-height: 1.4;
+  white-space: nowrap;
+}
 @media (max-width: 900px) {
   .share-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
   }
   .share-link {
     grid-column: 1 / -1;
@@ -2832,4 +2836,133 @@ code.block {
   width: auto;
   flex: 1;
   min-width: 200px;
+}
+
+/* ---------- Journeys: flow graph (Sankey) ---------- */
+:root {
+  --flow-4: #5b7fa6;
+  --flow-5: #8d6aa3;
+  --flow-6: #6f8f4e;
+  --flow-7: #b0605f;
+  --flow-8: #4f9aa8;
+  --flow-muted: #a59d96;
+  --flow-text: #ffffff;
+}
+:root:not([data-theme='light']) {
+  --flow-4: #7d9ec4;
+  --flow-5: #a98abf;
+  --flow-6: #8fae6d;
+  --flow-7: #cf7e7c;
+  --flow-8: #6db7c4;
+  --flow-muted: #5a5551;
+  --flow-text: #141210;
+}
+:root[data-theme='dark'] {
+  --flow-4: #7d9ec4;
+  --flow-5: #a98abf;
+  --flow-6: #8fae6d;
+  --flow-7: #cf7e7c;
+  --flow-8: #6db7c4;
+  --flow-muted: #5a5551;
+  --flow-text: #141210;
+}
+.sankey {
+  overflow-x: auto;
+  padding: 4px 0 6px;
+}
+.sankey svg {
+  display: block;
+}
+.sankey-colhead {
+  fill: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+/* Ribbons overlap; transparency shows which runs under which. */
+.sankey-ribbons path {
+  opacity: 0.26;
+  transition: opacity 0.12s;
+  cursor: help;
+}
+.sankey svg.has-hover .sankey-ribbons path {
+  opacity: 0.1;
+}
+.sankey svg.has-hover .sankey-ribbons path.on,
+.sankey-ribbons path:hover {
+  opacity: 0.6;
+}
+.sankey-share {
+  fill: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  text-anchor: middle;
+  stroke: var(--panel);
+  stroke-width: 3px;
+  paint-order: stroke;
+  pointer-events: none;
+}
+.sankey-node rect {
+  transition: opacity 0.12s;
+}
+.sankey-node.clickable {
+  cursor: pointer;
+}
+.sankey-node.clickable:hover rect {
+  opacity: 0.85;
+}
+.sankey-node.selected rect {
+  stroke: var(--text);
+  stroke-width: 2px;
+}
+.sankey-label {
+  fill: var(--flow-text);
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.sankey-value {
+  fill: var(--flow-text);
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.8;
+  pointer-events: none;
+}
+.sankey-node.muted .sankey-label,
+.sankey-node.muted .sankey-value {
+  fill: var(--text);
+}
+
+/* ---------- App frame: fixed sidebar, the content surface scrolls on its own ---------- */
+@media (min-width: 861px) {
+  .shell {
+    height: 100vh;
+    overflow: hidden;
+  }
+  .sidebar {
+    position: relative;
+    height: 100vh;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .surface {
+    height: calc(100vh - 16px);
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+  .surface::-webkit-scrollbar {
+    width: 10px;
+  }
+  .surface::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 10px;
+    border: 3px solid var(--panel);
+  }
+  .surface::-webkit-scrollbar-track {
+    background: transparent;
+  }
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
-import { WebsiteNav } from '../App';
+import { WebsiteNav, useSurfaceScroll } from '../App';
 import { get, setShareToken } from '../api';
 import { Brand } from '../components/Brand';
 import { Loading } from '../components/ui';
@@ -12,6 +12,7 @@ export function SharedShell() {
   const location = useLocation();
   const [resolved, setResolved] = useState<{ websiteId: string } | null>(null);
   const [failed, setFailed] = useState(false);
+  const surface = useSurfaceScroll();
 
   useEffect(() => {
     let live = true;
@@ -56,7 +57,7 @@ export function SharedShell() {
         </div>
         <WebsiteNav websiteId={websiteId} base={base} shared />
       </aside>
-      <main className="surface">
+      <main className="surface" ref={surface}>
         <WebsiteLayout />
       </main>
     </div>

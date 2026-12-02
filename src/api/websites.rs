@@ -24,7 +24,11 @@ pub fn website_for(state: &AppState, user: &AuthUser, id: &str) -> Result<Websit
     }
 }
 
-const COLUMNS: &str = "website_id, name, domain, share_id, reset_at, user_id, created_at, updated_at, allowed_domains, pending";
+const COLUMNS: &str = "website_id, name, domain, share_id, reset_at, user_id, created_at, updated_at, allowed_domains, pending,
+    coalesce((SELECT uptime_on FROM monitor m WHERE m.website_id = website.id), 0),
+    coalesce((SELECT speed_on FROM monitor m WHERE m.website_id = website.id), 0),
+    (SELECT last_at FROM share_view v WHERE v.website_id = website.id),
+    coalesce((SELECT views FROM share_view v WHERE v.website_id = website.id), 0)";
 
 fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     let allowed: Option<String> = r.get(8)?;
@@ -39,6 +43,10 @@ fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "updatedAt": r.get::<_, Option<i64>>(7)?.map(iso),
         "allowedDomains": parse_allowed_domains(allowed.as_deref()),
         "pending": r.get::<_, i64>(9)? != 0,
+        "uptimeOn": r.get::<_, i64>(10)? != 0,
+        "speedOn": r.get::<_, i64>(11)? != 0,
+        "shareViewedAt": r.get::<_, Option<i64>>(12)?.map(iso),
+        "shareViews": r.get::<_, i64>(13)?,
     }))
 }
 
@@ -148,6 +156,15 @@ pub async fn get(State(state): State<AppState>, user: AuthUser, Path(id): Path<S
         .db
         .run(move |conn| Ok(conn.query_row(&format!("SELECT {COLUMNS} FROM website WHERE id = ?1"), [w.id], row_json)?))
         .await?;
+    let mut out = out;
+    if user.share.is_some()
+        && let Some(o) = out.as_object_mut()
+    {
+        // Visitors of a share link do not need to know about the link itself.
+        for k in ["shareId", "shareViewedAt", "shareViews", "userId", "allowedDomains"] {
+            o.remove(k);
+        }
+    }
     Ok(Json(out))
 }
 
@@ -184,6 +201,8 @@ pub async fn update(
             }
             if let Some(s) = share {
                 conn.execute("UPDATE website SET share_id = ?2 WHERE id = ?1", params![w.id, s])?;
+                // A new (or no) link starts a new audience.
+                conn.execute("DELETE FROM share_view WHERE website_id = ?1", [w.id])?;
             }
             conn.execute("UPDATE website SET updated_at = ?2 WHERE id = ?1", params![w.id, now_ms()])?;
             Ok(conn.query_row(&format!("SELECT {COLUMNS} FROM website WHERE id = ?1"), [w.id], row_json)?)

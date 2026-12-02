@@ -184,13 +184,39 @@ pub async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -
 }
 
 /// Resolves a public share id to its website and a short-lived read-only token
-/// (same shape as Umami's `GET /api/share/:shareId`).
-pub async fn share(State(state): State<AppState>, axum::extract::Path(share_id): axum::extract::Path<String>) -> ApiResult<Json<Value>> {
+/// (same shape as Umami's `GET /api/share/:shareId`). Opening a link counts as a view,
+/// unless the request comes from a logged-in user (e.g. an admin checking the link).
+/// Reloads within 30 minutes update the time but do not count as another view.
+pub async fn share(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    axum::extract::Path(share_id): axum::extract::Path<String>,
+) -> ApiResult<Json<Value>> {
     let w = {
         let sites = state.websites.read().unwrap();
         sites.values().find(|w| !w.pending && w.share_id.as_deref() == Some(share_id.as_str())).cloned()
     }
     .ok_or_else(AppError::not_found)?;
+    let logged_in = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
+        .and_then(|t| state.secrets.verify::<AuthClaims>(t.trim()))
+        .is_some_and(|c| c.t == "a" && c.exp >= now_ms());
+    if !logged_in {
+        let wid = w.id;
+        state
+            .db
+            .run(move |conn| {
+                conn.execute(
+                    "INSERT INTO share_view (website_id, last_at, views) VALUES (?1, ?2, 1)
+                     ON CONFLICT(website_id) DO UPDATE SET views = views + (excluded.last_at - last_at > 1800000), last_at = excluded.last_at",
+                    rusqlite::params![wid, now_ms()],
+                )?;
+                Ok(())
+            })
+            .await?;
+    }
     let token = state.secrets.sign(&AuthClaims { uid: w.uuid.clone(), pwd: share_id, exp: now_ms() + 24 * 3600 * 1000, t: "s".into() });
     Ok(Json(json!({ "websiteId": w.uuid, "token": token })))
 }
