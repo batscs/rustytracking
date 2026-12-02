@@ -61,7 +61,17 @@ async fn main() {
 
     // Schema + initial admin
     {
-        let conn = db::open(&config.db_path, 2048).expect("open database");
+        let conn = match db::open(&config.db_path, 2048) {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::error!(
+                    "cannot open database {}: {e}. Is the data directory writable for this process \
+                     (user id 1001 in the Docker image)?",
+                    config.db_path.display()
+                );
+                std::process::exit(1);
+            }
+        };
         db::migrate(&conn).expect("migrate database");
         api::auth::ensure_admin(&conn, &config.default_admin_password).expect("create admin");
     }
