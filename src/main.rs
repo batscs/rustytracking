@@ -3,6 +3,7 @@ mod config;
 mod crypto;
 mod db;
 mod error;
+mod favicon;
 mod import;
 mod ingest;
 mod state;
@@ -147,6 +148,7 @@ async fn main() {
         app = app.route(&format!("/{name}"), get(web::tracker));
     }
     let app = app
+        .route("/api/websites/{id}/favicon", get(favicon::favicon))
         .merge(api::router())
         .fallback(web::static_handler)
         .layer(CompressionLayer::new())

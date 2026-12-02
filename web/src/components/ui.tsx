@@ -82,10 +82,12 @@ export function Dropdown({
   button,
   children,
   align = 'left',
+  up,
 }: {
   button: (open: boolean) => ReactNode;
   children: (close: () => void) => ReactNode;
   align?: 'left' | 'right';
+  up?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -105,7 +107,7 @@ export function Dropdown({
   return (
     <div className="dropdown" ref={ref}>
       <div onClick={() => setOpen(o => !o)}>{button(open)}</div>
-      {open && <div className={`dropdown-menu ${align}`}>{children(() => setOpen(false))}</div>}
+      {open && <div className={`dropdown-menu ${align}${up ? ' up' : ''}`}>{children(() => setOpen(false))}</div>}
     </div>
   );
 }
@@ -135,16 +137,18 @@ export function CopyField({ value }: { value: string }) {
 export function Avatar({ seed, size = 40 }: { seed: string; size?: number }) {
   let h = 0;
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) | 0;
-  const hue = Math.abs(h) % 360;
-  const hue2 = (hue + 40 + (Math.abs(h >> 8) % 80)) % 360;
+  // Earthy palette that fits the rust theme: rust, copper, brass, oxide, patina, steel.
+  const HUES = [14, 22, 30, 38, 46, 168, 178, 205];
+  const hue = HUES[Math.abs(h) % HUES.length];
+  const hue2 = hue + 8;
   const cells: boolean[] = [];
   for (let i = 0; i < 15; i++) cells.push(((h >> i) & 1) === 1);
   return (
     <svg className="avatar" width={size} height={size} viewBox="0 0 50 50" aria-hidden>
       <defs>
         <linearGradient id={`g${seed.slice(0, 8)}`} x1="0" x2="1" y1="0" y2="1">
-          <stop offset="0" stopColor={`hsl(${hue} 70% 62%)`} />
-          <stop offset="1" stopColor={`hsl(${hue2} 70% 48%)`} />
+          <stop offset="0" stopColor={`hsl(${hue} 52% 56%)`} />
+          <stop offset="1" stopColor={`hsl(${hue2} 48% 34%)`} />
         </linearGradient>
       </defs>
       <circle cx="25" cy="25" r="25" fill={`url(#g${seed.slice(0, 8)})`} />
@@ -154,9 +158,31 @@ export function Avatar({ seed, size = 40 }: { seed: string; size?: number }) {
         const row = Math.floor(i / 3);
         const xs = col === 2 ? [2] : [col, 4 - col];
         return xs.map(x => (
-          <rect key={`${i}-${x}`} x={10 + x * 6} y={10 + row * 6} width="6" height="6" fill="rgba(255,255,255,0.85)" rx="1" />
+          <rect key={`${i}-${x}`} x={10 + x * 6} y={10 + row * 6} width="6" height="6" fill="rgba(255,244,232,0.82)" rx="1" />
         ));
       })}
     </svg>
+  );
+}
+
+/** Website favicon fetched and cached by the server; falls back to a stamped letter. */
+export function Favicon({ websiteId, name, small }: { websiteId: string; name: string; small?: boolean }) {
+  const [state, setState] = useState<'loading' | 'ok' | 'failed'>('loading');
+  const letter = (name.replace(/[^\p{L}\p{N}]/gu, '')[0] || '?').toUpperCase();
+  return (
+    <span className={`favicon${small ? ' small' : ''}`} aria-hidden>
+      {state === 'failed' ? (
+        <span className="favicon-letter">{letter}</span>
+      ) : (
+        <img
+          src={`/api/websites/${websiteId}/favicon`}
+          alt=""
+          loading="lazy"
+          style={state === 'loading' ? { opacity: 0 } : undefined}
+          onLoad={() => setState('ok')}
+          onError={() => setState('failed')}
+        />
+      )}
+    </span>
   );
 }

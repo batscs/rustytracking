@@ -18,8 +18,10 @@ export function MetricsBar({ metrics, loading }: { metrics: Metric[] | null; loa
       {(metrics ?? [null, null, null, null, null]).map((m, i) => (
         <div className="metric-card" key={m?.label ?? i}>
           <div className="metric-card-label">{m?.label ?? ' '}</div>
-          <div className="metric-card-value">{m ? (m.format ?? formatLongNumber)(m.value) : loading ? '…' : '0'}</div>
-          {m && m.prev !== undefined && <Change m={m} />}
+          <div className="metric-card-value">
+            {m ? (m.format ?? formatLongNumber)(m.value) : loading ? '…' : '0'}
+            {m && m.prev !== undefined && <Change m={m} />}
+          </div>
         </div>
       ))}
     </div>
@@ -28,16 +30,17 @@ export function MetricsBar({ metrics, loading }: { metrics: Metric[] | null; loa
 
 function Change({ m }: { m: Metric }) {
   const prev = m.prev ?? 0;
-  if (!Number.isFinite(prev) || !Number.isFinite(m.value)) return <div className="metric-change neutral">&nbsp;</div>;
+  if (!Number.isFinite(prev) || !Number.isFinite(m.value)) return null;
   const diff = m.value - prev;
   const pct = prev === 0 ? (m.value === 0 ? 0 : 100) : (diff / prev) * 100;
   const positive = diff > 0;
   const good = m.reverseColors ? !positive : positive;
-  if (Math.round(pct) === 0) return <div className="metric-change neutral">0%</div>;
+  if (Math.round(pct) === 0) return <span className="metric-change neutral">0%</span>;
   return (
-    <div className={`metric-change ${good ? 'up' : 'down'}`}>
-      {positive ? '▲' : '▼'} {Math.abs(Math.round(pct))}%
-    </div>
+    <span className={`metric-change ${good ? 'up' : 'down'}`}>
+      {positive ? '+' : '−'}
+      {Math.abs(Math.round(pct))}%
+    </span>
   );
 }
 
@@ -70,7 +73,11 @@ type Row = { x: string | null; y: number; country?: string | null };
 
 function rowsWithPercent(rows: Row[] | undefined) {
   const total = (rows ?? []).reduce((s, r) => s + Number(r.y), 0);
-  return { total, rows: (rows ?? []).map(r => ({ ...r, pct: total ? (Number(r.y) / total) * 100 : 0 })) };
+  const max = Math.max(1, ...(rows ?? []).map(r => Number(r.y)));
+  return {
+    total,
+    rows: (rows ?? []).map(r => ({ ...r, pct: total ? (Number(r.y) / total) * 100 : 0, fill: (Number(r.y) / max) * 100 })),
+  };
 }
 
 const FILTERABLE = new Set([
@@ -84,34 +91,34 @@ function MetricRows({
   rows,
   metricLabel,
   onSelect,
+  header = true,
 }: {
   type: string;
-  rows: (Row & { pct: number })[];
+  rows: (Row & { pct: number; fill: number })[];
   metricLabel: string;
   onSelect?: (row: Row) => void;
+  header?: boolean;
 }) {
   return (
     <div className="metric-rows">
-      <div className="metric-row header">
-        <span />
-        <span className="metric-row-value">{metricLabel}</span>
-        <span />
-      </div>
+      {header && (
+        <div className="fill-row header">
+          <span />
+          <span className="metric-row-value">{metricLabel}</span>
+        </div>
+      )}
       {rows.map((r, i) => (
         <div
           key={`${r.x}-${i}`}
-          className={`metric-row${onSelect ? ' clickable' : ''}`}
+          className={`fill-row${onSelect ? ' clickable' : ''}`}
           onClick={onSelect ? () => onSelect(r) : undefined}
-          title={r.x ?? ''}
+          title={`${r.x ?? ''} · ${Math.round(r.pct)}%`}
         >
+          <span className="fill" style={{ width: `${r.fill}%` }} />
           <span className="metric-row-label">
             <MetricLabel type={type} value={r.x} country={r.country} />
           </span>
           <span className="metric-row-value">{formatLongNumber(Number(r.y))}</span>
-          <span className="metric-row-pct">
-            <span className="bar" style={{ width: `${r.pct}%` }} />
-            <span className="pct-text">{Math.round(r.pct)}%</span>
-          </span>
         </div>
       ))}
     </div>
@@ -125,12 +132,14 @@ export function MetricsTable({
   title,
   limit = 10,
   metricLabel = 'Visitors',
+  header = true,
 }: {
   websiteId: string;
   type: string;
   title: string;
   limit?: number;
   metricLabel?: string;
+  header?: boolean;
 }) {
   const { query, setFilter } = useDashboard(websiteId);
   useSubdivisions();
@@ -151,7 +160,7 @@ export function MetricsTable({
         <Empty />
       ) : (
         <>
-          <MetricRows type={type} rows={rows.slice(0, limit)} metricLabel={metricLabel} onSelect={onSelect} />
+          <MetricRows type={type} rows={rows.slice(0, limit)} metricLabel={metricLabel} onSelect={onSelect} header={header} />
           {rows.length > limit && (
             <div className="metrics-more">
               <button className="button small" onClick={() => setExpanded(true)}>
@@ -179,7 +188,7 @@ function ExpandedMetrics({
 }: {
   title: string;
   type: string;
-  rows: (Row & { pct: number })[];
+  rows: (Row & { pct: number; fill: number })[];
   metricLabel: string;
   onSelect?: (r: Row) => void;
 }) {
@@ -213,15 +222,17 @@ export function TabbedMetrics({
   const current = tabs.find(t => t.id === tab) ?? tabs[0];
   return (
     <section className="panel metrics-panel">
-      <h2 className="panel-title">{heading}</h2>
-      <div className="tabs" role="tablist">
-        {tabs.map(t => (
-          <button key={t.id} role="tab" aria-selected={t.id === tab} className={`tab${t.id === tab ? ' active' : ''}`} onClick={() => setTab(t.id)}>
-            {t.label}
-          </button>
-        ))}
+      <div className="section-tabs" role="tablist">
+        <h2 className="panel-title">{heading}</h2>
+        {tabs.length > 1 &&
+          tabs.map(t => (
+            <button key={t.id} role="tab" aria-selected={t.id === tab} className={`stab${t.id === tab ? ' active' : ''}`} onClick={() => setTab(t.id)}>
+              {t.label}
+            </button>
+          ))}
+        <span className="section-metric">{current.metricLabel ?? 'Visitors'}</span>
       </div>
-      <MetricsTable key={current.id} websiteId={websiteId} type={current.id} title={current.label} metricLabel={current.metricLabel} />
+      <MetricsTable key={current.id} websiteId={websiteId} type={current.id} title={current.label} metricLabel={current.metricLabel} header={false} />
       {extra}
     </section>
   );

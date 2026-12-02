@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useApi } from '../api';
 import { PageviewsChart } from '../components/charts';
-import { WebsiteControls } from '../components/controls';
 import { MetricsBar } from '../components/metrics';
 import { WorldMap } from '../components/WorldMap';
 import { Empty, Loading, Tabs } from '../components/ui';
@@ -82,7 +81,6 @@ export function Realtime() {
 
   return (
     <div className="page">
-      <WebsiteControls websiteId={websiteId} hideDate />
       <div className="realtime-note muted small">
         <span className="pulse" /> Live · last 30 minutes · refreshes every 5 seconds
       </div>

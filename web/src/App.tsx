@@ -1,8 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink, Navigate, Outlet, Route, Routes, useNavigate } from 'react-router-dom';
-import { User, get, getStoredUser, getToken, post, setAuth } from './api';
+import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
+import { User, get, getStoredUser, getToken, post, setAuth, useApi } from './api';
+import {
+  IconChevron,
+  IconEvents,
+  IconGlobe,
+  IconLogout,
+  IconOverview,
+  IconRealtime,
+  IconSessions,
+  IconSettings,
+  IconUser,
+} from './components/Icons';
 import { Logo } from './components/Logo';
-import { Dropdown } from './components/ui';
+import { Dropdown, Favicon } from './components/ui';
 import { Events } from './pages/Events';
 import { Login } from './pages/Login';
 import { Overview } from './pages/Overview';
@@ -10,11 +21,105 @@ import { Realtime } from './pages/Realtime';
 import { Sessions } from './pages/Sessions';
 import { ProfileSettings, SettingsLayout, UsersSettings, WebsiteSettings, WebsitesSettings } from './pages/Settings';
 import { WebsiteLayout } from './pages/WebsiteLayout';
-import { Websites } from './pages/Websites';
+import { Website, Websites } from './pages/Websites';
+
+function Sidebar({ user }: { user: User | null }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const match = useMatch('/websites/:websiteId/*');
+  const websiteId = match?.params.websiteId;
+  const { data: website } = useApi<Website>(websiteId ? `/websites/${websiteId}` : null);
+  const keep = location.search;
+
+  return (
+    <aside className="sidebar">
+      <Link to="/websites" className="brand">
+        <Logo size={28} />
+        <span>
+          <b>rusty</b>tracking
+        </span>
+      </Link>
+
+      {websiteId && (
+        <nav className="side-group">
+          <div className="side-site">
+            {website && <Favicon websiteId={websiteId} name={website.name} small />}
+            <span className="side-site-name">{website?.name ?? '…'}</span>
+          </div>
+          <NavLink end to={`/websites/${websiteId}${keep}`} className="nav-item">
+            <IconOverview /> Overview
+          </NavLink>
+          <NavLink to={`/websites/${websiteId}/events${keep}`} className="nav-item">
+            <IconEvents /> Events
+          </NavLink>
+          <NavLink to={`/websites/${websiteId}/sessions${keep}`} className="nav-item">
+            <IconSessions /> Sessions
+          </NavLink>
+          <NavLink to={`/websites/${websiteId}/realtime${keep}`} className="nav-item">
+            <IconRealtime /> Realtime
+          </NavLink>
+          <NavLink to={`/settings/websites/${websiteId}`} className="nav-item">
+            <IconSettings /> Site settings
+          </NavLink>
+        </nav>
+      )}
+
+      <nav className="side-group">
+        {websiteId && <div className="nav-section">General</div>}
+        <NavLink end to="/websites" className="nav-item">
+          <IconGlobe /> Websites
+        </NavLink>
+        <NavLink to="/settings" className="nav-item">
+          <IconSettings /> Settings
+        </NavLink>
+      </nav>
+
+      <div className="side-bottom">
+        <Dropdown
+          up
+          button={open => (
+            <button className={`side-user${open ? ' open' : ''}`}>
+              <span className="side-user-avatar">
+                <IconUser />
+              </span>
+              <span className="side-user-name">{user?.username ?? 'Account'}</span>
+              <IconChevron />
+            </button>
+          )}
+        >
+          {close => (
+            <ul className="menu">
+              <li>
+                <button
+                  onClick={() => {
+                    close();
+                    navigate('/settings/profile');
+                  }}
+                >
+                  <IconUser /> Profile
+                </button>
+              </li>
+              <li>
+                <button
+                  onClick={async () => {
+                    await post('/auth/logout').catch(() => {});
+                    setAuth(null);
+                    navigate('/login');
+                  }}
+                >
+                  <IconLogout /> Log out
+                </button>
+              </li>
+            </ul>
+          )}
+        </Dropdown>
+      </div>
+    </aside>
+  );
+}
 
 function Shell() {
   const [user, setUser] = useState<User | null>(getStoredUser());
-  const navigate = useNavigate();
 
   useEffect(() => {
     get<User>('/auth/verify')
@@ -28,54 +133,9 @@ function Shell() {
   if (!getToken()) return <Navigate to="/login" replace />;
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <Link to="/websites" className="brand">
-          <Logo size={26} />
-          <span>rustytracking</span>
-        </Link>
-        <nav className="topnav">
-          <NavLink to="/websites">Websites</NavLink>
-          <NavLink to="/settings">Settings</NavLink>
-        </nav>
-        <div className="topbar-right">
-          <Dropdown
-            align="right"
-            button={() => (
-              <button className="button ghost">
-                {user?.username ?? 'Account'} <span className="caret">▾</span>
-              </button>
-            )}
-          >
-            {close => (
-              <ul className="menu">
-                <li>
-                  <button
-                    onClick={() => {
-                      close();
-                      navigate('/settings/profile');
-                    }}
-                  >
-                    Profile
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={async () => {
-                      await post('/auth/logout').catch(() => {});
-                      setAuth(null);
-                      navigate('/login');
-                    }}
-                  >
-                    Log out
-                  </button>
-                </li>
-              </ul>
-            )}
-          </Dropdown>
-        </div>
-      </header>
-      <main className="content">
+    <div className="shell">
+      <Sidebar user={user} />
+      <main className="surface">
         <Outlet />
       </main>
     </div>

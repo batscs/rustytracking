@@ -582,20 +582,20 @@ function UserForm({ user, onDone }: { user: Partial<User>; onDone: () => void })
 function ThemeSwitch() {
   const [theme, setTheme] = useState(() => {
     try {
-      return localStorage.getItem('rt.theme') || 'system';
+      return localStorage.getItem('rt.theme') === 'light' ? 'light' : 'dark';
     } catch {
-      return 'system';
+      return 'dark';
     }
   });
   useEffect(() => {
     const root = document.documentElement;
     try {
-      if (theme === 'system') {
+      if (theme === 'light') {
+        root.setAttribute('data-theme', 'light');
+        localStorage.setItem('rt.theme', 'light');
+      } else {
         root.removeAttribute('data-theme');
         localStorage.removeItem('rt.theme');
-      } else {
-        root.setAttribute('data-theme', theme);
-        localStorage.setItem('rt.theme', theme);
       }
     } catch {
       /* ignore */
@@ -606,9 +606,8 @@ function ThemeSwitch() {
     <label>
       Theme
       <select value={theme} onChange={e => setTheme(e.target.value)}>
-        <option value="system">System</option>
+        <option value="dark">Dark (default)</option>
         <option value="light">Light</option>
-        <option value="dark">Dark</option>
       </select>
     </label>
   );

@@ -29,8 +29,10 @@ export function Login() {
     <div className="login-page">
       <form className="login-card" onSubmit={submit}>
         <div className="login-logo">
-          <Logo size={44} />
-          <h1>rustytracking</h1>
+          <Logo size={72} />
+          <h1>
+            <b>rusty</b>tracking
+          </h1>
         </div>
         <label>
           Username

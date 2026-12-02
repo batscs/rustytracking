@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useApi } from '../api';
 import { EventsChart } from '../components/charts';
-import { WebsiteControls } from '../components/controls';
 import { MetricsBar, MetricsTable } from '../components/metrics';
 import { Empty, Loading, Tabs } from '../components/ui';
 import { Flag, countryName, formatNumber } from '../format';
@@ -197,7 +196,6 @@ export function Events() {
 
   return (
     <div className="page">
-      <WebsiteControls websiteId={websiteId} />
       <MetricsBar metrics={metrics} />
       <div className="grid two-one">
         <section className="panel">

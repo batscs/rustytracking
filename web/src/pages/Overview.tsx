@@ -1,7 +1,7 @@
 import { useParams } from 'react-router-dom';
 import { useApi } from '../api';
 import { PageviewsChart } from '../components/charts';
-import { WebsiteControls, WeeklyTraffic } from '../components/controls';
+import { WeeklyTraffic } from '../components/controls';
 import { MetricsBar, TabbedMetrics, statsToMetrics } from '../components/metrics';
 import { WorldMap } from '../components/WorldMap';
 import { useDashboard } from '../hooks';
@@ -15,7 +15,6 @@ export function Overview() {
 
   return (
     <div className="page">
-      <WebsiteControls websiteId={websiteId} />
       <MetricsBar metrics={statsToMetrics(stats)} loading={loading} />
       <section className="panel">
         <PageviewsChart

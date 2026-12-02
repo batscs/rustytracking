@@ -21,13 +21,15 @@ function cssVar(name: string) {
 }
 
 export const EVENT_COLORS = [
-  '#2680eb', '#9256d9', '#44b556', '#e68619', '#e34850', '#1b959a', '#d83790', '#85d044',
-  '#e5b40d', '#7d8b99', '#5b5fc7', '#c9622d',
+  '#d07a4a', '#6aa89a', '#c9a85c', '#8199b3', '#b5655a', '#9aa36a', '#a98a74', '#8d8883',
+  '#a07c99', '#d3b08e', '#5f8795', '#e0a07a',
 ];
 
 function useChart(config: () => ChartConfiguration, deps: unknown[]) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const chart = useRef<Chart | null>(null);
+  const configRef = useRef(config);
+  configRef.current = config;
 
   useEffect(() => {
     if (!canvas.current) return;
@@ -46,7 +48,9 @@ function useChart(config: () => ChartConfiguration, deps: unknown[]) {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const onTheme = () => {
       if (!chart.current) return;
-      const cfg = config();
+      // Colors live in both data and options; rebuild both from the latest config.
+      const cfg = configRef.current();
+      chart.current.data = cfg.data;
       chart.current.options = cfg.options ?? {};
       chart.current.update();
     };
@@ -72,13 +76,14 @@ function fill(points: Point[] | undefined, labels: string[]) {
 function baseOptions(unit: Unit, labels: string[], stacked: boolean): ChartConfiguration['options'] {
   const grid = cssVar('--chart-grid') || 'rgba(128,128,128,0.15)';
   const text = cssVar('--text-muted') || '#888';
+  const font = getComputedStyle(document.body).fontFamily || 'system-ui';
   return {
     responsive: true,
     maintainAspectRatio: false,
     animation: { duration: 300 },
     interaction: { mode: 'index', intersect: false },
     plugins: {
-      legend: { display: true, position: 'bottom', labels: { color: text, boxWidth: 12, boxHeight: 12, usePointStyle: true } },
+      legend: { display: true, position: 'top', align: 'end', labels: { color: text, boxWidth: 8, boxHeight: 8, padding: 14, font: { family: font, size: 11.5 } } },
       tooltip: {
         callbacks: {
           title: items => (items[0] ? formatBucket(labels[items[0].dataIndex], unit, true) : ''),
@@ -92,6 +97,7 @@ function baseOptions(unit: Unit, labels: string[], stacked: boolean): ChartConfi
         border: { display: false },
         ticks: {
           color: text,
+          font: { family: font, size: 11 },
           maxRotation: 0,
           autoSkip: true,
           maxTicksLimit: 12,
@@ -102,8 +108,8 @@ function baseOptions(unit: Unit, labels: string[], stacked: boolean): ChartConfi
         stacked,
         beginAtZero: true,
         grid: { color: grid },
-        border: { display: false },
-        ticks: { color: text, precision: 0, callback: v => formatLongNumber(Number(v)) },
+        border: { display: false, dash: [3, 3] },
+        ticks: { color: text, font: { family: font, size: 11 }, precision: 0, callback: v => formatLongNumber(Number(v)) },
       },
     },
   };
@@ -128,8 +134,8 @@ export function PageviewsChart({
   const labels = useMemo(() => buckets(startAt, endAt, unit), [startAt, endAt, unit]);
   const canvas = useChart(
     () => {
-      const primary = cssVar('--primary') || '#2680eb';
-      const secondary = cssVar('--primary-soft') || 'rgba(38,128,235,0.35)';
+      const primary = cssVar('--primary') || '#b56a4b';
+      const secondary = cssVar('--views') || 'rgba(255,255,255,0.08)';
       return {
         type: 'bar',
         data: {
@@ -138,20 +144,22 @@ export function PageviewsChart({
             {
               label: 'Visitors',
               data: fill(sessions, labels),
-              backgroundColor: primary,
-              borderRadius: 3,
+              backgroundColor: cssVar('--data') || primary,
+              borderRadius: { topLeft: 2, topRight: 2 },
+              borderSkipped: false,
               order: 1,
-              barPercentage: 0.9,
-              categoryPercentage: 0.9,
+              barPercentage: 0.82,
+              categoryPercentage: 0.88,
             },
             {
               label: 'Views',
               data: fill(pageviews, labels),
               backgroundColor: secondary,
-              borderRadius: 3,
+              borderRadius: { topLeft: 2, topRight: 2 },
+              borderSkipped: false,
               order: 2,
-              barPercentage: 0.9,
-              categoryPercentage: 0.9,
+              barPercentage: 0.82,
+              categoryPercentage: 0.88,
             },
           ],
         },
@@ -192,7 +200,9 @@ export function EventsChart({
           labels,
         ),
         backgroundColor: EVENT_COLORS[i % EVENT_COLORS.length],
-        borderRadius: 2,
+        borderRadius: 4,
+        barPercentage: 0.72,
+        categoryPercentage: 0.85,
       }));
       return { type: 'bar', data: { labels, datasets }, options: baseOptions(unit, labels, true) };
     },

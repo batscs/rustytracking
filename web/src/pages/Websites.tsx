@@ -1,9 +1,9 @@
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useApi } from '../api';
-import { Empty, ErrorMessage, Loading } from '../components/ui';
-import { formatLongNumber } from '../format';
-import { parseRange, TIMEZONE } from '../dates';
-import { useMemo } from 'react';
+import { get, useApi } from '../api';
+import { Empty, ErrorMessage, Favicon, Loading } from '../components/ui';
+import { formatLongNumber, formatNumber } from '../format';
+import { TIMEZONE, buckets, parseRange } from '../dates';
 
 export type Website = {
   id: string;
@@ -14,63 +14,200 @@ export type Website = {
   createdAt: string;
 };
 
-function WebsiteCard({ website }: { website: Website }) {
-  const range = useMemo(() => parseRange('24hour'), []);
-  const { data } = useApi(`/websites/${website.id}/stats`, {
-    startAt: range.startAt,
-    endAt: range.endAt,
+type Point = { x: string; y: number };
+type Stats = { visitors: number; pageviews: number; comparison?: { visitors: number; pageviews: number } };
+type SiteData = { stats?: Stats; online?: number };
+
+/** Small 24h area line of visitors per hour. */
+function Sparkline({ websiteId, startAt, endAt }: { websiteId: string; startAt: number; endAt: number }) {
+  const { data } = useApi<{ sessions: Point[] }>(`/websites/${websiteId}/pageviews`, {
+    startAt,
+    endAt,
+    unit: 'hour',
     timezone: TIMEZONE,
   });
-  const { data: active } = useApi<{ visitors: number }>(`/websites/${website.id}/active`, undefined, 30_000);
+  const labels = useMemo(() => buckets(startAt, endAt, 'hour'), [startAt, endAt]);
+  const values = useMemo(() => {
+    const m = new Map((data?.sessions ?? []).map(p => [p.x, Number(p.y)]));
+    return labels.map(l => m.get(l) ?? 0);
+  }, [data, labels]);
+  const w = 190;
+  const h = 26;
+  const max = Math.max(1, ...values);
+  const pts = values.map((v, i) => `${((i / Math.max(1, values.length - 1)) * w).toFixed(1)},${(h - 2 - (v / max) * (h - 6)).toFixed(1)}`);
   return (
-    <Link to={`/websites/${website.id}`} className="website-card panel">
-      <div className="website-card-head">
-        <div>
-          <div className="website-card-name">{website.name}</div>
-          <div className="muted small">{website.domain}</div>
-        </div>
-        {active && active.visitors > 0 && (
-          <span className="active-badge">
-            <span className="pulse" /> {active.visitors} online
-          </span>
-        )}
-      </div>
-      <div className="website-card-stats">
-        <div>
-          <div className="muted small">Visitors (24h)</div>
-          <b>{data ? formatLongNumber(data.visitors) : '…'}</b>
-        </div>
-        <div>
-          <div className="muted small">Views (24h)</div>
-          <b>{data ? formatLongNumber(data.pageviews) : '…'}</b>
-        </div>
-      </div>
-    </Link>
+    <svg className="spark" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden>
+      {data && (
+        <>
+          <path d={`M0,${h} L${pts.join(' L')} L${w},${h} Z`} fill="var(--bar)" />
+          <polyline points={pts.join(' ')} fill="none" stroke="var(--data)" strokeWidth="1.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+function change(now?: number, prev?: number) {
+  if (now === undefined || prev === undefined) return null;
+  if (!prev) return now ? 100 : 0;
+  return Math.round(((now - prev) / prev) * 100);
+}
+
+function Change({ pct }: { pct: number | null }) {
+  if (pct === null) return <span className="chg flat" />;
+  if (pct === 0) return <span className="chg flat">0%</span>;
+  return (
+    <span className={`chg${pct < 0 ? ' down' : ''}`}>
+      {pct > 0 ? '+' : '−'}
+      {Math.abs(pct)}%
+    </span>
   );
 }
 
 export function Websites() {
   const { data, loading, error } = useApi<{ data: Website[] }>('/websites', { pageSize: 500 });
+  const range = useMemo(() => parseRange('24hour'), []);
+  const [search, setSearch] = useState('');
+  const [sites, setSites] = useState<Record<string, SiteData>>({});
+
+  // Stats and online counts for all websites (also used for sorting and the summary).
+  useEffect(() => {
+    if (!data) return;
+    let cancelled = false;
+    const load = () =>
+      data.data.forEach(w => {
+        get<Stats>(`/websites/${w.id}/stats`, { startAt: range.startAt, endAt: range.endAt, timezone: TIMEZONE })
+          .then(stats => !cancelled && setSites(s => ({ ...s, [w.id]: { ...s[w.id], stats } })))
+          .catch(() => {});
+        get<{ visitors: number }>(`/websites/${w.id}/active`)
+          .then(a => !cancelled && setSites(s => ({ ...s, [w.id]: { ...s[w.id], online: a.visitors } })))
+          .catch(() => {});
+      });
+    load();
+    const t = setInterval(load, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [data, range]);
+
+  const list = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (data?.data ?? [])
+      .filter(w => !q || w.name.toLowerCase().includes(q) || (w.domain ?? '').toLowerCase().includes(q))
+      .sort((a, b) => (sites[b.id]?.stats?.visitors ?? -1) - (sites[a.id]?.stats?.visitors ?? -1) || a.name.localeCompare(b.name));
+  }, [data, search, sites]);
+
+  const totals = useMemo(() => {
+    const all = Object.values(sites);
+    const sum = (f: (s: SiteData) => number | undefined) => all.reduce((n, s) => n + (f(s) ?? 0), 0);
+    return {
+      visitors: sum(s => s.stats?.visitors),
+      views: sum(s => s.stats?.pageviews),
+      prevVisitors: sum(s => s.stats?.comparison?.visitors),
+      prevViews: sum(s => s.stats?.comparison?.pageviews),
+      online: sum(s => s.online),
+    };
+  }, [sites]);
+
+  const count = data?.data.length ?? 0;
+
   return (
     <div className="page">
-      <div className="page-header">
+      <div className="sites-top">
         <h1>Websites</h1>
+        <span className="muted">
+          {count} {count === 1 ? 'website' : 'websites'} · last 24 hours
+        </span>
+        <input className="search-input" placeholder="Search" value={search} onChange={e => setSearch(e.target.value)} />
         <Link className="button primary" to="/settings/websites?add=1">
-          + Add website
+          Add website
         </Link>
       </div>
+
+      {count > 0 && (
+        <div className="sites-summary">
+          <div className="metric-card">
+            <div className="metric-card-label">Visitors</div>
+            <div className="metric-card-value">
+              {formatLongNumber(totals.visitors)}
+              <SummaryChange now={totals.visitors} prev={totals.prevVisitors} />
+            </div>
+          </div>
+          <div className="metric-card">
+            <div className="metric-card-label">Views</div>
+            <div className="metric-card-value">
+              {formatLongNumber(totals.views)}
+              <SummaryChange now={totals.views} prev={totals.prevViews} />
+            </div>
+          </div>
+          <div className="metric-card">
+            <div className="metric-card-label">Online now</div>
+            <div className="metric-card-value">{formatNumber(totals.online)}</div>
+          </div>
+        </div>
+      )}
+
       <ErrorMessage error={error} />
       {!data && loading && <Loading />}
-      {data && data.data.length === 0 && (
+      {data && count === 0 && (
         <Empty>
           No websites yet. <Link to="/settings/websites?add=1">Add your first website</Link>.
         </Empty>
       )}
-      <div className="website-grid">
-        {data?.data.map(w => (
-          <WebsiteCard key={w.id} website={w} />
-        ))}
-      </div>
+      {list.length > 0 && (
+        <div className="sites-table">
+          <div className="sites-head">
+            <span />
+            <span>Website</span>
+            <span>Last 24 hours</span>
+            <span>Visitors</span>
+            <span>Views</span>
+            <span>Change</span>
+            <span>Online</span>
+          </div>
+          {list.map(w => {
+            const d = sites[w.id];
+            const online = d?.online ?? 0;
+            return (
+              <Link key={w.id} to={`/websites/${w.id}`} className="sites-row">
+                <Favicon websiteId={w.id} name={w.name} />
+                <div style={{ minWidth: 0 }}>
+                  <div className="site-name">{w.name}</div>
+                  <div className="site-domain">{w.domain || '—'}</div>
+                </div>
+                <div className="spark-cell">
+                  <Sparkline websiteId={w.id} startAt={range.startAt} endAt={range.endAt} />
+                </div>
+                <span className="num">{d?.stats ? formatLongNumber(d.stats.visitors) : '…'}</span>
+                <span className="num">{d?.stats ? formatLongNumber(d.stats.pageviews) : '…'}</span>
+                <Change pct={change(d?.stats?.visitors, d?.stats?.comparison?.visitors)} />
+                <span className={`onl${online ? '' : ' idle'}`}>
+                  {online ? (
+                    <>
+                      <i />
+                      {formatNumber(online)}
+                    </>
+                  ) : (
+                    '—'
+                  )}
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+      )}
     </div>
+  );
+}
+
+function SummaryChange({ now, prev }: { now: number; prev: number }) {
+  const pct = change(now, prev);
+  if (pct === null || pct === 0) return null;
+  return (
+    <span className={`metric-change ${pct > 0 ? 'up' : 'down'}`}>
+      {pct > 0 ? '+' : '−'}
+      {Math.abs(pct)}%
+    </span>
   );
 }

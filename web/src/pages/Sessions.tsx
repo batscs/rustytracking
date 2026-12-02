@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useApi } from '../api';
-import { WebsiteControls, WeeklyTraffic } from '../components/controls';
+import { WeeklyTraffic } from '../components/controls';
 import { MetricsBar } from '../components/metrics';
 import { Avatar, Empty, ErrorMessage, Loading, Modal, Tabs } from '../components/ui';
 import {
@@ -77,7 +77,6 @@ export function Sessions() {
 
   return (
     <div className="page">
-      <WebsiteControls websiteId={websiteId} />
       <MetricsBar metrics={metrics} />
       <div className="grid two-one">
         <section className="panel">
