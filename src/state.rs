@@ -21,11 +21,25 @@ pub struct WebsiteInfo {
     pub reset_at: Option<i64>,
     /// Public read-only share id, if sharing is on.
     pub share_id: Option<String>,
+    /// Pages a share link may open besides the overview; None = all.
+    pub share_pages: Option<Vec<String>>,
     /// Discovered via "discover website IDs" mode and not yet approved.
     pub pending: bool,
 }
 
+/// Pages of a website dashboard that can be hidden from a share link (overview always shows).
+pub const SHARE_PAGES: [&str; 6] = ["events", "conversions", "journeys", "realtime", "uptime", "performance"];
+
+pub fn parse_share_pages(s: &str) -> Vec<String> {
+    s.split(',').map(str::trim).filter(|p| SHARE_PAGES.contains(p)).map(String::from).collect()
+}
+
 impl WebsiteInfo {
+    /// Whether a share link of this website may open `page`.
+    pub fn shares_page(&self, page: &str) -> bool {
+        self.share_pages.as_ref().is_none_or(|p| p.iter().any(|x| x == page))
+    }
+
     /// Checks a hostname against the optional allow-list.
     /// `example.com` matches `example.com` and `www.example.com`;
     /// `*.example.com` matches the apex and every subdomain.
@@ -93,7 +107,7 @@ impl AppStateInner {
             .db
             .run(|conn| {
                 let mut stmt = conn.prepare(
-                    "SELECT id, website_id, user_id, allowed_domains, reset_at, pending, share_id FROM website WHERE deleted_at IS NULL",
+                    "SELECT id, website_id, user_id, allowed_domains, reset_at, pending, share_id, share_pages FROM website WHERE deleted_at IS NULL",
                 )?;
                 let rows = stmt
                     .query_map([], |r| {
@@ -106,6 +120,7 @@ impl AppStateInner {
                             reset_at: r.get(4)?,
                             pending: r.get::<_, i64>(5)? != 0,
                             share_id: r.get(6)?,
+                            share_pages: r.get::<_, Option<String>>(7)?.map(|s| parse_share_pages(&s)),
                         })
                     })?
                     .collect::<Result<Vec<_>, _>>()?;

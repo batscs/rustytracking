@@ -2357,13 +2357,67 @@ code.block {
   flex-direction: column;
   border-top: 1px solid var(--border);
 }
+.share-item {
+  border-bottom: 1px solid var(--border);
+}
+.share-config {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px 40px;
+  margin: 0 4px 14px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+.share-config > .success-message,
+.share-config > .error-message {
+  flex-basis: 100%;
+}
+.share-config-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.share-config-title {
+  font-weight: 600;
+}
+.share-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.share-prefix {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.share-name input {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  width: 240px;
+}
+.share-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.share-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.share-page input {
+  width: auto;
+}
 .share-row {
   display: grid;
   grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr) minmax(150px, auto) auto;
   align-items: center;
   gap: 16px;
   padding: 12px 4px;
-  border-bottom: 1px solid var(--border);
 }
 .share-site {
   display: flex;

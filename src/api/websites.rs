@@ -28,7 +28,7 @@ const COLUMNS: &str = "website_id, name, domain, share_id, reset_at, user_id, cr
     coalesce((SELECT uptime_on FROM monitor m WHERE m.website_id = website.id), 0),
     coalesce((SELECT speed_on FROM monitor m WHERE m.website_id = website.id), 0),
     (SELECT last_at FROM share_view v WHERE v.website_id = website.id),
-    coalesce((SELECT views FROM share_view v WHERE v.website_id = website.id), 0)";
+    coalesce((SELECT views FROM share_view v WHERE v.website_id = website.id), 0), share_pages";
 
 fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     let allowed: Option<String> = r.get(8)?;
@@ -47,6 +47,7 @@ fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "speedOn": r.get::<_, i64>(11)? != 0,
         "shareViewedAt": r.get::<_, Option<i64>>(12)?.map(iso),
         "shareViews": r.get::<_, i64>(13)?,
+        "sharePages": r.get::<_, Option<String>>(14)?.map(|s| crate::state::parse_share_pages(&s)),
     }))
 }
 
@@ -85,6 +86,9 @@ pub struct WebsiteBody {
     allowed_domains: Option<Value>,
     #[serde(rename = "shareId")]
     share_id: Option<Value>,
+    /// Pages a share link shows besides the overview; null = all.
+    #[serde(rename = "sharePages", default, deserialize_with = "some_value")]
+    share_pages: Option<Value>,
 }
 
 fn allowed_to_string(v: &Option<Value>) -> Option<Option<String>> {
@@ -183,13 +187,40 @@ pub async fn update(
         Some(Value::Null) => Some(None),
         Some(Value::Bool(true)) => Some(Some(crate::crypto::random_token(8))),
         Some(Value::Bool(false)) => Some(None),
-        Some(Value::String(s)) if s.is_empty() => Some(None),
-        Some(Value::String(s)) => Some(Some(s.clone())),
+        Some(Value::String(s)) if s.trim().is_empty() => Some(None),
+        Some(Value::String(s)) => {
+            // A custom link name: becomes part of the public URL (/dashboard/<name>).
+            let s = s.trim();
+            if !(3..=64).contains(&s.len()) || !s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+                return Err(AppError::bad_request("Use 3–64 letters, digits, - or _ for the link"));
+            }
+            let taken = state.websites.read().unwrap().values().any(|o| o.id != w.id && o.share_id.as_deref() == Some(s));
+            if taken {
+                return Err(AppError::bad_request("This link is already used by another website"));
+            }
+            Some(Some(s.to_string()))
+        }
         _ => None,
+    };
+    // Some(None) = all pages, Some(Some(list)) = only these.
+    let pages: Option<Option<String>> = match &body.share_pages {
+        None => None,
+        Some(Value::Array(a)) => Some(Some(
+            crate::state::SHARE_PAGES
+                .iter()
+                .filter(|p| a.iter().any(|v| v.as_str() == Some(p)))
+                .copied()
+                .collect::<Vec<_>>()
+                .join(","),
+        )),
+        Some(_) => Some(None),
     };
     let out = state
         .db
         .run(move |conn| {
+            if let Some(p) = pages {
+                conn.execute("UPDATE website SET share_pages = ?2 WHERE id = ?1", params![w.id, p])?;
+            }
             if let Some(n) = name {
                 conn.execute("UPDATE website SET name = ?2 WHERE id = ?1", params![w.id, n])?;
             }
@@ -199,7 +230,13 @@ pub async fn update(
             if let Some(a) = allowed {
                 conn.execute("UPDATE website SET allowed_domains = ?2 WHERE id = ?1", params![w.id, a])?;
             }
-            if let Some(s) = share {
+            if let Some(s) = share
+                && s != w.share_id
+            {
+                // Deleted websites keep their share id; free it for reuse.
+                if let Some(id) = &s {
+                    conn.execute("UPDATE website SET share_id = NULL WHERE share_id = ?1 AND deleted_at IS NOT NULL", [id])?;
+                }
                 conn.execute("UPDATE website SET share_id = ?2 WHERE id = ?1", params![w.id, s])?;
                 // A new (or no) link starts a new audience.
                 conn.execute("DELETE FROM share_view WHERE website_id = ?1", [w.id])?;
@@ -317,4 +354,10 @@ pub async fn dismiss(State(state): State<AppState>, user: AuthUser, Path(id): Pa
     state.reload_websites().await?;
     let _ = state.writer.send(WriteOp::Purge { website: wid, delete_website: false }).await;
     Ok(Json(json!({ "ok": true })))
+}
+
+/// Lets an optional field tell "missing" (None) apart from an explicit null (Some(Null)).
+fn some_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    use serde::Deserialize;
+    Value::deserialize(d).map(Some)
 }

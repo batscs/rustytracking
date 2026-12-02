@@ -162,9 +162,11 @@ prevent.
   a free Google API key. Only the scores and metrics are stored (~100 bytes per run);
   runs older than 14 days are thinned to one per day.
 * **Sharing**: a public, read-only link per website (no sessions, no settings) that can
-  be turned off or replaced at any time. The Sharing page shows when a link was last
-  opened by someone who is not logged in. **Branding** (Settings) replaces the name and
-  logo everywhere, including on shared dashboards.
+  be turned off or replaced at any time. Links live at `/dashboard/<name>`; the name can
+  be chosen freely, and each link can hide pages (e.g. conversions or uptime) — hidden
+  pages are blocked for the link on the server too. The Sharing page shows when a link
+  was last opened by someone who is not logged in. **Branding** (Settings) replaces the name and
+  logo everywhere (also as the browser tab icon), including on shared dashboards.
 
 ## Configuration
 

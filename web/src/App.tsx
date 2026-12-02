@@ -53,6 +53,8 @@ export function WebsiteNav({ websiteId, base, shared }: { websiteId: string; bas
     window.addEventListener('rt:website-changed', on);
     return () => window.removeEventListener('rt:website-changed', on);
   }, [reload]);
+  // Share links only show the pages the owner picked (the server enforces it too).
+  const can = (page: string) => !shared || !website?.sharePages || website.sharePages.includes(page);
   return (
     <nav className="side-group">
       <div className="side-site">
@@ -63,30 +65,38 @@ export function WebsiteNav({ websiteId, base, shared }: { websiteId: string; bas
       <NavLink end to={`${base}${keep}`} className="nav-item">
         <IconOverview /> Overview
       </NavLink>
-      <NavLink to={`${base}/events${keep}`} className="nav-item">
-        <IconEvents /> Events
-      </NavLink>
-      <NavLink to={`${base}/conversions${keep}`} className="nav-item">
-        <IconGoal /> Conversions
-      </NavLink>
-      <NavLink to={`${base}/journeys${keep}`} className="nav-item">
-        <IconJourney /> Journeys
-      </NavLink>
+      {can('events') && (
+        <NavLink to={`${base}/events${keep}`} className="nav-item">
+          <IconEvents /> Events
+        </NavLink>
+      )}
+      {can('conversions') && (
+        <NavLink to={`${base}/conversions${keep}`} className="nav-item">
+          <IconGoal /> Conversions
+        </NavLink>
+      )}
+      {can('journeys') && (
+        <NavLink to={`${base}/journeys${keep}`} className="nav-item">
+          <IconJourney /> Journeys
+        </NavLink>
+      )}
       {!shared && (
         <NavLink to={`${base}/sessions${keep}`} className="nav-item">
           <IconSessions /> Sessions
         </NavLink>
       )}
-      <NavLink to={`${base}/realtime${keep}`} className="nav-item">
-        <IconRealtime /> Realtime
-      </NavLink>
-      {(!shared || website?.uptimeOn || website?.speedOn) && <div className="nav-section">Website</div>}
-      {website?.uptimeOn && (
+      {can('realtime') && (
+        <NavLink to={`${base}/realtime${keep}`} className="nav-item">
+          <IconRealtime /> Realtime
+        </NavLink>
+      )}
+      {(!shared || (website?.uptimeOn && can('uptime')) || (website?.speedOn && can('performance'))) && <div className="nav-section">Website</div>}
+      {website?.uptimeOn && can('uptime') && (
         <NavLink to={`${base}/uptime${keep}`} className="nav-item">
           <IconUptime /> Uptime
         </NavLink>
       )}
-      {website?.speedOn && (
+      {website?.speedOn && can('performance') && (
         <NavLink to={`${base}/performance${keep}`} className="nav-item">
           <IconPerformance /> Performance
         </NavLink>
@@ -218,12 +228,19 @@ function OldSiteSettings() {
   return <Navigate to={`/websites/${websiteId}/settings${search}`} replace />;
 }
 
+/** Public links used to be /share/...; they are /dashboard/... now. */
+function OldShareLink() {
+  const { pathname, search } = useLocation();
+  return <Navigate to={pathname.replace(/^\/share\//, '/dashboard/') + search} replace />;
+}
+
 export function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
-      <Route path="/share/:shareId" element={<SharedShell />} />
-      <Route path="/share/:shareId/:websiteId" element={<SharedShell />}>
+      <Route path="/share/*" element={<OldShareLink />} />
+      <Route path="/dashboard/:shareId" element={<SharedShell />} />
+      <Route path="/dashboard/:shareId/:websiteId" element={<SharedShell />}>
         <Route index element={<Overview />} />
         <Route path="events" element={<Events />} />
         <Route path="conversions" element={<Conversions />} />

@@ -91,7 +91,8 @@ impl FromRequestParts<AppState> for AuthUser {
             // Only website reports; never sessions (per-visitor data), users or settings.
             let path = parts.uri.path();
             let allowed = (path.starts_with("/api/websites/") || path.starts_with("/api/realtime/"))
-                && !path.contains("/sessions")
+                // Sessions are per-visitor; the weekly heatmap is only an aggregate.
+                && (!path.contains("/sessions") || path.ends_with("/sessions/weekly"))
                 && !path.ends_with("/monitor");
             if parts.method != axum::http::Method::GET || !allowed {
                 return Err(AppError::unauthorized());
@@ -99,6 +100,12 @@ impl FromRequestParts<AppState> for AuthUser {
             let claims: AuthClaims = state.secrets.verify(share.trim()).ok_or_else(AppError::unauthorized)?;
             let w = state.website(&claims.uid).ok_or_else(AppError::unauthorized)?;
             if claims.t != "s" || claims.exp < now_ms() || w.share_id.as_deref() != Some(claims.pwd.as_str()) {
+                return Err(AppError::unauthorized());
+            }
+            // Pages the owner switched off for this link stay closed, also via the API.
+            if let Some(page) = share_page_of(path)
+                && !w.shares_page(page)
+            {
                 return Err(AppError::unauthorized());
             }
             return Ok(AuthUser {
@@ -127,6 +134,23 @@ impl FromRequestParts<AppState> for AuthUser {
             _ => Err(AppError::unauthorized()),
         }
     }
+}
+
+/// Which dashboard page an API path belongs to, for pages that can be hidden from share links.
+fn share_page_of(path: &str) -> Option<&'static str> {
+    if path.starts_with("/api/realtime/") {
+        return Some("realtime");
+    }
+    let rest = path.strip_prefix("/api/websites/")?;
+    let sub = rest.split_once('/').map(|x| x.1).unwrap_or("");
+    Some(match sub.split('/').next().unwrap_or("") {
+        "events" | "event-data" => "events",
+        "conversions" | "goals" => "conversions",
+        "journeys" => "journeys",
+        "uptime" => "uptime",
+        "pagespeed" => "performance",
+        _ => return None,
+    })
 }
 
 #[derive(Deserialize)]

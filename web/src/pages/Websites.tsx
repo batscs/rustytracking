@@ -16,6 +16,7 @@ export type Website = {
   speedOn?: boolean;
   shareViewedAt?: string | null;
   shareViews?: number;
+  sharePages?: string[] | null;
 };
 
 type Point = { x: string; y: number };

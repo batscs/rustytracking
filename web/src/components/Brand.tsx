@@ -6,7 +6,15 @@ import { Logo } from './Logo';
 export function Brand({ size = 28, large }: { size?: number; large?: boolean }) {
   const b = useBranding();
   useEffect(() => {
-    if (b) document.title = b.name || 'rustytracking';
+    if (!b) return;
+    document.title = b.name || 'rustytracking';
+    // The browser tab shows the white-label logo too.
+    const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (link) {
+      const type = b.logo?.match(/^data:([^;,]+)/)?.[1];
+      link.href = b.logo || '/favicon.svg';
+      link.type = b.logo ? (type ?? '') : 'image/svg+xml';
+    }
   }, [b]);
   if (!b) return <span className="brand-placeholder" style={{ height: size }} />;
   const logo = b.logo ? (

@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { WebsiteNav, useSurfaceScroll } from '../App';
-import { get, setShareToken } from '../api';
+import { get, setShareToken, useApi } from '../api';
+import { SHARE_PAGES } from './Sharing';
+import type { Website } from './Websites';
 import { Brand } from '../components/Brand';
 import { Loading } from '../components/ui';
 import { WebsiteLayout } from './WebsiteLayout';
 
-/** Public, read-only dashboard behind /share/:shareId. */
+/** Public, read-only dashboard behind /dashboard/:shareId. */
 export function SharedShell() {
   const { shareId = '', websiteId } = useParams();
   const location = useLocation();
@@ -45,10 +47,10 @@ export function SharedShell() {
   }
   if (!resolved) return <Loading />;
   if (!websiteId || websiteId !== resolved.websiteId) {
-    return <Navigate to={`/share/${shareId}/${resolved.websiteId}${location.search}`} replace />;
+    return <Navigate to={`/dashboard/${shareId}/${resolved.websiteId}${location.search}`} replace />;
   }
 
-  const base = `/share/${shareId}/${websiteId}`;
+  const base = `/dashboard/${shareId}/${websiteId}`;
   return (
     <div className="shell shared">
       <aside className="sidebar">
@@ -58,8 +60,22 @@ export function SharedShell() {
         <WebsiteNav websiteId={websiteId} base={base} shared />
       </aside>
       <main className="surface" ref={surface}>
-        <WebsiteLayout />
+        <SharedPage websiteId={websiteId} base={base} />
       </main>
     </div>
   );
+}
+
+/** Sends visitors of a page the owner hid (or without monitoring) back to the overview. */
+function SharedPage({ websiteId, base }: { websiteId: string; base: string }) {
+  const { pathname, search } = useLocation();
+  const { data: w } = useApi<Website>(`/websites/${websiteId}`);
+  if (!w) return <Loading />;
+  const page = pathname.slice(base.length).split('/')[1] ?? '';
+  const known = SHARE_PAGES.some(([k]) => k === page);
+  const hidden =
+    known &&
+    ((w.sharePages && !w.sharePages.includes(page)) || (page === 'uptime' && !w.uptimeOn) || (page === 'performance' && !w.speedOn));
+  if (hidden) return <Navigate to={`${base}${search}`} replace />;
+  return <WebsiteLayout />;
 }
