@@ -46,10 +46,14 @@ are accepted and dropped.)
 
 | | |
 |---|---|
-| ![All websites with 24h sparklines and online visitors](docs/screenshots/websites.png) | ![Realtime view with live activity feed](docs/screenshots/realtime.png) |
-| **Websites** – every site at a glance | **Realtime** – who is on your site right now |
-| ![Sessions list with location, browser, OS and device](docs/screenshots/sessions.png) | ![Custom events chart and activity log](docs/screenshots/events.png) |
-| **Sessions** – visitors with location, browser, OS, device | **Events** – custom events and properties |
+| ![Combined overview of all websites with traffic, referrers, world map and uptime](docs/screenshots/global-overview.png) | ![All websites with 7-day sparklines, change and online visitors](docs/screenshots/websites.png) |
+| **Overview** – all websites combined | **Websites** – every site at a glance |
+| ![Overview filtered to visitors coming from Google](docs/screenshots/overview-google.png) | ![Incidents with downtime chart, categories and notes](docs/screenshots/incidents.png) |
+| **Filters** – e.g. only visitors from Google, across all sites | **Incidents** – outages and maintenance with categories |
+| ![Realtime view with live activity feed](docs/screenshots/realtime.png) | ![Sessions list with location, browser, OS and device](docs/screenshots/sessions.png) |
+| **Realtime** – who is on your site right now | **Sessions** – visitors with location, browser, OS, device |
+| ![Custom events chart and activity log](docs/screenshots/events.png) | ![Users with read-only access to selected websites](docs/screenshots/users.png) |
+| **Events** – custom events and properties | **Users** – read-only access per website, invitations |
 
 *Screenshots show generated demo data.*
 
@@ -167,11 +171,17 @@ prevent.
   Categories and their colors are editable (Settings → Incident categories); "expected"
   ones such as planned maintenance or false alarms do not count as unplanned downtime.
   Shared dashboards show the category of an outage, never the note.
-* **Overview**: visitors, visits and views of all websites together, traffic over time
-  (total or per website), top referrers, countries and the uptime state at a glance.
+* **Overview**: the start page. Visitors, visits and views of all websites together,
+  traffic over time (total or per website), top referrers, countries and the uptime state
+  at a glance. Click a referrer (or use Filter, e.g. referrer contains `google`) to see
+  only those visitors across every website, for example to compare search traffic; the
+  filter carries over when you open a website.
+* **Default ranges**: dashboards open on the last 30 days, the websites list shows the
+  last 7 days.
 * **Users**: admins see and change everything. Other users only see the websites
   assigned to them (Settings → Users), read-only, including their own overview and
-  incidents. A new user can get an invitation link to set their own password, sent by
+  incidents. The same assignment can be edited per website (Site settings → Users).
+  A new user can get an invitation link to set their own password, sent by
   e-mail with one click or copied by hand; or the admin simply sets a password.
 * **Sharing**: a public, read-only link per website (no sessions, no settings) that can
   be turned off or replaced at any time. Links live at `/dashboard/<name>`; the name can

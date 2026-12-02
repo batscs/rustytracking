@@ -27,7 +27,7 @@ type Point = { x: string; y: number };
 type Stats = { visitors: number; pageviews: number; comparison?: { visitors: number; pageviews: number } };
 type SiteData = { stats?: Stats; online?: number };
 
-/** Small 7-day area line of visitors per hour. */
+/** Small 7-day area line of visitors (3-hour blocks). */
 function Sparkline({ websiteId, startAt, endAt }: { websiteId: string; startAt: number; endAt: number }) {
   const { data } = useApi<{ sessions: Point[] }>(`/websites/${websiteId}/pageviews`, {
     startAt,
@@ -38,7 +38,11 @@ function Sparkline({ websiteId, startAt, endAt }: { websiteId: string; startAt: 
   const labels = useMemo(() => buckets(startAt, endAt, 'hour'), [startAt, endAt]);
   const values = useMemo(() => {
     const m = new Map((data?.sessions ?? []).map(p => [p.x, Number(p.y)]));
-    return labels.map(l => m.get(l) ?? 0);
+    const hourly = labels.map(l => m.get(l) ?? 0);
+    // Seven days of hours are too jagged for a small line; sum them into 3-hour blocks.
+    const out: number[] = [];
+    for (let i = 0; i < hourly.length; i += 3) out.push(hourly.slice(i, i + 3).reduce((a, b) => a + b, 0));
+    return out;
   }, [data, labels]);
   const w = 190;
   const h = 26;
