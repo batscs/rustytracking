@@ -41,6 +41,7 @@ function useChart(config: () => ChartConfiguration, deps: unknown[]) {
     if (chart.current) {
       chart.current.data = cfg.data;
       chart.current.options = cfg.options ?? {};
+      chart.current.config.plugins = cfg.plugins ?? [];
       chart.current.update();
     } else {
       chart.current = new Chart(canvas.current, cfg);
@@ -56,6 +57,7 @@ function useChart(config: () => ChartConfiguration, deps: unknown[]) {
       const cfg = configRef.current();
       chart.current.data = cfg.data;
       chart.current.options = cfg.options ?? {};
+      chart.current.config.plugins = cfg.plugins ?? [];
       chart.current.update();
     };
     mq.addEventListener('change', onTheme);
@@ -286,24 +288,50 @@ export function DowntimeChart({
   );
 }
 
+export type SearchChartAction = {
+  id: number;
+  date: string;
+  kind: string;
+  query?: string | null;
+  page?: string | null;
+  note?: string | null;
+};
+
 /** Google clicks (bars) and impressions (line, right axis) per day. `days` are YYYY-MM-DD. */
 export function SearchChart({
   days,
   clicks,
   impressions,
+  actions,
   height = 300,
 }: {
   days: string[];
   clicks: number[];
   impressions: number[];
+  actions?: SearchChartAction[];
   height?: number;
 }) {
   const labels = useMemo(() => days.map(d => `${d}T00:00:00Z`), [days]);
+  const byDay = useMemo(() => {
+    const map = new Map<number, SearchChartAction[]>();
+    if (!actions?.length) return map;
+    const idx = new Map(days.map((d, i) => [d, i]));
+    for (const a of actions) {
+      const i = idx.get(a.date);
+      if (i !== undefined) {
+        const list = map.get(i) ?? [];
+        list.push(a);
+        map.set(i, list);
+      }
+    }
+    return map;
+  }, [days, actions]);
   const canvas = useChart(
     () => {
       const base = baseOptions('day', labels, false)!;
       const text = cssVar('--text-muted') || '#888';
       const patina = cssVar('--patina') || '#64ac9c';
+      const brass = cssVar('--brass') || '#c9a85c';
       const font = getComputedStyle(document.body).fontFamily || 'system-ui';
       return {
         type: 'bar',
@@ -337,8 +365,61 @@ export function SearchChart({
             },
           ],
         },
+        plugins: [
+          {
+            id: 'seoActions',
+            afterDatasetsDraw(c) {
+              if (!byDay.size) return;
+              const xScale = c.scales.x;
+              const area = c.chartArea;
+              if (!xScale || !area) return;
+              const ctx = c.ctx;
+              ctx.save();
+              ctx.strokeStyle = brass;
+              ctx.fillStyle = brass;
+              ctx.lineWidth = 1;
+              ctx.setLineDash([3, 3]);
+              for (const i of byDay.keys()) {
+                const x = xScale.getPixelForValue(i);
+                if (x < area.left || x > area.right) continue;
+                ctx.beginPath();
+                ctx.moveTo(x, area.top + 5);
+                ctx.lineTo(x, area.bottom);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.beginPath();
+                ctx.moveTo(x, area.top + 1);
+                ctx.lineTo(x + 4, area.top + 5);
+                ctx.lineTo(x, area.top + 9);
+                ctx.lineTo(x - 4, area.top + 5);
+                ctx.closePath();
+                ctx.fill();
+                ctx.setLineDash([3, 3]);
+              }
+              ctx.restore();
+            },
+          },
+        ],
         options: {
           ...base,
+          plugins: {
+            ...base.plugins,
+            tooltip: {
+              ...base.plugins?.tooltip,
+              callbacks: {
+                ...base.plugins?.tooltip?.callbacks,
+                afterBody: items => {
+                  const i = items[0]?.dataIndex;
+                  const list = i !== undefined ? byDay.get(i) : undefined;
+                  if (!list?.length) return [];
+                  return list.map(a => {
+                    const target = a.query ?? a.page ?? '';
+                    return `SEO: ${target}${a.note ? ` — ${a.note}` : ''}`;
+                  });
+                },
+              },
+            },
+          },
           scales: {
             ...base.scales,
             y2: {
@@ -352,7 +433,7 @@ export function SearchChart({
         },
       } as ChartConfiguration;
     },
-    [labels, clicks, impressions],
+    [labels, clicks, impressions, byDay],
   );
   return (
     <div className="chart" style={{ height }}>

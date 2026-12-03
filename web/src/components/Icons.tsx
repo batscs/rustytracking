@@ -62,6 +62,12 @@ export const IconSearch = () => (
     <path d="m20 20-4.4-4.4" />
   </Svg>
 );
+export const IconSeo = () => (
+  <Svg>
+    <path d="m3 17 6-6 4 4 8-8" />
+    <path d="M15 7h6v6" />
+  </Svg>
+);
 export const IconShare = () => (
   <Svg>
     <circle cx="18" cy="5.5" r="2.5" />

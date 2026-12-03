@@ -14,11 +14,12 @@ export const SHARE_PAGES: [string, string][] = [
   ['realtime', 'Realtime'],
   ['uptime', 'Uptime'],
   ['performance', 'Performance'],
-  ['search', 'Google Search'],
+  ['search', 'Search traffic'],
+  ['seo', 'SEO improvements'],
 ];
 
-/** Pages shown when no list is stored. Search data is opt-in (it shows SEO to-dos). */
-export const DEFAULT_SHARE_PAGES = SHARE_PAGES.map(([k]) => k).filter(k => k !== 'search');
+/** Pages shown when no list is stored. Search data and SEO to-dos are opt-in. */
+export const DEFAULT_SHARE_PAGES = SHARE_PAGES.map(([k]) => k).filter(k => k !== 'search' && k !== 'seo');
 
 function shareUrl(shareId: string) {
   return `${location.origin}/dashboard/${shareId}`;
@@ -53,7 +54,7 @@ function ShareConfig({ w, onChange }: { w: Website; onChange: () => void }) {
     save({ shareId: name }, t('Link changed.'));
   };
   const monitoringOff = (page: string) =>
-    (page === 'uptime' && !w.uptimeOn) || (page === 'performance' && !w.speedOn) || (page === 'search' && !w.searchOn);
+    (page === 'uptime' && !w.uptimeOn) || (page === 'performance' && !w.speedOn) || ((page === 'search' || page === 'seo') && !w.searchOn);
 
   return (
     <div className="share-config">
@@ -87,13 +88,13 @@ function ShareConfig({ w, onChange }: { w: Website; onChange: () => void }) {
               title={
                 !monitoringOff(k)
                   ? undefined
-                  : k === 'search'
+                  : k === 'search' || k === 'seo'
                     ? t('This website is not connected to Google Search Console, so the page is hidden anyway')
                     : t('Monitoring is off for this website, so the page is hidden anyway')
               }
             >
               <input type="checkbox" checked={pages.includes(k)} onChange={e => toggle(k, e.target.checked)} /> {t(label)}
-              {monitoringOff(k) && <span className="muted small"> {k === 'search' ? t('(not connected)') : t('(monitoring off)')}</span>}
+              {monitoringOff(k) && <span className="muted small"> {k === 'search' || k === 'seo' ? t('(not connected)') : t('(monitoring off)')}</span>}
             </label>
           ))}
         </div>

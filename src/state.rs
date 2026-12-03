@@ -30,8 +30,8 @@ pub struct WebsiteInfo {
 }
 
 /// Pages of a website dashboard that can be hidden from a share link (overview always shows).
-/// `search` is opt-in: a link without an explicit page list does not show it.
-pub const SHARE_PAGES: [&str; 7] = ["events", "conversions", "journeys", "realtime", "uptime", "performance", "search"];
+/// `search` and `seo` are opt-in: a link without an explicit page list does not show them.
+pub const SHARE_PAGES: [&str; 8] = ["events", "conversions", "journeys", "realtime", "uptime", "performance", "search", "seo"];
 
 pub fn parse_share_pages(s: &str) -> Vec<String> {
     s.split(',').map(str::trim).filter(|p| SHARE_PAGES.contains(p)).map(String::from).collect()
@@ -41,7 +41,7 @@ impl WebsiteInfo {
     /// Whether a share link of this website may open `page`.
     pub fn shares_page(&self, page: &str) -> bool {
         match &self.share_pages {
-            None => page != "search",
+            None => page != "search" && page != "seo",
             Some(p) => p.iter().any(|x| x == page),
         }
     }

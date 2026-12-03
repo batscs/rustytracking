@@ -19,6 +19,7 @@ import {
   IconOverview,
   IconRealtime,
   IconSearch,
+  IconSeo,
   IconSessions,
   IconSettings,
   IconUser,
@@ -38,7 +39,7 @@ import { Incidents } from './pages/Incidents';
 import { GlobalOverview } from './pages/GlobalOverview';
 import { Overview } from './pages/Overview';
 import { Realtime } from './pages/Realtime';
-import { SearchOverview, SearchReport } from './pages/Search';
+import { SearchOverview, SearchReport, SeoImprovements } from './pages/Search';
 import { Sessions } from './pages/Sessions';
 import {
   AlertsSettings,
@@ -102,13 +103,23 @@ export function WebsiteNav({ websiteId, base, shared }: { websiteId: string; bas
           <IconRealtime /> {t('Realtime')}
         </NavLink>
       )}
-      {(!shared || (website?.uptimeOn && can('uptime')) || (website?.speedOn && can('performance')) || (website?.searchOn && can('search'))) && (
-        <div className="nav-section">{t('Website')}</div>
+      {(website?.searchOn ? can('search') || can('seo') : !shared && canEdit()) && (
+        <>
+          <div className="nav-section">{t('Google Search')}</div>
+          {(website?.searchOn ? can('search') : !shared && canEdit()) && (
+            <NavLink to={`${base}/search${keep}`} className="nav-item">
+              <IconSearch /> {t('Search traffic')}
+            </NavLink>
+          )}
+          {(website?.searchOn ? can('seo') : !shared && canEdit()) && (
+            <NavLink to={`${base}/seo${keep}`} className="nav-item">
+              <IconSeo /> {t('SEO improvements')}
+            </NavLink>
+          )}
+        </>
       )}
-      {(website?.searchOn ? can('search') : !shared && canEdit()) && (
-        <NavLink to={`${base}/search${keep}`} className="nav-item">
-          <IconSearch /> {t('Google Search')}
-        </NavLink>
+      {(!shared || (website?.uptimeOn && can('uptime')) || (website?.speedOn && can('performance'))) && (
+        <div className="nav-section">{t('Website')}</div>
       )}
       {website?.uptimeOn && can('uptime') && (
         <NavLink to={`${base}/uptime${keep}`} className="nav-item">
@@ -348,6 +359,7 @@ export function App() {
         <Route path="uptime" element={<Uptime />} />
         <Route path="performance" element={<Performance />} />
         <Route path="search" element={<SearchReport />} />
+        <Route path="seo" element={<SeoImprovements />} />
       </Route>
       <Route element={<Shell />}>
         <Route index element={<Navigate to="/overview" replace />} />
@@ -375,6 +387,7 @@ export function App() {
           <Route path="sessions/:sessionId" element={<Sessions />} />
           <Route path="realtime" element={<Realtime />} />
           <Route path="search" element={<SearchReport />} />
+          <Route path="seo" element={<SeoImprovements />} />
         </Route>
         <Route path="/settings" element={<SettingsLayout />}>
           <Route index element={<SettingsHome />} />

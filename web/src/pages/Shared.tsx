@@ -85,7 +85,7 @@ function SharedPage({ websiteId, base }: { websiteId: string; base: string }) {
     (!(w.sharePages ?? DEFAULT_SHARE_PAGES).includes(page) ||
       (page === 'uptime' && !w.uptimeOn) ||
       (page === 'performance' && !w.speedOn) ||
-      (page === 'search' && !w.searchOn));
+      ((page === 'search' || page === 'seo') && !w.searchOn));
   if (hidden) return <Navigate to={`${base}${search}`} replace />;
   return <WebsiteLayout />;
 }

@@ -64,9 +64,9 @@ export function WebsiteLayout() {
             </span>
           )}
           <div className="header-controls">
-            {/* Google's data cannot be filtered by rustytracking's fields. */}
-            {!location.pathname.endsWith('/search') && <FilterButton websiteId={websiteId} />}
-            {!location.pathname.endsWith('/realtime') && <DateRangePicker websiteId={websiteId} />}
+            {/* Google's data cannot be filtered by rustytracking's fields; SEO improvements use fixed windows. */}
+            {!location.pathname.endsWith('/search') && !location.pathname.endsWith('/seo') && <FilterButton websiteId={websiteId} />}
+            {!location.pathname.endsWith('/realtime') && !location.pathname.endsWith('/seo') && <DateRangePicker websiteId={websiteId} />}
           </div>
         </div>
         <div className="header-chips">

@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 
 use crate::error::AppError;
 
-const SCHEMA_VERSION: i64 = 10;
+const SCHEMA_VERSION: i64 = 11;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS user (
@@ -325,6 +325,33 @@ CREATE TABLE IF NOT EXISTS gsc_index (
 ) WITHOUT ROWID;
 "#;
 
+/// v11: SEO improvement actions & history (done / dismissed opportunities and manual changes)
+/// with frozen 28-day before/after snapshots so results never drift with seasonality.
+const SCHEMA_V11: &str = r#"
+CREATE TABLE IF NOT EXISTS gsc_action (
+  id INTEGER PRIMARY KEY,
+  website_id INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'done',
+  kind TEXT NOT NULL,
+  query TEXT,
+  page TEXT,
+  note TEXT,
+  acted_date TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  base_days INTEGER NOT NULL DEFAULT 0,
+  base_clicks INTEGER NOT NULL DEFAULT 0,
+  base_impressions INTEGER NOT NULL DEFAULT 0,
+  base_position REAL NOT NULL DEFAULT 0,
+  base_conversions INTEGER,
+  after_frozen INTEGER NOT NULL DEFAULT 0,
+  after_clicks INTEGER,
+  after_impressions INTEGER,
+  after_position REAL,
+  after_conversions INTEGER
+);
+CREATE INDEX IF NOT EXISTS gsc_action_website ON gsc_action(website_id, acted_date DESC);
+"#;
+
 /// Live collection already drops them; Umami stored them, so imported data has them.
 pub const CLEAR_SELF_REFERRERS: &str = r#"
 UPDATE website_event SET referrer_domain = NULL
@@ -371,6 +398,9 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     }
     if version < 10 {
         conn.execute_batch(SCHEMA_V10)?;
+    }
+    if version < 11 {
+        conn.execute_batch(SCHEMA_V11)?;
     }
     if version < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;

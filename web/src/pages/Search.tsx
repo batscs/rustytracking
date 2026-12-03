@@ -1,7 +1,7 @@
-import { ReactNode, useMemo, useState } from 'react';
+import { FormEvent, ReactNode, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { canEdit, isShared, useApi } from '../api';
-import { SearchChart } from '../components/charts';
+import { canEdit, del, isShared, post, useApi } from '../api';
+import { SearchChart, SearchChartAction } from '../components/charts';
 import { DateRangePicker } from '../components/controls';
 import { MetricsBar, Metric } from '../components/metrics';
 import { SortHeader, compareBy } from '../components/Sort';
@@ -17,8 +17,11 @@ import { locale, t } from '../i18n';
 
 type Totals = { clicks: number; impressions: number; ctr: number; position: number };
 
+export type OpportunityKind = 'nearTop' | 'snippet' | 'drop' | 'cannibal' | 'bounce' | 'index';
+type ActionKind = OpportunityKind | 'manual';
+
 export type Opportunity = {
-  kind: 'nearTop' | 'snippet' | 'drop' | 'cannibal' | 'bounce' | 'index';
+  kind: OpportunityKind;
   query?: string;
   page?: string | null;
   position?: number;
@@ -39,8 +42,40 @@ export type Opportunity = {
   conversions?: number;
   verdict?: string;
   coverage?: string | null;
+  lastAction?: { actedDate: string; note?: string | null };
   website?: { id: string; name: string };
 };
+
+type Snapshot = {
+  days: number;
+  clicks: number;
+  rawClicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+  conversions?: number;
+};
+
+type SeoActionItem = {
+  id: number;
+  status: 'done' | 'dismissed';
+  kind: ActionKind;
+  query?: string | null;
+  page?: string | null;
+  note?: string | null;
+  actedDate: string;
+  createdAt: string;
+  phase?: 'waiting' | 'measuring' | 'complete';
+  daysMeasured?: number;
+  afterStart?: string;
+  afterEnd?: string;
+  before?: Snapshot;
+  after?: Snapshot;
+  current?: Snapshot;
+  deltaClicks?: number;
+};
+
+type RiseItem = { query: string; into: number; position: number; prevPosition: number; clicks: number; prevClicks: number };
 
 type QueryRow = Totals & { query: string; page: string | null; prevPosition?: number; prevClicks?: number };
 type PageRow = Totals & { page: string; visitors?: number; visits?: number; bounceRate?: number; duration?: number; conversions?: number };
@@ -60,28 +95,47 @@ type Report = {
   googleVisitors?: number;
   conversions?: number | null;
   series?: { date: string; clicks: number; impressions: number; position: number }[];
+  actions?: SearchChartAction[];
   queries?: QueryRow[];
   pages?: PageRow[];
   countries?: DimRow[];
   devices?: DimRow[];
-  opportunities?: Opportunity[];
-  rises?: { query: string; into: number; position: number; prevPosition: number; clicks: number; prevClicks: number }[];
   indexChecked?: number;
   notIndexed?: number;
   index?: { page: string; verdict: string; coverage: string | null; visitors: number; intended?: boolean }[];
 };
 
+type SeoData = {
+  connected: boolean;
+  configured: boolean;
+  property?: string;
+  syncedAt?: string | null;
+  dataUntil?: string | null;
+  inspectedAt?: string | null;
+  error?: string | null;
+  windowDays?: number;
+  firstDate?: string;
+  opportunities: Opportunity[];
+  rises: RiseItem[];
+  history: SeoActionItem[];
+};
+
 const dec = (n: number, d = 1) => n.toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
 const pct = (n: number) => `${(n * 100).toLocaleString(locale(), { maximumFractionDigits: n < 0.1 ? 1 : 0 })} %`;
 const fmtDay = (d?: string | null) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) : '–');
+const fmtDate = (d?: string | null) =>
+  d ? new Date(`${d}T12:00:00`).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' }) : '–';
+const todayIso = () => new Date().toISOString().slice(0, 10);
 
 function Pos({ value }: { value: number }) {
+  if (!value) return <span className="muted">–</span>;
   const cls = value <= 3 ? 'top' : value <= 10 ? 'first' : 'later';
   return <span className={`pos-badge ${cls}`}>{dec(value)}</span>;
 }
 
 function PosChange({ now, before }: { now: number; before?: number }) {
   if (before === undefined) return <span className="tag-new">{t('new')}</span>;
+  if (!now || !before) return <span className="muted">–</span>;
   const diff = before - now;
   if (Math.abs(diff) < 0.1) return <span className="muted">–</span>;
   return (
@@ -102,20 +156,22 @@ function totalsToMetrics(cur: Totals, prev: Totals | undefined, extra: Metric[] 
 }
 
 // ---------------------------------------------------------------------------
-// Opportunities
+// Opportunities & Action forms
 // ---------------------------------------------------------------------------
 
-const KIND: Record<Opportunity['kind'], { label: string; tone: 'up' | 'warn' | 'bad' }> = {
+const KIND: Record<ActionKind, { label: string; tone: 'up' | 'warn' | 'bad' }> = {
   nearTop: { label: 'Close to the top 3', tone: 'up' },
   snippet: { label: 'Good position, few clicks', tone: 'warn' },
   drop: { label: 'Losing ground', tone: 'bad' },
   cannibal: { label: 'Pages competing', tone: 'warn' },
   bounce: { label: 'Ranks, but visitors leave', tone: 'bad' },
   index: { label: "Not in Google's index", tone: 'bad' },
+  manual: { label: 'Manual change', tone: 'up' },
 };
 
 /** Position 10+ means page 2: the first step is page 1, not the top 3. */
-const kindLabel = (o: Opportunity) => (o.kind === 'nearTop' && (o.position ?? 0) > 10 ? 'Almost on page 1' : KIND[o.kind].label);
+const kindLabel = (o: { kind: ActionKind; position?: number }) =>
+  o.kind === 'nearTop' && (o.position ?? 0) > 10 ? 'Almost on page 1' : KIND[o.kind].label;
 
 const COVERAGE: Record<string, string> = {
   FAIL: 'Not indexed',
@@ -162,7 +218,7 @@ function opportunityText(o: Opportunity): { big: ReactNode; unit: string; text: 
       return {
         big: `−${Math.abs(change)} %`,
         unit: t('clicks'),
-        text: t('Position {from} → {to}, clicks {before} → {now} compared with the previous period.', {
+        text: t('Position {from} → {to}, clicks {before} → {now} compared with the previous 14 days.', {
           from: dec(o.prevPosition ?? 0),
           to: dec(o.position ?? 0),
           before: formatNumber(o.prevClicks ?? 0),
@@ -199,10 +255,32 @@ function opportunityText(o: Opportunity): { big: ReactNode; unit: string; text: 
   }
 }
 
-export function OpportunityCard({ o }: { o: Opportunity }) {
+export function OpportunityCard({
+  o,
+  onAct,
+}: {
+  o: Opportunity;
+  onAct?: (status: 'done' | 'dismissed', note: string, actedDate: string) => Promise<void>;
+}) {
   const k = KIND[o.kind];
   const x = opportunityText(o);
   const subject = o.query ?? o.page ?? '';
+  const [mode, setMode] = useState<'done' | 'dismissed' | null>(null);
+  const [note, setNote] = useState('');
+  const [date, setDate] = useState(todayIso);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!onAct || !mode) return;
+    setBusy(true);
+    try {
+      await onAct(mode, note, date);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="opp-card">
       <div className={`opp-kind ${k.tone}`}>
@@ -219,7 +297,43 @@ export function OpportunityCard({ o }: { o: Opportunity }) {
       </div>
       <p>{x.text}</p>
       {x.extra && <p className="opp-extra">{x.extra}</p>}
+      {o.lastAction && (
+        <p className="opp-prev-attempt">
+          {t('Previously edited on {date} — still needs attention.', { date: fmtDate(o.lastAction.actedDate) })}
+          {o.lastAction.note && <span className="muted"> ({o.lastAction.note})</span>}
+        </p>
+      )}
       <div className="opp-todo">{x.todo}</div>
+      {onAct && !mode && (
+        <div className="opp-actions">
+          <button type="button" className="button small" onClick={() => setMode('done')}>
+            {t('Mark as done')}
+          </button>
+          <button type="button" className="button small ghost" onClick={() => setMode('dismissed')}>
+            {t('Dismiss')}
+          </button>
+        </div>
+      )}
+      {onAct && mode && (
+        <form className="opp-action-form" onSubmit={submit}>
+          <input
+            value={note}
+            onChange={e => setNote(e.target.value)}
+            placeholder={mode === 'done' ? t('What was changed? (optional)') : t('Reason (optional)')}
+            autoFocus
+            maxLength={500}
+          />
+          <div className="opp-action-row">
+            {mode === 'done' && <input type="date" value={date} max={todayIso()} onChange={e => setDate(e.target.value)} aria-label={t('Date')} />}
+            <button type="submit" className="button small primary" disabled={busy}>
+              {mode === 'done' ? t('Save') : t('Dismiss')}
+            </button>
+            <button type="button" className="button small ghost" onClick={() => setMode(null)} disabled={busy}>
+              {t('Cancel')}
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }
@@ -403,7 +517,7 @@ function SearchTables({ data }: { data: Report }) {
 }
 
 // ---------------------------------------------------------------------------
-// Website page
+// Search traffic page (/websites/:id/search)
 // ---------------------------------------------------------------------------
 
 function NotConnected({ configured, websiteId }: { configured: boolean; websiteId?: string }) {
@@ -443,11 +557,11 @@ function fillDays(r: Report) {
 }
 
 export function SearchReport() {
-  const { websiteId = '' } = useParams();
+  const { websiteId = '', shareId } = useParams();
+  const { search } = useLocation();
   const { query } = useDashboard(websiteId);
   const { data, error } = useApi<Report>(`/websites/${websiteId}/search`, { startAt: query.startAt, endAt: query.endAt, timezone: query.timezone });
   const chart = useMemo(() => (data ? fillDays(data) : null), [data]);
-  const [allOpps, setAllOpps] = useState(false);
 
   if (error) return <div className="page"><ErrorMessage error={error} /></div>;
   if (!data) return <Loading />;
@@ -456,7 +570,8 @@ export function SearchReport() {
   const waiting = !data.syncedAt && !data.error;
   const extra: Metric[] = [{ label: t('Visitors from Google'), value: data.googleVisitors ?? 0 }];
   if (data.conversions !== null && data.conversions !== undefined) extra.push({ label: t('Conversions from Google'), value: data.conversions });
-  const opps = data.opportunities ?? [];
+  const actions = data.actions ?? [];
+  const seoPath = shareId ? `/dashboard/${shareId}/${websiteId}/seo${search}` : `/websites/${websiteId}/seo${search}`;
 
   return (
     <div className="page search-page">
@@ -476,42 +591,15 @@ export function SearchReport() {
           <MetricsBar metrics={totalsToMetrics(data.totals!, data.prev, extra)} />
           <section className="panel">
             <h2 className="panel-title">{t('Clicks and impressions from Google search')}</h2>
-            {chart && <SearchChart days={chart.days} clicks={chart.clicks} impressions={chart.impressions} />}
-          </section>
-
-          <section className="panel">
-            <div className="panel-head">
-              <h2 className="panel-title">{t('Opportunities')}</h2>
-              <span className="muted small">{t('Found automatically in Google’s numbers and this site’s visits, biggest effect first. Estimates per month.')}</span>
-            </div>
-            {opps.length === 0 ? (
-              <Empty>{t('Nothing stands out in this period.')}</Empty>
-            ) : (
-              <>
-                <div className="opp-grid">
-                  {opps.slice(0, allOpps ? 12 : 3).map((o, i) => (
-                    <OpportunityCard key={`${o.kind}-${o.query ?? o.page}-${i}`} o={o} />
-                  ))}
-                </div>
-                {opps.length > 3 && (
-                  <button className="button small opp-more" onClick={() => setAllOpps(!allOpps)}>
-                    {allOpps ? t('Show fewer') : t('Show all {n} opportunities', { n: Math.min(opps.length, 12) })}
-                  </button>
-                )}
-              </>
-            )}
-            {(data.rises ?? []).length > 0 && (
-              <div className="rises">
-                <h3>{t('Moving up')}</h3>
-                <ul>
-                  {data.rises!.map(r => (
-                    <li key={r.query}>
-                      <code>{r.query}</code> {t('now in the top {n}', { n: r.into })}: {dec(r.prevPosition)} → {dec(r.position)}
-                      <span className="muted"> · {t('{n} clicks', { n: formatNumber(r.clicks) })}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+            {chart && <SearchChart days={chart.days} clicks={chart.clicks} impressions={chart.impressions} actions={actions} />}
+            {actions.length > 0 && !isShared() && (
+              <p className="muted small table-note">
+                <span className="seo-marker-diamond" aria-hidden />{' '}
+                {actions.length === 1
+                  ? t('1 logged SEO change in this period.')
+                  : t('{n} logged SEO changes in this period.', { n: actions.length })}{' '}
+                <Link to={seoPath}>{t('View before/after in SEO improvements')}</Link>
+              </p>
             )}
           </section>
 
@@ -523,7 +611,432 @@ export function SearchReport() {
 }
 
 // ---------------------------------------------------------------------------
-// All websites
+// SEO improvements & before/after history page (/websites/:id/seo)
+// ---------------------------------------------------------------------------
+
+function DeltaBadge({ before, after }: { before: number; after: number }) {
+  const diff = after - before;
+  if (diff === 0) return <span className="muted">±0</span>;
+  return (
+    <span className={`metric-change ${diff > 0 ? 'up' : 'down'}`}>
+      {diff > 0 ? '+' : '−'}
+      {formatNumber(Math.abs(diff))}
+    </span>
+  );
+}
+
+function HistoryRow({
+  item,
+  editable,
+  onSave,
+  onDelete,
+}: {
+  item: SeoActionItem;
+  editable: boolean;
+  onSave: (id: number, body: { note?: string; actedDate?: string; status?: string }) => Promise<void>;
+  onDelete: (id: number) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [note, setNote] = useState(item.note ?? '');
+  const [date, setDate] = useState(item.actedDate);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await onSave(item.id, { note, actedDate: date !== item.actedDate ? date : undefined });
+      setEditing(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const b = item.before;
+  const a = item.after;
+  const k = KIND[item.kind] ?? KIND.manual;
+
+  return (
+    <div className="seo-history-item">
+      <div className="seo-history-main">
+        <div className="seo-history-head">
+          <span className="seo-history-date">{fmtDate(item.actedDate)}</span>
+          <span className={`opp-kind ${k.tone}`}>{t(k.label)}</span>
+          {item.phase === 'waiting' && (
+            <span className="seo-phase waiting">
+              {t('Waiting for Google data · starts {date}', { date: fmtDay(item.afterStart) })}
+            </span>
+          )}
+          {item.phase === 'measuring' && (
+            <span className="seo-phase measuring">
+              {t('Measuring · day {n} of 28', { n: item.daysMeasured ?? 0 })}
+            </span>
+          )}
+          {item.phase === 'complete' && <span className="seo-phase complete">{t('28-day result')}</span>}
+          {editable && !editing && (
+            <span className="seo-history-tools">
+              <button type="button" className="link-btn muted small" onClick={() => setEditing(true)}>
+                {t('Edit')}
+              </button>
+              <button
+                type="button"
+                className="link-btn muted small"
+                onClick={() => {
+                  if (confirm(t('Delete this entry from the history?'))) onDelete(item.id);
+                }}
+              >
+                {t('Delete')}
+              </button>
+            </span>
+          )}
+        </div>
+
+        <div className="seo-history-target">
+          {item.query && <code className="opp-subject">{item.query}</code>}
+          {item.page && <span className="muted small">{item.page}</span>}
+        </div>
+
+        {editing ? (
+          <form className="seo-edit-form" onSubmit={submit}>
+            <input value={note} onChange={e => setNote(e.target.value)} placeholder={t('What was changed?')} maxLength={500} autoFocus />
+            <input type="date" value={date} max={todayIso()} onChange={e => setDate(e.target.value)} aria-label={t('Date')} />
+            <button type="submit" className="button small primary" disabled={busy}>
+              {t('Save')}
+            </button>
+            <button type="button" className="button small ghost" onClick={() => setEditing(false)} disabled={busy}>
+              {t('Cancel')}
+            </button>
+          </form>
+        ) : item.note ? (
+          <p className="seo-history-note">{item.note}</p>
+        ) : null}
+      </div>
+
+      {b && (
+        <div className="seo-compare">
+          <div className="seo-compare-grid">
+            <div className="seo-stat">
+              <div className="seo-stat-label">{t('Clicks / 28d')}</div>
+              <div className="seo-stat-val">
+                <span>{formatNumber(b.clicks)}</span>
+                {a ? (
+                  <>
+                    <span className="muted">→</span>
+                    <b>{formatNumber(a.clicks)}</b>
+                    <DeltaBadge before={b.clicks} after={a.clicks} />
+                  </>
+                ) : (
+                  <span className="muted small">({t('before')})</span>
+                )}
+              </div>
+            </div>
+            <div className="seo-stat">
+              <div className="seo-stat-label">{t('Click rate')}</div>
+              <div className="seo-stat-val">
+                <span>{pct(b.ctr)}</span>
+                {a && (
+                  <>
+                    <span className="muted">→</span>
+                    <b>{pct(a.ctr)}</b>
+                  </>
+                )}
+              </div>
+            </div>
+            <div className="seo-stat">
+              <div className="seo-stat-label">{t('Ø position')}</div>
+              <div className="seo-stat-val">
+                <Pos value={b.position} />
+                {a && (
+                  <>
+                    <span className="muted">→</span>
+                    <Pos value={a.position} />
+                    <PosChange now={a.position} before={b.position} />
+                  </>
+                )}
+              </div>
+            </div>
+            <div className="seo-stat">
+              <div className="seo-stat-label">{t('Impressions')}</div>
+              <div className="seo-stat-val">
+                <span>{formatNumber(b.impressions)}</span>
+                {a && (
+                  <>
+                    <span className="muted">→</span>
+                    <b>{formatNumber(a.impressions)}</b>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+          {item.current && (
+            <div className="seo-current muted small">
+              {t('Today (last 28d): {clicks} clicks · {ctr} click rate · position {pos}', {
+                clicks: formatNumber(item.current.clicks),
+                ctr: pct(item.current.ctr),
+                pos: item.current.impressions ? dec(item.current.position) : '–',
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SeoImprovements() {
+  const { websiteId = '' } = useParams();
+  const { data, error, reload } = useApi<SeoData>(`/websites/${websiteId}/seo`);
+  const [allOpps, setAllOpps] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
+  const [logQuery, setLogQuery] = useState('');
+  const [logPage, setLogPage] = useState('');
+  const [logNote, setLogNote] = useState('');
+  const [logDate, setLogDate] = useState(todayIso);
+  const [logBusy, setLogBusy] = useState(false);
+  const [logErr, setLogErr] = useState<string | null>(null);
+  const [histTab, setHistTab] = useState<'done' | 'dismissed'>('done');
+
+  if (error) return <div className="page"><ErrorMessage error={error} /></div>;
+  if (!data) return <Loading />;
+  if (!data.connected) return <div className="page"><NotConnected configured={data.configured} websiteId={websiteId} /></div>;
+
+  const editable = canEdit();
+  const waiting = !data.syncedAt && !data.error;
+  const opps = data.opportunities ?? [];
+  const doneList = (data.history ?? []).filter(h => h.status === 'done');
+  const dismissedList = (data.history ?? []).filter(h => h.status === 'dismissed');
+  const potential = opps.reduce((s, o) => s + o.gain, 0);
+  const measuredItems = doneList.filter(h => h.deltaClicks !== undefined);
+  const netDelta = measuredItems.reduce((s, h) => s + (h.deltaClicks ?? 0), 0);
+
+  const actOnCard = async (o: Opportunity, status: 'done' | 'dismissed', note: string, actedDate: string) => {
+    await post(`/websites/${websiteId}/seo/actions`, {
+      status,
+      kind: o.kind,
+      query: o.query ?? null,
+      page: o.page ?? null,
+      note: note.trim() || null,
+      actedDate,
+    });
+    await reload(true);
+  };
+
+  const submitManual = async (e: FormEvent) => {
+    e.preventDefault();
+    setLogErr(null);
+    if (!logQuery.trim() && !logPage.trim()) {
+      setLogErr(t('Enter a search term or a page path.'));
+      return;
+    }
+    setLogBusy(true);
+    try {
+      await post(`/websites/${websiteId}/seo/actions`, {
+        status: 'done',
+        kind: 'manual',
+        query: logQuery.trim() || null,
+        page: logPage.trim() || null,
+        note: logNote.trim() || null,
+        actedDate: logDate,
+      });
+      setLogQuery('');
+      setLogPage('');
+      setLogNote('');
+      setLogOpen(false);
+      await reload(true);
+    } catch (err) {
+      setLogErr(t((err as Error).message));
+    } finally {
+      setLogBusy(false);
+    }
+  };
+
+  const updateItem = async (id: number, body: { note?: string; actedDate?: string; status?: string }) => {
+    await post(`/websites/${websiteId}/seo/actions/${id}`, body);
+    await reload(true);
+  };
+
+  const removeItem = async (id: number) => {
+    await del(`/websites/${websiteId}/seo/actions/${id}`);
+    await reload(true);
+  };
+
+  return (
+    <div className="page search-page">
+      <div className="search-meta muted small">
+        <span className={`dot ${data.error ? 'bad' : 'ok'}`} />
+        {data.property?.replace(/^sc-domain:/, '')}
+        {data.dataUntil && <> · {t('Google data until {date}', { date: fmtDay(data.dataUntil) })}</>}
+        <span className="search-meta-note">
+          {t('Evaluated across fixed windows (last 28 days, 14-day trend and 7-day check) so switching report dates does not skew recommendations.')}
+        </span>
+      </div>
+      {data.error && <div className="error-message">{t('Last sync failed: {error}', { error: data.error })}</div>}
+      {waiting ? (
+        <section className="panel">
+          <Empty>{t('The first sync with Google is running. Depending on the size of the website this takes a few minutes.')}</Empty>
+        </section>
+      ) : (
+        <>
+          <MetricsBar
+            metrics={[
+              { label: t('Open opportunities'), value: opps.length },
+              { label: t('Estimated potential'), value: potential, format: n => (n > 0 ? `+${formatNumber(n)} / ${t('mo')}` : '0') },
+              { label: t('Implemented'), value: doneList.length },
+              {
+                label: t('Measured 28d effect'),
+                value: netDelta,
+                format: n => (measuredItems.length === 0 ? '–' : `${n >= 0 ? '+' : '−'}${formatNumber(Math.abs(n))} / ${t('mo')}`),
+              },
+            ]}
+          />
+
+          <section className="panel">
+            <div className="panel-head">
+              <h2 className="panel-title">{t('Opportunities')}</h2>
+              <span className="muted small">
+                {t('Found automatically in Google’s numbers and this site’s visits, biggest effect first. Brand searches at top positions are filtered out.')}
+              </span>
+            </div>
+            {opps.length === 0 ? (
+              <Empty>{t('No open SEO opportunities right now.')}</Empty>
+            ) : (
+              <>
+                <div className="opp-grid">
+                  {opps.slice(0, allOpps ? 24 : 6).map((o, i) => (
+                    <OpportunityCard
+                      key={`${o.kind}-${o.query ?? o.page}-${i}`}
+                      o={o}
+                      onAct={editable ? (status, note, d) => actOnCard(o, status, note, d) : undefined}
+                    />
+                  ))}
+                </div>
+                {opps.length > 6 && (
+                  <button className="button small opp-more" onClick={() => setAllOpps(!allOpps)}>
+                    {allOpps ? t('Show fewer') : t('Show all {n} opportunities', { n: Math.min(opps.length, 24) })}
+                  </button>
+                )}
+              </>
+            )}
+            {(data.rises ?? []).length > 0 && (
+              <div className="rises">
+                <h3>{t('Moving up')}</h3>
+                <ul>
+                  {data.rises.map(r => (
+                    <li key={r.query}>
+                      <code>{r.query}</code> {t('now in the top {n}', { n: r.into })}: {dec(r.prevPosition)} → {dec(r.position)}
+                      <span className="muted"> · {t('{n} clicks', { n: formatNumber(r.clicks) })}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+
+          <section className="panel">
+            <div className="panel-head seo-history-header">
+              <div>
+                <h2 className="panel-title">{t('Change history')}</h2>
+                <p className="muted small seo-history-sub">
+                  {t('Compares the 28 days before each change with the 28 days after a 3-day crawl buffer, then locks the result so seasonality never distorts it.')}
+                </p>
+              </div>
+              {editable && !logOpen && (
+                <button type="button" className="button small" onClick={() => setLogOpen(true)}>
+                  + {t('Log change')}
+                </button>
+              )}
+            </div>
+
+            {editable && logOpen && (
+              <form className="seo-log-form" onSubmit={submitManual}>
+                <div className="seo-log-fields">
+                  <label>
+                    {t('Search term')}
+                    <input value={logQuery} onChange={e => setLogQuery(e.target.value)} placeholder={t('e.g. lunch menu (optional)')} />
+                  </label>
+                  <label>
+                    {t('Page')}
+                    <input value={logPage} onChange={e => setLogPage(e.target.value)} placeholder={t('e.g. /menu (optional)')} />
+                  </label>
+                  <label>
+                    {t('Date')}
+                    <input type="date" value={logDate} max={todayIso()} onChange={e => setLogDate(e.target.value)} />
+                  </label>
+                </div>
+                <label className="seo-log-note">
+                  {t('What was changed?')}
+                  <input
+                    value={logNote}
+                    onChange={e => setLogNote(e.target.value)}
+                    placeholder={t('e.g. Rewrote title & H1, added internal link from homepage')}
+                    maxLength={500}
+                  />
+                </label>
+                {logErr && <div className="error-message">{logErr}</div>}
+                <div className="opp-action-row">
+                  <button type="submit" className="button small primary" disabled={logBusy}>
+                    {t('Save')}
+                  </button>
+                  <button type="button" className="button small ghost" onClick={() => setLogOpen(false)} disabled={logBusy}>
+                    {t('Cancel')}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {dismissedList.length > 0 && (
+              <Tabs
+                tabs={[
+                  { id: 'done' as const, label: `${t('Implemented')} (${doneList.length})` },
+                  { id: 'dismissed' as const, label: `${t('Dismissed')} (${dismissedList.length})` },
+                ]}
+                value={histTab}
+                onChange={setHistTab}
+              />
+            )}
+
+            {(histTab === 'done' || dismissedList.length === 0) &&
+              (doneList.length === 0 ? (
+                <Empty>{t('No changes logged yet. Mark an opportunity above as done or log an edit to track its 28-day effect.')}</Empty>
+              ) : (
+                <div className="seo-history-list">
+                  {doneList.map(item => (
+                    <HistoryRow key={item.id} item={item} editable={editable} onSave={updateItem} onDelete={removeItem} />
+                  ))}
+                </div>
+              ))}
+
+            {histTab === 'dismissed' && dismissedList.length > 0 && (
+              <div className="seo-history-list">
+                {dismissedList.map(item => (
+                  <div key={item.id} className="seo-dismissed-row">
+                    <div>
+                      <span className="muted small">{fmtDate(item.actedDate)} · </span>
+                      <span className={`opp-kind ${(KIND[item.kind] ?? KIND.manual).tone}`}>{t((KIND[item.kind] ?? KIND.manual).label)}</span>
+                      <div className="seo-history-target">
+                        {item.query && <code className="opp-subject">{item.query}</code>}
+                        {item.page && <span className="muted small">{item.page}</span>}
+                      </div>
+                      {item.note && <p className="seo-history-note">{item.note}</p>}
+                    </div>
+                    {editable && (
+                      <button type="button" className="button small" onClick={() => removeItem(item.id)}>
+                        {t('Restore')}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// All websites (/search)
 // ---------------------------------------------------------------------------
 
 type OverviewData = {
@@ -648,7 +1161,7 @@ export function SearchOverview() {
                         <td className="num">{s.totals.impressions ? <Pos value={s.totals.position} /> : '–'}</td>
                         <td>{s.topQuery ?? <span className="muted">–</span>}</td>
                         <td className="num">
-                          {s.opportunities}
+                          <Link to={`/websites/${s.id}/seo`}>{s.opportunities}</Link>
                           {s.gain > 0 && <span className="muted small"> · +{formatLongNumber(s.gain)}</span>}
                         </td>
                         <td className={`num${s.notIndexed ? ' text-danger' : ''}`}>{s.notIndexed || '–'}</td>
@@ -687,7 +1200,7 @@ export function SearchOverview() {
                 <ul className="change-feed">
                   {data.changes.map((c, i) => (
                     <li key={i} className={c.type === 'rise' ? 'good' : 'bad'}>
-                      <Link to={`/websites/${c.website.id}/search${search}`}>
+                      <Link to={`/websites/${c.website.id}/seo`}>
                         <b>{c.website.name}</b>
                       </Link>{' '}
                       {changeText(c)}
@@ -699,7 +1212,7 @@ export function SearchOverview() {
             <section className="panel">
               <h2 className="panel-title">{t('Biggest opportunities')}</h2>
               {data.opportunities.length === 0 ? (
-                <Empty>{t('Nothing stands out in this period.')}</Empty>
+                <Empty>{t('No open SEO opportunities right now.')}</Empty>
               ) : (
                 <div className="table-wrap">
                   <table className="table search-table">
@@ -716,7 +1229,7 @@ export function SearchOverview() {
                         <tr key={i}>
                           <td className="wrap">{o.query ?? o.page}</td>
                           <td>
-                            <Link to={`/websites/${o.website?.id}/search${search}`}>{o.website?.name}</Link>
+                            <Link to={`/websites/${o.website?.id}/seo`}>{o.website?.name}</Link>
                           </td>
                           <td className="muted">{t(kindLabel(o))}</td>
                           <td className="num">+{formatNumber(o.gain)}</td>

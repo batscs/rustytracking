@@ -1,6 +1,8 @@
 // Google Search Console: search page, overview and settings.
 export default {
   'Google Search': 'Google-Suche',
+  'Search traffic': 'Suchverkehr',
+  'SEO improvements': 'SEO-Potenziale',
   Google: 'Google',
   'Search terms': 'Suchbegriffe',
   'Search term': 'Suchbegriff',
@@ -32,6 +34,52 @@ export default {
   'usually on purpose': 'meist gewollt',
   '1 website': '1 Website',
   '{n} websites': '{n} Websites',
+  mo: 'Mon.',
+  Date: 'Datum',
+  Edit: 'Bearbeiten',
+  Delete: 'Löschen',
+  Cancel: 'Abbrechen',
+  Restore: 'Wiederherstellen',
+  before: 'davor',
+
+  // Website page & SEO improvements
+  '1 logged SEO change in this period.': '1 eingetragene SEO-Maßnahme in diesem Zeitraum.',
+  '{n} logged SEO changes in this period.': '{n} eingetragene SEO-Maßnahmen in diesem Zeitraum.',
+  'View before/after in SEO improvements': 'Vorher/Nachher unter SEO-Potenziale ansehen',
+  'Evaluated across fixed windows (last 28 days, 14-day trend and 7-day check) so switching report dates does not skew recommendations.':
+    'Ausgewertet über feste Zeitfenster (letzte 28 Tage, 14-Tage-Trend und 7-Tage-Prüfung), damit Zeitraum-Wechsel im Reporting die Empfehlungen nicht verfälschen.',
+  'Open opportunities': 'Offene Chancen',
+  'Estimated potential': 'Geschätztes Potenzial',
+  Implemented: 'Umgesetzt',
+  Dismissed: 'Ignoriert',
+  'Measured 28d effect': 'Gemessene 28-Tage-Wirkung',
+  'Found automatically in Google’s numbers and this site’s visits, biggest effect first. Brand searches at top positions are filtered out.':
+    'Automatisch aus den Google-Zahlen und den Besuchen dieser Website erkannt, größte Wirkung zuerst. Marken-Suchbegriffe auf Top-Positionen werden herausgefiltert.',
+  'No open SEO opportunities right now.': 'Aktuell keine offenen SEO-Chancen.',
+  'Manual change': 'Eigene Maßnahme',
+  'Mark as done': 'Als umgesetzt markieren',
+  Dismiss: 'Ignorieren',
+  'What was changed? (optional)': 'Was wurde umgesetzt? (optional)',
+  'What was changed?': 'Was wurde umgesetzt?',
+  'Reason (optional)': 'Grund (optional)',
+  'Previously edited on {date} — still needs attention.': 'Bereits am {date} bearbeitet — besteht weiterhin.',
+  'Change history': 'Umgesetzte Maßnahmen & Verlauf',
+  'Compares the 28 days before each change with the 28 days after a 3-day crawl buffer, then locks the result so seasonality never distorts it.':
+    'Vergleicht die 28 Tage vor jeder Änderung mit den 28 Tagen nach 3 Tagen Crawl-Puffer und friert das Ergebnis danach ein, damit Saisonalität es später nicht verfälscht.',
+  'Log change': 'Maßnahme eintragen',
+  'e.g. lunch menu (optional)': 'z. B. speisekarte (optional)',
+  'e.g. /menu (optional)': 'z. B. /speisekarte (optional)',
+  'e.g. Rewrote title & H1, added internal link from homepage': 'z. B. Titel & H1 überarbeitet, internen Link von der Startseite gesetzt',
+  'Enter a search term or a page path.': 'Bitte einen Suchbegriff oder einen Seitenpfad angeben.',
+  'No changes logged yet. Mark an opportunity above as done or log an edit to track its 28-day effect.':
+    'Noch keine Maßnahmen eingetragen. Markieren Sie oben eine Chance als umgesetzt oder tragen Sie eine Änderung ein, um die 28-Tage-Wirkung zu messen.',
+  'Waiting for Google data · starts {date}': 'Wartet auf Google-Daten · ab {date}',
+  'Measuring · day {n} of 28': 'Messung läuft · Tag {n} von 28',
+  '28-day result': '28-Tage-Ergebnis',
+  'Delete this entry from the history?': 'Diesen Eintrag aus dem Verlauf löschen?',
+  'Clicks / 28d': 'Klicks / 28T',
+  'Today (last 28d): {clicks} clicks · {ctr} click rate · position {pos}':
+    'Heute (letzte 28T): {clicks} Klicks · {ctr} Klickrate · Position {pos}',
 
   // Website page
   'Google data until {date}': 'Google-Daten bis {date}',
@@ -81,6 +129,8 @@ export default {
     'Seitentitel und Meta-Beschreibung neu schreiben, sodass sie genau das versprechen, wonach gesucht wird.',
   'Position {from} → {to}, clicks {before} → {now} compared with the previous period.':
     'Position {from} → {to}, Klicks {before} → {now} gegenüber dem vorigen Zeitraum.',
+  'Position {from} → {to}, clicks {before} → {now} compared with the previous 14 days.':
+    'Position {from} → {to}, Klicks {before} → {now} gegenüber den 14 Tagen davor.',
   'Check what changed: the page itself, competitors or technical problems. Refresh the content.':
     'Prüfen, was sich geändert hat: die Seite selbst, Konkurrenz oder technische Probleme. Inhalt auffrischen.',
   'Google switches between {pages} for this search. They take impressions from each other.':
@@ -166,5 +216,9 @@ export default {
     'Das ist kein Service-Account-Schlüssel (JSON-Datei mit client_email und private_key).',
   'The key has no client_email.': 'Der Schlüssel enthält keine client_email.',
   'The private key in this file cannot be read.': 'Der private Schlüssel in dieser Datei kann nicht gelesen werden.',
+  'Invalid action status': 'Ungültiger Status',
+  'Invalid opportunity kind': 'Ungültige Art',
+  'A search term or page is required': 'Ein Suchbegriff oder eine Seite ist erforderlich',
+  'Invalid date': 'Ungültiges Datum',
   'Unknown Search Console property': 'Unbekannte Search-Console-Property',
 };

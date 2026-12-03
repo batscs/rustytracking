@@ -87,6 +87,9 @@ pub fn router() -> Router<AppState> {
         .route("/api/websites/{id}/event-data/{event_id}", get(events::event_data))
         // Google Search Console
         .route("/api/websites/{id}/search", get(search::website_report))
+        .route("/api/websites/{id}/seo", get(search::website_seo))
+        .route("/api/websites/{id}/seo/actions", post(search::create_action))
+        .route("/api/websites/{id}/seo/actions/{aid}", post(search::update_action).delete(search::delete_action))
         .route("/api/search/overview", get(search::overview))
         .route("/api/settings/search", get(search::get_settings).post(search::set_settings))
         .route("/api/settings/search/websites/{id}", post(search::set_site))
