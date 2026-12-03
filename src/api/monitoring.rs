@@ -254,13 +254,24 @@ pub async fn pagespeed(State(state): State<AppState>, user: AuthUser, Path(id): 
     let w = website_for(&state, &user, &id)?;
     let (start, end) = range(&q);
     let wid = w.id;
-    let strategy = match q.get("strategy").map(String::as_str) {
-        Some("desktop") => "desktop",
-        _ => "mobile",
-    };
+    let requested = q.get("strategy").cloned();
     let out = state
         .db
         .run(move |conn| {
+            let cfg = conn
+                .query_row("SELECT speed_on, speed_strategy, speed_error FROM monitor WHERE website_id = ?1", [wid], |r| {
+                    Ok((r.get::<_, i64>(0)? != 0, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+                })
+                .optional()?;
+            let strategies: Vec<&str> = match cfg.as_ref().map(|c| c.1.as_str()) {
+                Some("both") => vec!["mobile", "desktop"],
+                Some("desktop") => vec!["desktop"],
+                _ => vec!["mobile"],
+            };
+            let strategy = requested
+                .as_deref()
+                .and_then(|s| strategies.iter().copied().find(|&allowed| allowed == s))
+                .unwrap_or(strategies[0]);
             let row = |r: &rusqlite::Row<'_>| -> rusqlite::Result<Value> {
                 Ok(json!({
                     "t": iso(r.get(0)?),
@@ -287,18 +298,9 @@ pub async fn pagespeed(State(state): State<AppState>, user: AuthUser, Path(id): 
                 let step = history.len().div_ceil(200);
                 history = history.into_iter().step_by(step).collect();
             }
-            let strategies: Vec<String> = conn
-                .prepare("SELECT DISTINCT strategy FROM pagespeed WHERE website_id = ?1")?
-                .query_map([wid], |r| r.get(0))?
-                .collect::<Result<_, _>>()?;
-            let cfg = conn
-                .query_row("SELECT speed_on, speed_error FROM monitor WHERE website_id = ?1", [wid], |r| {
-                    Ok((r.get::<_, i64>(0)? != 0, r.get::<_, Option<String>>(1)?))
-                })
-                .optional()?;
             Ok(json!({
                 "enabled": cfg.as_ref().is_some_and(|c| c.0),
-                "error": cfg.and_then(|c| c.1),
+                "error": cfg.and_then(|c| c.2),
                 "strategy": strategy,
                 "strategies": strategies,
                 "latest": latest,

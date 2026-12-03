@@ -58,7 +58,7 @@ export function WebsiteLayout() {
             )}
           </Dropdown>
           )}
-          {active && (
+          {active && active.visitors > 0 && (
             <span className="active-badge">
               <span className="pulse" /> {t('{n} online', { n: formatNumber(active.visitors) })}
             </span>

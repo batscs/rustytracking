@@ -1742,6 +1742,34 @@ body::after {
   height: 22px;
 }
 
+/* Light theme sidebar: crisp contrast on the warm stone rail */
+:root[data-theme='light'] .sidebar .nav-section {
+  color: #5c544d;
+  font-weight: 600;
+}
+:root[data-theme='light'] .sidebar .nav-item,
+:root[data-theme='light'] .sidebar .side-back {
+  color: #3d3630;
+  font-weight: 500;
+}
+:root[data-theme='light'] .sidebar .nav-item:hover,
+:root[data-theme='light'] .sidebar .side-back:hover,
+:root[data-theme='light'] .sidebar .side-user:hover,
+:root[data-theme='light'] .sidebar .side-user.open {
+  color: #181412;
+  background: rgba(31, 28, 26, 0.065);
+}
+:root[data-theme='light'] .sidebar .nav-item.active {
+  color: #181412;
+  font-weight: 600;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(31, 24, 18, 0.09), 0 0 0 1px rgba(31, 24, 18, 0.08);
+}
+:root[data-theme='light'] .sidebar .side-user-avatar {
+  background: rgba(31, 28, 26, 0.08);
+  color: #3d3630;
+}
+
 /* Content surface */
 .surface {
   border-radius: 12px;

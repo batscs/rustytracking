@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { canEdit, post, useApi } from '../api';
 import { MetricsBar } from '../components/metrics';
@@ -299,7 +299,10 @@ function Sparkline({ values }: { values: (number | null)[] }) {
 export function Performance() {
   const { websiteId = '' } = useParams();
   const { query } = useDashboard(websiteId);
-  const [strategy, setStrategy] = useState<'mobile' | 'desktop'>('mobile');
+  const [strategy, setStrategy] = useState<'mobile' | 'desktop' | undefined>(undefined);
+  useEffect(() => {
+    setStrategy(undefined);
+  }, [websiteId]);
   const { data, reload } = useApi<SpeedData>(`/websites/${websiteId}/pagespeed`, { startAt: query.startAt, endAt: query.endAt, strategy });
   const [queued, setQueued] = useState(false);
 
@@ -315,22 +318,23 @@ export function Performance() {
     }, 45_000);
   };
   const latest = data.latest;
-  const curves = strategy === 'desktop' ? 'desktop' : 'mobile';
+  const activeStrategy: 'mobile' | 'desktop' = data.strategy === 'desktop' ? 'desktop' : 'mobile';
+  const curves = activeStrategy;
 
   return (
     <div className="page">
       <div className="monitor-status">
-        {data.strategies.length > 1 || data.strategies.includes('desktop') ? (
+        {data.strategies.length > 1 ? (
           <Tabs
             tabs={[
               { id: 'mobile', label: t('Mobile') },
               { id: 'desktop', label: t('Desktop') },
             ]}
-            value={strategy}
+            value={activeStrategy}
             onChange={setStrategy}
           />
         ) : (
-          <span className="muted">{t('Mobile')}</span>
+          <span className="muted">{activeStrategy === 'desktop' ? t('Desktop') : t('Mobile')}</span>
         )}
         <span className="muted small">{latest ? t('Last measured {time}', { time: new Date(latest.t).toLocaleString(locale()) }) : t('No measurement in this period yet')}</span>
         {canEdit() && (
