@@ -41,7 +41,6 @@ function useChart(config: () => ChartConfiguration, deps: unknown[]) {
     if (chart.current) {
       chart.current.data = cfg.data;
       chart.current.options = cfg.options ?? {};
-      chart.current.config.plugins = cfg.plugins ?? [];
       chart.current.update();
     } else {
       chart.current = new Chart(canvas.current, cfg);
@@ -57,7 +56,6 @@ function useChart(config: () => ChartConfiguration, deps: unknown[]) {
       const cfg = configRef.current();
       chart.current.data = cfg.data;
       chart.current.options = cfg.options ?? {};
-      chart.current.config.plugins = cfg.plugins ?? [];
       chart.current.update();
     };
     mq.addEventListener('change', onTheme);
@@ -326,12 +324,13 @@ export function SearchChart({
     }
     return map;
   }, [days, actions]);
+  const byDayRef = useRef(byDay);
+  byDayRef.current = byDay;
   const canvas = useChart(
     () => {
       const base = baseOptions('day', labels, false)!;
       const text = cssVar('--text-muted') || '#888';
       const patina = cssVar('--patina') || '#64ac9c';
-      const brass = cssVar('--brass') || '#c9a85c';
       const font = getComputedStyle(document.body).fontFamily || 'system-ui';
       return {
         type: 'bar',
@@ -369,17 +368,19 @@ export function SearchChart({
           {
             id: 'seoActions',
             afterDatasetsDraw(c) {
-              if (!byDay.size) return;
+              const map = byDayRef.current;
+              if (!map.size) return;
               const xScale = c.scales.x;
               const area = c.chartArea;
               if (!xScale || !area) return;
+              const markerColor = cssVar('--brass') || '#c9a85c';
               const ctx = c.ctx;
               ctx.save();
-              ctx.strokeStyle = brass;
-              ctx.fillStyle = brass;
+              ctx.strokeStyle = markerColor;
+              ctx.fillStyle = markerColor;
               ctx.lineWidth = 1;
               ctx.setLineDash([3, 3]);
-              for (const i of byDay.keys()) {
+              for (const i of map.keys()) {
                 const x = xScale.getPixelForValue(i);
                 if (x < area.left || x > area.right) continue;
                 ctx.beginPath();
@@ -410,7 +411,7 @@ export function SearchChart({
                 ...base.plugins?.tooltip?.callbacks,
                 afterBody: items => {
                   const i = items[0]?.dataIndex;
-                  const list = i !== undefined ? byDay.get(i) : undefined;
+                  const list = i !== undefined ? byDayRef.current.get(i) : undefined;
                   if (!list?.length) return [];
                   return list.map(a => {
                     const target = a.query ?? a.page ?? '';
