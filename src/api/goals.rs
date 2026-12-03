@@ -22,14 +22,14 @@ use crate::state::AppState;
 type Q = Query<HashMap<String, String>>;
 
 #[derive(Clone)]
-struct Goal {
+pub(crate) struct Goal {
     id: String,
     name: String,
     kind: String,
     value: String,
 }
 
-fn load_goals(conn: &rusqlite::Connection, website: i64) -> rusqlite::Result<Vec<(Goal, i64)>> {
+pub(crate) fn load_goals(conn: &rusqlite::Connection, website: i64) -> rusqlite::Result<Vec<(Goal, i64)>> {
     let mut stmt = conn.prepare("SELECT goal_id, name, kind, value, created_at FROM goal WHERE website_id = ?1 ORDER BY created_at")?;
     let rows = stmt.query_map([website], |r| {
         Ok((Goal { id: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, value: r.get(3)? }, r.get(4)?))
@@ -121,7 +121,7 @@ pub async fn delete(State(state): State<AppState>, user: AuthUser, Path((id, gid
 // ---------------------------------------------------------------------------
 
 /// SQL condition matching one goal on `website_event e`.
-fn goal_sql(g: &Goal, params: &mut Vec<SqlValue>) -> String {
+pub(crate) fn goal_sql(g: &Goal, params: &mut Vec<SqlValue>) -> String {
     if g.kind == "event" {
         params.push(SqlValue::Text(g.value.clone()));
         "(e.event_type = 2 AND e.event_name = ?)".into()

@@ -21,6 +21,10 @@ using a few MB of RAM instead of hundreds.
   as goals and see which channels, campaigns and Google Ads keywords convert, follow
   the pages visitors took before an event, monitor uptime with webhook/e-mail alerts
   and track Google PageSpeed scores over time.
+* **Google Search Console built in.** Search terms, clicks and positions are copied
+  nightly into the same SQLite file and joined with your own visits and goals: which
+  searches bring visitors who convert, which pages are close to the top 3, which
+  rankings are slipping and which visited pages are missing from Google's index.
 * **Share and white-label.** Public read-only dashboards per website, with your own
   name and logo instead of rustytracking.
 * **No cookies, no stored IPs.** Visitors are identified by a salted hash that
@@ -34,8 +38,8 @@ date ranges with comparison, a combined overview of all websites, users with rea
 access to selected websites (invitation by e-mail), optional domain allow-list per website, data
 retention, conversion goals with attribution (channel, referrer, UTM, keyword,
 landing page), user journeys, public share links, white-label branding, uptime
-monitoring with downtime alerts (webhook, e-mail) and Google PageSpeed Insights
-tracking.
+monitoring with downtime alerts (webhook, e-mail), Google PageSpeed Insights
+tracking and Google Search Console data with SEO opportunities.
 
 Deliberately left out: browser-side web-vitals, error tracking, session replays,
 heatmaps, funnels, retention reports, boards, links, pixels, teams.
@@ -54,6 +58,8 @@ are accepted and dropped.)
 | **Realtime** – who is on your site right now | **Sessions** – visitors with location, browser, OS, device |
 | ![Custom events chart and activity log](docs/screenshots/events.png) | ![Users with read-only access to selected websites](docs/screenshots/users.png) |
 | **Events** – custom events and properties | **Users** – read-only access per website, invitations |
+| ![Google Search Console data of one website with opportunities and search terms](docs/screenshots/search.png) | ![Google search across all websites with changes and the biggest opportunities](docs/screenshots/search-overview.png) |
+| **Google Search** – search terms, opportunities, index status | **Google Search, all sites** – what changed, what to do first |
 
 *Screenshots show generated demo data.*
 
@@ -166,6 +172,29 @@ prevent.
   practices, SEO) and load metrics, every 30 s to 7 days, mobile and/or desktop. Needs
   a free Google API key. Only the scores and metrics are stored (~100 bytes per run);
   runs older than 14 days are thinned to one per day.
+* **Google Search** (Settings → Google Search, admin only): connects Google Search
+  Console through a service account, so no Google login is stored.
+  1. In the Google Cloud console, enable the *Google Search Console API*, create a
+     service account (it needs no roles) and download a JSON key for it.
+  2. Upload the key in rustytracking. Then add the service account's e-mail address
+     as a *Restricted* user to each property in Search Console (Settings → Users and
+     permissions). Read access is enough; nothing is ever changed at Google.
+  3. Pick the property for each website (a matching one is suggested).
+
+  The first sync copies everything Google still has (about 16 months); after that the
+  last days are refreshed about once a day. Older days stay in rustytracking after Google
+  drops them. Each website gets a *Google Search* page: clicks, impressions, click rate
+  and position with comparison, visitors and conversions that came from Google, search
+  terms, pages (with bounce rate and visit time from your own data), countries and
+  devices. **Opportunities** are found automatically and ranked by estimated extra clicks
+  per month: searches close to page 1 or the top 3, good positions with too few clicks
+  (title/description), rankings that are slipping, several pages competing for one search,
+  pages that rank but lose visitors, and visited pages missing from Google's index
+  (checked weekly for the 50 most visited pages with the URL Inspection API; pages that
+  are excluded on purpose, e.g. by `noindex`, are left out). Where a page has enough
+  visitors, the estimate also shows conversions at its current conversion rate. The
+  *Google Search* page in the main menu shows all websites, what changed, and the
+  biggest opportunities across them.
 * **Incidents**: every outage found by uptime monitoring, plus entries made by hand
   (e.g. a maintenance window, also in the future), with a category and an internal note.
   Categories and their colors are editable (Settings → Incident categories); "expected"
@@ -176,8 +205,8 @@ prevent.
   at a glance. Click a referrer (or use Filter, e.g. referrer contains `google`) to see
   only those visitors across every website, for example to compare search traffic; the
   filter carries over when you open a website.
-* **Phone and app**: the dashboard works on phones (bottom tab bar, swipeable page
-  rows) and can be installed as an app ("Add to home screen" on Android, iOS or desktop).
+* **Phone and app**: the dashboard works on phones (bottom tab bar with overview,
+  websites, incidents, Google Search and settings; swipeable page rows) and can be installed as an app ("Add to home screen" on Android, iOS or desktop).
   The installed app uses the branding name and an icon made from the logo.
 * **Default ranges**: dashboards open on the last 30 days, the websites list shows the
   last 7 days.
@@ -189,7 +218,8 @@ prevent.
 * **Sharing**: a public, read-only link per website (no sessions, no settings) that can
   be turned off or replaced at any time. Links live at `/dashboard/<name>`; the name can
   be chosen freely, and each link can hide pages (e.g. conversions or uptime) — hidden
-  pages are blocked for the link on the server too. The Sharing page shows when a link
+  pages are blocked for the link on the server too. The Google Search page is off for
+  links unless turned on, since it lists SEO to-dos. The Sharing page shows when a link
   was last opened by someone who is not logged in. **Branding** (Settings) replaces the name and
   logo everywhere (also as the browser tab icon), including on shared dashboards.
 

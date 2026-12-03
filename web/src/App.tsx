@@ -18,6 +18,7 @@ import {
   IconLogout,
   IconOverview,
   IconRealtime,
+  IconSearch,
   IconSessions,
   IconSettings,
   IconUser,
@@ -29,7 +30,7 @@ import { Events } from './pages/Events';
 import { Journeys } from './pages/Journeys';
 import { Performance, Uptime } from './pages/Monitoring';
 import { SharedShell } from './pages/Shared';
-import { Sharing } from './pages/Sharing';
+import { DEFAULT_SHARE_PAGES, Sharing } from './pages/Sharing';
 import { Invite } from './pages/Invite';
 import { Login } from './pages/Login';
 import { IncidentCategorySettings } from './pages/IncidentCategories';
@@ -37,6 +38,7 @@ import { Incidents } from './pages/Incidents';
 import { GlobalOverview } from './pages/GlobalOverview';
 import { Overview } from './pages/Overview';
 import { Realtime } from './pages/Realtime';
+import { SearchOverview, SearchReport } from './pages/Search';
 import { Sessions } from './pages/Sessions';
 import {
   AlertsSettings,
@@ -50,6 +52,7 @@ import {
   WebsitesSettings,
 } from './pages/Settings';
 import { WebsiteLayout } from './pages/WebsiteLayout';
+import { SearchSettings } from './pages/SearchSettings';
 import { Website, Websites } from './pages/Websites';
 
 /** Navigation for one website; `base` is /websites/:id or a share link. */
@@ -63,7 +66,7 @@ export function WebsiteNav({ websiteId, base, shared }: { websiteId: string; bas
     return () => window.removeEventListener('rt:website-changed', on);
   }, [reload]);
   // Share links only show the pages the owner picked (the server enforces it too).
-  const can = (page: string) => !shared || !website?.sharePages || website.sharePages.includes(page);
+  const can = (page: string) => !shared || (website?.sharePages ?? DEFAULT_SHARE_PAGES).includes(page);
   return (
     <nav className="side-group">
       <div className="side-site">
@@ -99,7 +102,14 @@ export function WebsiteNav({ websiteId, base, shared }: { websiteId: string; bas
           <IconRealtime /> {t('Realtime')}
         </NavLink>
       )}
-      {(!shared || (website?.uptimeOn && can('uptime')) || (website?.speedOn && can('performance'))) && <div className="nav-section">{t('Website')}</div>}
+      {(!shared || (website?.uptimeOn && can('uptime')) || (website?.speedOn && can('performance')) || (website?.searchOn && can('search'))) && (
+        <div className="nav-section">{t('Website')}</div>
+      )}
+      {(website?.searchOn ? can('search') : !shared && canEdit()) && (
+        <NavLink to={`${base}/search${keep}`} className="nav-item">
+          <IconSearch /> {t('Google Search')}
+        </NavLink>
+      )}
       {website?.uptimeOn && can('uptime') && (
         <NavLink to={`${base}/uptime${keep}`} className="nav-item">
           <IconUptime /> {t('Uptime')}
@@ -157,6 +167,9 @@ function Sidebar({ user }: { user: User | null }) {
           </NavLink>
           <NavLink end to="/websites" className="nav-item">
             <IconGlobe /> {t('Websites')}
+          </NavLink>
+          <NavLink to="/search" className="nav-item">
+            <IconSearch /> {t('Google Search')}
           </NavLink>
           <NavLink to="/incidents" className="nav-item">
             <IconIncident /> {t('Incidents')}
@@ -272,7 +285,7 @@ function Shell() {
 }
 
 /** Bottom tab bar on phones (hidden on larger screens, where the sidebar has these links). */
-function MobileTabs({ user }: { user: User | null }) {
+function MobileTabs(_: { user: User | null }) {
   const inSite = !!useMatch('/websites/:websiteId/*');
   return (
     <nav className="mobile-tabs">
@@ -288,12 +301,11 @@ function MobileTabs({ user }: { user: User | null }) {
         <IconIncident />
         <span>{t('Incidents')}</span>
       </NavLink>
-      {user?.isAdmin && (
-        <NavLink to="/sharing" className="mobile-tab">
-          <IconShare />
-          <span>{t('Sharing')}</span>
-        </NavLink>
-      )}
+      {/* Sharing is a desk task; on phones its tab slot goes to the Google numbers. */}
+      <NavLink to="/search" className="mobile-tab">
+        <IconSearch />
+        <span>{t('Google')}</span>
+      </NavLink>
       <NavLink to="/settings" className="mobile-tab">
         <IconSettings />
         <span>{t('Settings')}</span>
@@ -335,11 +347,13 @@ export function App() {
         <Route path="realtime" element={<Realtime />} />
         <Route path="uptime" element={<Uptime />} />
         <Route path="performance" element={<Performance />} />
+        <Route path="search" element={<SearchReport />} />
       </Route>
       <Route element={<Shell />}>
         <Route index element={<Navigate to="/overview" replace />} />
         <Route path="/websites" element={<Websites />} />
         <Route path="/overview" element={<GlobalOverview />} />
+        <Route path="/search" element={<SearchOverview />} />
         <Route path="/incidents" element={<Incidents />} />
         <Route path="/sharing" element={<Sharing />} />
         <Route
@@ -360,6 +374,7 @@ export function App() {
           <Route path="sessions" element={<Sessions />} />
           <Route path="sessions/:sessionId" element={<Sessions />} />
           <Route path="realtime" element={<Realtime />} />
+          <Route path="search" element={<SearchReport />} />
         </Route>
         <Route path="/settings" element={<SettingsLayout />}>
           <Route index element={<SettingsHome />} />
@@ -367,6 +382,7 @@ export function App() {
           <Route path="websites/:websiteId" element={<OldSiteSettings />} />
           <Route path="users" element={<UsersSettings />} />
           <Route path="monitoring" element={<MonitoringSettings />} />
+          <Route path="search" element={<SearchSettings />} />
           <Route path="alerts" element={<AlertsSettings />} />
           <Route path="email" element={<EmailSettings />} />
           <Route path="incidents" element={<IncidentCategorySettings />} />

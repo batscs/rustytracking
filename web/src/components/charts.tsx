@@ -6,14 +6,17 @@ import {
   Chart,
   ChartConfiguration,
   Legend,
+  LineController,
+  LineElement,
   LinearScale,
+  PointElement,
   Tooltip,
 } from 'chart.js';
 import { Unit, buckets, formatBucket, labelToDate } from '../dates';
 import { formatLongNumber } from '../format';
 import { locale, t } from '../i18n';
 
-Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend);
+Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend, LineController, LineElement, PointElement);
 
 export type Point = { x: string; y: number };
 
@@ -275,6 +278,81 @@ export function DowntimeChart({
       };
     },
     [labels, spans, groups, unit, endAt],
+  );
+  return (
+    <div className="chart" style={{ height }}>
+      <canvas ref={canvas} />
+    </div>
+  );
+}
+
+/** Google clicks (bars) and impressions (line, right axis) per day. `days` are YYYY-MM-DD. */
+export function SearchChart({
+  days,
+  clicks,
+  impressions,
+  height = 300,
+}: {
+  days: string[];
+  clicks: number[];
+  impressions: number[];
+  height?: number;
+}) {
+  const labels = useMemo(() => days.map(d => `${d}T00:00:00Z`), [days]);
+  const canvas = useChart(
+    () => {
+      const base = baseOptions('day', labels, false)!;
+      const text = cssVar('--text-muted') || '#888';
+      const patina = cssVar('--patina') || '#64ac9c';
+      const font = getComputedStyle(document.body).fontFamily || 'system-ui';
+      return {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            {
+              type: 'bar',
+              label: t('Clicks'),
+              data: clicks,
+              backgroundColor: cssVar('--data') || cssVar('--primary') || '#b56a4b',
+              borderRadius: { topLeft: 2, topRight: 2 },
+              borderSkipped: false,
+              barPercentage: 0.82,
+              categoryPercentage: 0.88,
+              order: 2,
+              yAxisID: 'y',
+            },
+            {
+              type: 'line',
+              label: t('Impressions'),
+              data: impressions,
+              borderColor: patina,
+              backgroundColor: patina,
+              borderWidth: 2,
+              pointRadius: 0,
+              pointHoverRadius: 3,
+              tension: 0.25,
+              order: 1,
+              yAxisID: 'y2',
+            },
+          ],
+        },
+        options: {
+          ...base,
+          scales: {
+            ...base.scales,
+            y2: {
+              position: 'right',
+              beginAtZero: true,
+              grid: { display: false },
+              border: { display: false },
+              ticks: { color: patina || text, font: { family: font, size: 11 }, precision: 0, callback: v => formatLongNumber(Number(v)) },
+            },
+          },
+        },
+      } as ChartConfiguration;
+    },
+    [labels, clicks, impressions],
   );
   return (
     <div className="chart" style={{ height }}>

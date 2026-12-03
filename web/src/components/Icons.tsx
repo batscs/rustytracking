@@ -56,6 +56,12 @@ export const IconPerformance = () => (
     <circle cx="12" cy="13" r="1.2" fill="currentColor" />
   </Svg>
 );
+export const IconSearch = () => (
+  <Svg>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="m20 20-4.4-4.4" />
+  </Svg>
+);
 export const IconShare = () => (
   <Svg>
     <circle cx="18" cy="5.5" r="2.5" />

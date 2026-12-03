@@ -14,7 +14,11 @@ export const SHARE_PAGES: [string, string][] = [
   ['realtime', 'Realtime'],
   ['uptime', 'Uptime'],
   ['performance', 'Performance'],
+  ['search', 'Google Search'],
 ];
+
+/** Pages shown when no list is stored. Search data is opt-in (it shows SEO to-dos). */
+export const DEFAULT_SHARE_PAGES = SHARE_PAGES.map(([k]) => k).filter(k => k !== 'search');
 
 function shareUrl(shareId: string) {
   return `${location.origin}/dashboard/${shareId}`;
@@ -25,7 +29,7 @@ const NAME_RE = /^[A-Za-z0-9_-]{3,64}$/;
 function ShareConfig({ w, onChange }: { w: Website; onChange: () => void }) {
   const [name, setName] = useState(w.shareId ?? '');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const pages = w.sharePages ?? SHARE_PAGES.map(([k]) => k);
+  const pages = w.sharePages ?? DEFAULT_SHARE_PAGES;
 
   const save = async (body: Record<string, unknown>, ok: string) => {
     setMsg(null);
@@ -39,8 +43,9 @@ function ShareConfig({ w, onChange }: { w: Website; onChange: () => void }) {
   };
   const toggle = (page: string, on: boolean) => {
     const next = SHARE_PAGES.map(([k]) => k).filter(k => (k === page ? on : pages.includes(k)));
-    // Everything selected is stored as "all", so pages added later show up too.
-    save({ sharePages: next.length === SHARE_PAGES.length ? null : next }, t('Saved.'));
+    // The default selection is stored as "all", so pages added later show up too.
+    const isDefault = next.length === DEFAULT_SHARE_PAGES.length && DEFAULT_SHARE_PAGES.every(k => next.includes(k));
+    save({ sharePages: isDefault ? null : next }, t('Saved.'));
   };
   const rename = () => {
     if (name === w.shareId) return;
@@ -48,7 +53,7 @@ function ShareConfig({ w, onChange }: { w: Website; onChange: () => void }) {
     save({ shareId: name }, t('Link changed.'));
   };
   const monitoringOff = (page: string) =>
-    (page === 'uptime' && !w.uptimeOn) || (page === 'performance' && !w.speedOn);
+    (page === 'uptime' && !w.uptimeOn) || (page === 'performance' && !w.speedOn) || (page === 'search' && !w.searchOn);
 
   return (
     <div className="share-config">
@@ -76,9 +81,19 @@ function ShareConfig({ w, onChange }: { w: Website; onChange: () => void }) {
             <input type="checkbox" checked disabled /> {t('Overview')}
           </label>
           {SHARE_PAGES.map(([k, label]) => (
-            <label key={k} className="share-page" title={monitoringOff(k) ? t('Monitoring is off for this website, so the page is hidden anyway') : undefined}>
+            <label
+              key={k}
+              className="share-page"
+              title={
+                !monitoringOff(k)
+                  ? undefined
+                  : k === 'search'
+                    ? t('This website is not connected to Google Search Console, so the page is hidden anyway')
+                    : t('Monitoring is off for this website, so the page is hidden anyway')
+              }
+            >
               <input type="checkbox" checked={pages.includes(k)} onChange={e => toggle(k, e.target.checked)} /> {t(label)}
-              {monitoringOff(k) && <span className="muted small"> {t('(monitoring off)')}</span>}
+              {monitoringOff(k) && <span className="muted small"> {k === 'search' ? t('(not connected)') : t('(monitoring off)')}</span>}
             </label>
           ))}
         </div>
@@ -142,7 +157,7 @@ function ShareRow({ w, onChange }: { w: Website; onChange: () => void }) {
       /* clipboard unavailable */
     }
   };
-  const shown = w.sharePages ? w.sharePages.length + 1 : SHARE_PAGES.length + 1;
+  const shown = (w.sharePages ?? DEFAULT_SHARE_PAGES).length + 1;
 
   return (
     <div className="share-item">

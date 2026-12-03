@@ -21,6 +21,7 @@ maxminddb = { version = "0.33.0", features = ["mmap"] }
 mime_guess = "2.0.5"
 percent-encoding = "2.3.2"
 rand = "0.10.4"
+ring = "0.17.14"
 regex = "1.13.2"
 rusqlite = { version = "0.43.0", features = ["bundled", "functions"] }
 rust-embed = "8.14.0"

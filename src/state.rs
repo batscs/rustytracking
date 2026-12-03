@@ -30,7 +30,8 @@ pub struct WebsiteInfo {
 }
 
 /// Pages of a website dashboard that can be hidden from a share link (overview always shows).
-pub const SHARE_PAGES: [&str; 6] = ["events", "conversions", "journeys", "realtime", "uptime", "performance"];
+/// `search` is opt-in: a link without an explicit page list does not show it.
+pub const SHARE_PAGES: [&str; 7] = ["events", "conversions", "journeys", "realtime", "uptime", "performance", "search"];
 
 pub fn parse_share_pages(s: &str) -> Vec<String> {
     s.split(',').map(str::trim).filter(|p| SHARE_PAGES.contains(p)).map(String::from).collect()
@@ -39,7 +40,10 @@ pub fn parse_share_pages(s: &str) -> Vec<String> {
 impl WebsiteInfo {
     /// Whether a share link of this website may open `page`.
     pub fn shares_page(&self, page: &str) -> bool {
-        self.share_pages.as_ref().is_none_or(|p| p.iter().any(|x| x == page))
+        match &self.share_pages {
+            None => page != "search",
+            Some(p) => p.iter().any(|x| x == page),
+        }
     }
 
     /// Checks a hostname against the optional allow-list.
@@ -87,6 +91,7 @@ pub struct AppStateInner {
     pub discover_lock: tokio::sync::Mutex<()>,
     pub import_status: Mutex<crate::import::ImportStatus>,
     pub monitor: crate::monitor::MonitorControl,
+    pub search: crate::search::SearchControl,
 }
 
 pub type AppState = Arc<AppStateInner>;

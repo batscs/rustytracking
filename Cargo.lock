@@ -1181,6 +1181,7 @@ dependencies = [
  "percent-encoding",
  "rand",
  "regex",
+ "ring",
  "rusqlite",
  "rust-embed",
  "serde",

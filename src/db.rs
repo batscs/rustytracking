@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 
 use crate::error::AppError;
 
-const SCHEMA_VERSION: i64 = 9;
+const SCHEMA_VERSION: i64 = 10;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS user (
@@ -274,6 +274,57 @@ INSERT INTO incident_category (name, color, planned, position) VALUES
   ('False alarm', '#8a8f98', 1, 4);
 "#;
 
+/// v10: Google Search Console data, copied from Google by the nightly sync (see `search.rs`).
+/// Positions are stored as Google reports them (average per row) and combined weighted
+/// by impressions. Pages are stored as paths. Additive only: older versions ignore it.
+const SCHEMA_V10: &str = r#"
+CREATE TABLE IF NOT EXISTS gsc_site (
+  website_id INTEGER PRIMARY KEY,
+  property TEXT NOT NULL,
+  synced_at INTEGER,
+  attempted_at INTEGER,
+  synced_until TEXT,
+  inspected_at INTEGER,
+  error TEXT
+);
+CREATE TABLE IF NOT EXISTS gsc_day (
+  website_id INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  clicks INTEGER NOT NULL,
+  impressions INTEGER NOT NULL,
+  position REAL NOT NULL,
+  PRIMARY KEY (website_id, date)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS gsc_query (
+  website_id INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  query TEXT NOT NULL,
+  page TEXT NOT NULL,
+  clicks INTEGER NOT NULL,
+  impressions INTEGER NOT NULL,
+  position REAL NOT NULL,
+  PRIMARY KEY (website_id, date, query, page)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS gsc_dim (
+  website_id INTEGER NOT NULL,
+  dim TEXT NOT NULL,
+  date TEXT NOT NULL,
+  value TEXT NOT NULL,
+  clicks INTEGER NOT NULL,
+  impressions INTEGER NOT NULL,
+  position REAL NOT NULL,
+  PRIMARY KEY (website_id, dim, date, value)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS gsc_index (
+  website_id INTEGER NOT NULL,
+  page TEXT NOT NULL,
+  verdict TEXT NOT NULL,
+  coverage TEXT,
+  checked_at INTEGER NOT NULL,
+  PRIMARY KEY (website_id, page)
+) WITHOUT ROWID;
+"#;
+
 /// Live collection already drops them; Umami stored them, so imported data has them.
 pub const CLEAR_SELF_REFERRERS: &str = r#"
 UPDATE website_event SET referrer_domain = NULL
@@ -317,6 +368,9 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     }
     if version < 9 {
         conn.execute_batch(SCHEMA_V9)?;
+    }
+    if version < 10 {
+        conn.execute_batch(SCHEMA_V10)?;
     }
     if version < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;

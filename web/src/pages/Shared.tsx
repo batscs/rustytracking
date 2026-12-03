@@ -3,7 +3,7 @@ import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { WebsiteNav, useSurfaceScroll } from '../App';
 import { get, setShareToken, useApi } from '../api';
 import { LANGS, Lang, Theme, applyDefaultLang, applyDefaultTheme, getLang, getTheme, setLang, setTheme, t } from '../i18n';
-import { SHARE_PAGES } from './Sharing';
+import { DEFAULT_SHARE_PAGES, SHARE_PAGES } from './Sharing';
 import type { Website } from './Websites';
 import { Brand } from '../components/Brand';
 import { Loading } from '../components/ui';
@@ -82,7 +82,10 @@ function SharedPage({ websiteId, base }: { websiteId: string; base: string }) {
   const known = SHARE_PAGES.some(([k]) => k === page);
   const hidden =
     known &&
-    ((w.sharePages && !w.sharePages.includes(page)) || (page === 'uptime' && !w.uptimeOn) || (page === 'performance' && !w.speedOn));
+    (!(w.sharePages ?? DEFAULT_SHARE_PAGES).includes(page) ||
+      (page === 'uptime' && !w.uptimeOn) ||
+      (page === 'performance' && !w.speedOn) ||
+      (page === 'search' && !w.searchOn));
   if (hidden) return <Navigate to={`${base}${search}`} replace />;
   return <WebsiteLayout />;
 }

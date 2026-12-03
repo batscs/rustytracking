@@ -36,7 +36,8 @@ const COLUMNS: &str = "website_id, name, domain, share_id, reset_at, user_id, cr
     coalesce((SELECT uptime_on FROM monitor m WHERE m.website_id = website.id), 0),
     coalesce((SELECT speed_on FROM monitor m WHERE m.website_id = website.id), 0),
     (SELECT last_at FROM share_view v WHERE v.website_id = website.id),
-    coalesce((SELECT views FROM share_view v WHERE v.website_id = website.id), 0), share_pages, share_theme, share_lang";
+    coalesce((SELECT views FROM share_view v WHERE v.website_id = website.id), 0), share_pages, share_theme, share_lang,
+    EXISTS (SELECT 1 FROM gsc_site g WHERE g.website_id = website.id)";
 
 fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     let allowed: Option<String> = r.get(8)?;
@@ -58,6 +59,7 @@ fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "sharePages": r.get::<_, Option<String>>(14)?.map(|s| crate::state::parse_share_pages(&s)),
         "shareTheme": r.get::<_, Option<String>>(15)?,
         "shareLang": r.get::<_, Option<String>>(16)?,
+        "searchOn": r.get::<_, i64>(17)? != 0,
     }))
 }
 

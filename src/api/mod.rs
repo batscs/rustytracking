@@ -8,6 +8,7 @@ pub mod incidents;
 pub mod journeys;
 pub mod monitoring;
 pub mod overview;
+pub mod search;
 pub mod sessions;
 pub mod settings;
 pub mod users;
@@ -84,6 +85,12 @@ pub fn router() -> Router<AppState> {
         .route("/api/websites/{id}/event-data/properties", get(events::data_properties))
         .route("/api/websites/{id}/event-data/values", get(events::data_values))
         .route("/api/websites/{id}/event-data/{event_id}", get(events::event_data))
+        // Google Search Console
+        .route("/api/websites/{id}/search", get(search::website_report))
+        .route("/api/search/overview", get(search::overview))
+        .route("/api/settings/search", get(search::get_settings).post(search::set_settings))
+        .route("/api/settings/search/websites/{id}", post(search::set_site))
+        .route("/api/settings/search/sync", post(search::sync_now))
         // sessions
         .route("/api/websites/{id}/sessions", get(sessions::list))
         .route("/api/websites/{id}/sessions/stats", get(sessions::stats))

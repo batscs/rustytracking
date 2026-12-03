@@ -64,7 +64,8 @@ export function WebsiteLayout() {
             </span>
           )}
           <div className="header-controls">
-            <FilterButton websiteId={websiteId} />
+            {/* Google's data cannot be filtered by rustytracking's fields. */}
+            {!location.pathname.endsWith('/search') && <FilterButton websiteId={websiteId} />}
             {!location.pathname.endsWith('/realtime') && <DateRangePicker websiteId={websiteId} />}
           </div>
         </div>

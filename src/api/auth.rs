@@ -149,6 +149,7 @@ fn share_page_of(path: &str) -> Option<&'static str> {
         "journeys" => "journeys",
         "uptime" => "uptime",
         "pagespeed" => "performance",
+        "search" => "search",
         _ => return None,
     })
 }

@@ -3845,3 +3845,245 @@ button.incident-summary-row:hover {
     max-height: 190px;
   }
 }
+
+/* ------------------------------------------------------------------------
+ * Google Search Console
+ * ---------------------------------------------------------------------- */
+.search-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 14px 0 0;
+}
+.search-meta .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--patina);
+}
+.search-meta .dot.bad {
+  background: var(--danger);
+}
+.search-meta-note {
+  flex-basis: 100%;
+}
+.text-danger {
+  color: var(--danger);
+}
+.text-ok {
+  color: var(--patina);
+}
+.pos-badge {
+  display: inline-block;
+  min-width: 38px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  text-align: center;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.pos-badge.top {
+  background: var(--patina-faint);
+  color: var(--patina);
+}
+.pos-badge.first {
+  background: color-mix(in srgb, var(--brass) 16%, transparent);
+  color: var(--brass);
+}
+.pos-badge.later {
+  background: var(--bar);
+  color: var(--text-muted);
+}
+.tag-new {
+  font-size: 11.5px;
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--primary-faint);
+  color: var(--primary);
+}
+.search-table td {
+  white-space: nowrap;
+}
+.search-table td.wrap,
+.search-table td.fill-cell {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.search-table th.num .sort-head {
+  margin-left: auto;
+}
+.fill-cell {
+  position: relative;
+  min-width: 180px;
+}
+.fill-cell > i {
+  position: absolute;
+  inset: 4px auto 4px 0;
+  background: var(--primary-faint);
+  border-radius: 4px;
+  pointer-events: none;
+}
+.fill-cell > span {
+  position: relative;
+}
+.table-note {
+  margin: 10px 0 0;
+}
+.label-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.opp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+.opp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+  min-width: 0;
+}
+.opp-kind {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.opp-kind.up {
+  color: var(--patina);
+}
+.opp-kind.warn {
+  color: var(--brass);
+}
+.opp-kind.bad {
+  color: var(--danger);
+}
+.opp-subject {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 13.5px var(--font-mono);
+  background: var(--panel-3);
+  padding: 2px 7px;
+  border-radius: 5px;
+}
+.opp-page {
+  margin-top: -3px;
+  overflow-wrap: anywhere;
+}
+.opp-big {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+.opp-big span {
+  margin-left: 5px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.opp-card p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+.opp-card p.opp-extra {
+  color: var(--patina);
+}
+.opp-todo {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-strong);
+  font-size: 13.5px;
+}
+.rises {
+  margin-top: 18px;
+}
+.rises h3 {
+  font-size: 14px;
+  margin: 0 0 6px;
+}
+.rises ul,
+.change-feed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rises li,
+.change-feed li {
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+.rises li:first-child,
+.change-feed li:first-child {
+  border-top: 0;
+}
+.rises code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+.change-feed li {
+  padding-left: 14px;
+  position: relative;
+}
+.change-feed li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 15px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+.change-feed li.good::before {
+  background: var(--patina);
+}
+.search-settings h3 {
+  margin: 22px 0 4px;
+}
+.search-settings .steps-list {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+}
+.search-settings select {
+  max-width: 320px;
+}
+.opp-more {
+  margin-top: 12px;
+}
+.search-settings label.check {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.search-settings label.check input[type='checkbox'] {
+  margin-top: 3px;
+}
+.search-settings .suggest {
+  display: block;
+  margin-top: 4px;
+}
+@media (max-width: 1200px) and (min-width: 861px) {
+  .opp-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 860px) {
+  .opp-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fill-cell {
+    min-width: 140px;
+  }
+}

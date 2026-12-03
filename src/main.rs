@@ -9,6 +9,7 @@ mod ingest;
 mod mail;
 mod monitor;
 mod pwa;
+mod search;
 mod state;
 mod web;
 
@@ -101,6 +102,7 @@ async fn main() {
         discover_lock: tokio::sync::Mutex::new(()),
         import_status: Mutex::new(import::ImportStatus { state: "idle".into(), ..Default::default() }),
         monitor: Default::default(),
+        search: Default::default(),
     });
     state.reload_websites().await.expect("load websites");
 
@@ -125,6 +127,8 @@ async fn main() {
 
     // Uptime and PageSpeed monitoring.
     monitor::spawn(state.clone());
+    // Google Search Console sync (only does something once a key is stored).
+    search::spawn(state.clone());
 
     // Optional data retention, checked every 6 hours.
     if let Some(days) = config.retention_days {

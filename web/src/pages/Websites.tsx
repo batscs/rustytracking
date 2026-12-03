@@ -16,6 +16,7 @@ export type Website = {
   createdAt: string;
   uptimeOn?: boolean;
   speedOn?: boolean;
+  searchOn?: boolean;
   shareViewedAt?: string | null;
   shareViews?: number;
   sharePages?: string[] | null;
