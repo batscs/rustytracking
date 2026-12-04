@@ -343,6 +343,77 @@ fn query_map_range(conn: &rusqlite::Connection, wid: i64, a: NaiveDate, b: Naive
     Ok(out)
 }
 
+/// Google Search figures for a report: totals and the top search terms of two date ranges.
+/// When Google's data lags behind `cur.1`, both periods are trimmed at the end by the same
+/// number of days so clicks and impressions stay apples-to-apples.
+/// Returns `None` when the website is not connected to Search Console.
+pub(crate) fn report_summary(
+    conn: &rusqlite::Connection,
+    wid: i64,
+    cur: (NaiveDate, NaiveDate),
+    prev: (NaiveDate, NaiveDate),
+) -> rusqlite::Result<Option<Value>> {
+    let Some(site) = site_row(conn, wid)? else { return Ok(None) };
+    let until = site
+        .synced_until
+        .as_deref()
+        .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
+
+    let (eff_cur_end, eff_prev_end, trimmed) = match until {
+        Some(u) if u < cur.1 => {
+            let lag = (cur.1 - u).num_days().max(0) as u64;
+            (u, (prev.1 - Days::new(lag)).max(prev.0), true)
+        }
+        _ => (cur.1, prev.1, false),
+    };
+
+    if until.is_none() || eff_cur_end < cur.0 {
+        return Ok(Some(json!({
+            "hasData": false,
+            "current": Agg::default().json(),
+            "previous": Agg::default().json(),
+            "queries": [],
+            "completedActions": 0,
+            "dataUntil": site.synced_until,
+            "effectiveEnd": Value::Null,
+            "compareEffectiveEnd": Value::Null,
+        })));
+    }
+
+    let a = totals(conn, wid, cur.0, eff_cur_end)?;
+    let b = totals(conn, wid, prev.0, eff_prev_end)?;
+    let qa = query_map_range(conn, wid, cur.0, eff_cur_end)?;
+    let qb = query_map_range(conn, wid, prev.0, eff_prev_end)?;
+    let mut top: Vec<(&String, &Agg)> = qa.iter().filter(|(_, x)| x.clicks > 0).collect();
+    top.sort_by(|x, y| y.1.clicks.cmp(&x.1.clicks).then(y.1.impressions.cmp(&x.1.impressions)));
+    let queries: Vec<Value> = top
+        .into_iter()
+        .take(10)
+        .map(|(q, x)| {
+            let p = qb.get(q);
+            json!({
+                "query": q, "clicks": x.clicks, "impressions": x.impressions, "position": round1(x.pos()),
+                "prevClicks": p.map(|p| p.clicks), "prevPosition": p.filter(|p| p.impressions > 0).map(|p| round1(p.pos())),
+            })
+        })
+        .collect();
+    let completed_actions: i64 = conn.query_row(
+        "SELECT count(*) FROM gsc_action WHERE website_id = ?1 AND status = 'done' AND acted_date BETWEEN ?2 AND ?3",
+        params![wid, day(cur.0), day(cur.1)],
+        |r| r.get(0),
+    )?;
+    Ok(Some(json!({
+        "hasData": true,
+        "current": a.json(),
+        "previous": b.json(),
+        "queries": queries,
+        "completedActions": completed_actions,
+        "dataUntil": site.synced_until,
+        "effectiveEnd": trimmed.then(|| day(eff_cur_end)),
+        "compareEffectiveEnd": trimmed.then(|| day(eff_prev_end)),
+    })))
+}
+
 /// Index states that are usually on purpose (cart, login, redirects, canonical duplicates).
 fn intended_exclusion(coverage: Option<&str>) -> bool {
     let c = coverage.unwrap_or("").to_ascii_lowercase();
@@ -1640,6 +1711,24 @@ mod tests {
 
         let frozen: i64 = conn.query_row("SELECT after_frozen FROM gsc_action WHERE website_id = 1", [], |r| r.get(0)).unwrap();
         assert_eq!(frozen, 1);
+
+        // Report summary trims both periods equally when synced_until lags behind cur.1:
+        // cur = Nov 10..Dec 05 (synced_until Dec 03 -> 2 days lag -> Nov 10..Dec 03 = 24 days * 3 clicks = 72)
+        // prev = Oct 10..Nov 04 (trimmed by 2 days -> Oct 10..Nov 02: 22 Oct days * 1 + 2 Nov days * 3 = 28)
+        let rep = report_summary(
+            &conn,
+            1,
+            (NaiveDate::from_ymd_opt(2026, 11, 10).unwrap(), NaiveDate::from_ymd_opt(2026, 12, 5).unwrap()),
+            (NaiveDate::from_ymd_opt(2026, 10, 10).unwrap(), NaiveDate::from_ymd_opt(2026, 11, 4).unwrap()),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(rep["hasData"], true);
+        assert_eq!(rep["effectiveEnd"], "2026-12-03");
+        assert_eq!(rep["compareEffectiveEnd"], "2026-11-02");
+        assert_eq!(rep["current"]["clicks"], 72);
+        assert_eq!(rep["previous"]["clicks"], 28);
+
         let _ = std::fs::remove_file(&dir);
     }
 }

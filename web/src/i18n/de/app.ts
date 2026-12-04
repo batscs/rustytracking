@@ -26,6 +26,7 @@ export default {
   'Log in': 'Anmelden',
   'Logging in…': 'Anmeldung läuft …',
   'Incorrect username or password.': 'Benutzername oder Passwort ist falsch.',
+  'Too many failed logins. Try again later.': 'Zu viele fehlgeschlagene Anmeldungen. Bitte später erneut versuchen.',
 
   // Public dashboard
   'This link is not valid anymore.': 'Dieser Link ist nicht mehr gültig.',

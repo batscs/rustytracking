@@ -56,7 +56,7 @@ function useChart(config: () => ChartConfiguration, deps: unknown[]) {
       const cfg = configRef.current();
       chart.current.data = cfg.data;
       chart.current.options = cfg.options ?? {};
-      chart.current.update();
+      chart.current.update('none');
     };
     mq.addEventListener('change', onTheme);
     window.addEventListener('rt-theme', onTheme);
@@ -438,6 +438,93 @@ export function SearchChart({
   );
   return (
     <div className="chart" style={{ height }}>
+      <canvas ref={canvas} />
+    </div>
+  );
+}
+
+/** Daily visitors of a report period, with the comparison period drawn behind it day by day. */
+export function ComparisonChart({
+  current,
+  previous,
+  currentLabel,
+  previousLabel,
+  height = 280,
+}: {
+  current: { date: string; visitors: number }[];
+  previous: { date: string; visitors: number }[];
+  currentLabel: string;
+  previousLabel: string;
+  height?: number;
+}) {
+  const canvas = useChart(
+    () => {
+      const primary = cssVar('--primary') || '#b56a4b';
+      const muted = cssVar('--text-muted') || '#888';
+      const grid = cssVar('--chart-grid') || 'rgba(128,128,128,0.15)';
+      const font = getComputedStyle(document.body).fontFamily || 'system-ui';
+      const n = Math.max(current.length, previous.length);
+      const day = (d?: string) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) : '');
+      return {
+        type: 'line',
+        data: {
+          labels: Array.from({ length: n }, (_, i) => day(current[i]?.date) || day(previous[i]?.date)),
+          datasets: [
+            {
+              label: currentLabel,
+              data: current.map(p => p.visitors),
+              borderColor: primary,
+              backgroundColor: primary,
+              borderWidth: 2,
+              pointRadius: 0,
+              tension: 0.25,
+            },
+            {
+              label: previousLabel,
+              data: previous.map(p => p.visitors),
+              borderColor: muted,
+              backgroundColor: muted,
+              borderWidth: 1.5,
+              borderDash: [4, 4],
+              pointRadius: 0,
+              tension: 0.25,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { display: true, position: 'top', align: 'end', labels: { color: muted, boxWidth: 10, boxHeight: 2, font: { family: font, size: 11.5 } } },
+            tooltip: {
+              callbacks: {
+                title: () => '',
+                label: item => {
+                  if (item.raw == null) return '';
+                  const p = (item.datasetIndex === 0 ? current : previous)[item.dataIndex];
+                  return `${day(p?.date)}: ${formatLongNumber(Number(item.raw))}`;
+                },
+              },
+            },
+          },
+          scales: {
+            x: { grid: { display: false }, border: { display: false }, ticks: { color: muted, font: { family: font, size: 11 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 10 } },
+            y: {
+              beginAtZero: true,
+              grid: { color: grid },
+              border: { display: false },
+              ticks: { color: muted, font: { family: font, size: 11 }, precision: 0, callback: v => formatLongNumber(Number(v)) },
+            },
+          },
+        },
+      };
+    },
+    [current, previous, currentLabel, previousLabel],
+  );
+  return (
+    <div className="chart report-chart" style={{ height }}>
       <canvas ref={canvas} />
     </div>
   );

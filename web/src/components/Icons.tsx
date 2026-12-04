@@ -20,6 +20,12 @@ function Svg({ children, size = 18 }: { children: ReactNode; size?: number }) {
   );
 }
 
+export const IconReport = () => (
+  <Svg>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" />
+    <path d="M14 3v5h5M9 17v-3M12 17v-5M15 17v-2" />
+  </Svg>
+);
 export const IconOverview = () => (
   <Svg>
     <path d="M4 19V10M10 19V5M16 19v-7M21 19H3" />

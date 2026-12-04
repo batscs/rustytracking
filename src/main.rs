@@ -6,6 +6,7 @@ mod error;
 mod favicon;
 mod import;
 mod ingest;
+mod login_guard;
 mod mail;
 mod monitor;
 mod pwa;
@@ -103,6 +104,7 @@ async fn main() {
         import_status: Mutex::new(import::ImportStatus { state: "idle".into(), ..Default::default() }),
         monitor: Default::default(),
         search: Default::default(),
+        login_guard: Default::default(),
     });
     state.reload_websites().await.expect("load websites");
 

@@ -23,10 +23,10 @@ type Q = Query<HashMap<String, String>>;
 
 #[derive(Clone)]
 pub(crate) struct Goal {
-    id: String,
-    name: String,
-    kind: String,
-    value: String,
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub value: String,
 }
 
 pub(crate) fn load_goals(conn: &rusqlite::Connection, website: i64) -> rusqlite::Result<Vec<(Goal, i64)>> {
@@ -158,15 +158,15 @@ impl VisitSource {
     }
 }
 
-struct Computed {
-    visitors: usize,
-    converted: usize,
-    per_goal: Vec<usize>,
+pub(crate) struct Computed {
+    pub visitors: usize,
+    pub converted: usize,
+    pub per_goal: Vec<usize>,
     /// key -> (visitors, converted visitors)
-    breakdown: Vec<(Option<String>, usize, usize)>,
+    pub breakdown: Vec<(Option<String>, usize, usize)>,
 }
 
-fn compute(conn: &rusqlite::Connection, website: i64, f: &Filters, goals: &[Goal], selected: Option<usize>, by: Option<&str>) -> rusqlite::Result<Computed> {
+pub(crate) fn compute(conn: &rusqlite::Connection, website: i64, f: &Filters, goals: &[Goal], selected: Option<usize>, by: Option<&str>) -> rusqlite::Result<Computed> {
     // Visits with at least one page view, and where they came from (their first view).
     let mut params = Vec::new();
     let from = f.from_where(website, false, " AND e.event_type != 2", &mut params);

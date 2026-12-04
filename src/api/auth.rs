@@ -230,8 +230,22 @@ fn issue_token(state: &AppState, user: &AuthUser, hash: &str) -> String {
     })
 }
 
-pub async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -> ApiResult<Json<Value>> {
+pub async fn login(
+    State(state): State<AppState>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<LoginBody>,
+) -> ApiResult<Json<Value>> {
     let username = body.username.trim().to_string();
+    let ip = crate::ingest::collect::trusted_client_ip(&state, &headers, Some(peer))
+        .map(|ip| ip.to_string())
+        .unwrap_or_default();
+    if let Some(secs) = state.login_guard.blocked(&ip, &username) {
+        tracing::warn!("login blocked for {secs}s (ip {ip}, user {username:?})");
+        return Err(AppError::too_many_attempts(secs));
+    }
+    let _verify_permit = state.login_guard.acquire_verify().await.map_err(AppError::too_many_attempts)?;
+    let attempted = username.clone();
     let found = state
         .db
         .run(move |conn| {
@@ -254,6 +268,7 @@ pub async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -
                 .await
                 .unwrap_or(false);
             if !ok {
+                state.login_guard.failed(&ip, &attempted);
                 return Err(AppError::unauthorized().with_code("incorrect-username-password"));
             }
             (user, hash)
@@ -261,10 +276,12 @@ pub async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -
         None => {
             // Spend comparable time to avoid leaking which usernames exist.
             let _ = tokio::task::spawn_blocking(move || bcrypt::verify(password, &DUMMY_HASH)).await;
+            state.login_guard.failed(&ip, &attempted);
             return Err(AppError::unauthorized().with_code("incorrect-username-password"));
         }
     };
 
+    state.login_guard.succeeded(&ip, &attempted);
     let token = issue_token(&state, &user, &hash);
     Ok(Json(json!({ "token": token, "user": user.to_json() })))
 }

@@ -8,11 +8,13 @@ pub struct AppError {
     pub status: StatusCode,
     pub message: String,
     pub code: Option<&'static str>,
+    /// Seconds for a `Retry-After` header (429 responses).
+    pub retry_after: Option<u64>,
 }
 
 impl AppError {
     pub fn new(status: StatusCode, message: impl Into<String>) -> Self {
-        AppError { status, message: message.into(), code: None }
+        AppError { status, message: message.into(), code: None, retry_after: None }
     }
     pub fn bad_request(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, message)
@@ -25,6 +27,11 @@ impl AppError {
     }
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(StatusCode::INTERNAL_SERVER_ERROR, message)
+    }
+    pub fn too_many_attempts(retry_after: u64) -> Self {
+        let mut e = Self::new(StatusCode::TOO_MANY_REQUESTS, "Too many failed logins. Try again later.").with_code("too-many-attempts");
+        e.retry_after = Some(retry_after);
+        e
     }
     pub fn with_code(mut self, code: &'static str) -> Self {
         self.code = Some(code);
@@ -54,7 +61,13 @@ impl IntoResponse for AppError {
             Some(code) => json!({ "error": { "message": self.message, "code": code } }),
             None => json!({ "error": { "message": self.message } }),
         };
-        (self.status, Json(body)).into_response()
+        let mut res = (self.status, Json(body)).into_response();
+        if let Some(secs) = self.retry_after
+            && let Ok(v) = axum::http::HeaderValue::from_str(&secs.to_string())
+        {
+            res.headers_mut().insert(axum::http::header::RETRY_AFTER, v);
+        }
+        res
     }
 }
 

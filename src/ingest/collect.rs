@@ -90,37 +90,90 @@ fn str_field(p: &serde_json::Map<String, Value>, key: &str) -> Option<String> {
     }
 }
 
-fn client_ip(state: &AppState, headers: &HeaderMap, peer: Option<SocketAddr>) -> Option<IpAddr> {
-    let mut candidates: Vec<&str> = Vec::new();
-    if let Some(h) = &state.config.client_ip_header {
-        candidates.push(h.as_str());
+/// Resolves the client IP for security-sensitive endpoints (such as `/api/auth/login`).
+///
+/// Proxy headers (`X-Forwarded-For`, `X-Real-IP`, or an explicit `CLIENT_IP_HEADER`) are
+/// only trusted when the TCP peer is a local/private reverse proxy (such as Traefik,
+/// Caddy or nginx on a Docker network) or `CLIENT_IP_HEADER` was explicitly configured.
+/// `X-Forwarded-For` is scanned right-to-left for the first public IP so client-prepended
+/// values and unstripped vendor headers (`True-Client-IP`, `CF-Connecting-IP`, …) cannot
+/// spoof the caller's address.
+pub(crate) fn trusted_client_ip(state: &AppState, headers: &HeaderMap, peer: Option<SocketAddr>) -> Option<IpAddr> {
+    let peer_ip = peer.map(|p| normalize_ip(p.ip()));
+    let via_local_proxy = peer_ip.is_none_or(|ip| !crate::favicon::is_public(&ip));
+    if !via_local_proxy && state.config.client_ip_header.is_none() {
+        return peer_ip;
     }
-    candidates.extend([
-        "true-client-ip",
-        "cf-connecting-ip",
-        "fastly-client-ip",
-        "x-nf-client-connection-ip",
-        "do-connecting-ip",
-        "x-real-ip",
-        "x-appengine-user-ip",
-        "x-forwarded-for",
-        "forwarded",
-        "x-client-ip",
-        "x-cluster-client-ip",
-        "x-forwarded",
-    ]);
-    for name in candidates {
-        let Some(v) = headers.get(name).and_then(|v| v.to_str().ok()) else { continue };
-        let first = if name == "forwarded" {
-            v.split([';', ',']).find_map(|p| p.trim().strip_prefix("for=")).unwrap_or("")
-        } else {
-            v.split(',').next().unwrap_or("")
-        };
-        if let Some(ip) = parse_ip(first) {
+    if let Some(h) = &state.config.client_ip_header
+        && let Some(ip) = rightmost_ip(headers, h.as_str())
+    {
+        return Some(ip);
+    }
+    if via_local_proxy {
+        if let Some(ip) = rightmost_ip(headers, "x-forwarded-for") {
+            return Some(ip);
+        }
+        if let Some(v) = headers.get("x-real-ip").and_then(|v| v.to_str().ok())
+            && let Some(ip) = parse_ip(v)
+        {
             return Some(ip);
         }
     }
-    peer.map(|p| normalize_ip(p.ip()))
+    peer_ip
+}
+
+/// Picks the rightmost public IP across all occurrences of `header` (falling back to the
+/// rightmost valid IP when all hops are private, e.g. on an internal network).
+fn rightmost_ip(headers: &HeaderMap, header: &str) -> Option<IpAddr> {
+    let mut parsed: Vec<IpAddr> = Vec::new();
+    for val in headers.get_all(header) {
+        let Ok(s) = val.to_str() else { continue };
+        for part in s.split(',') {
+            if let Some(ip) = parse_ip(part) {
+                parsed.push(ip);
+            }
+        }
+    }
+    parsed
+        .iter()
+        .rev()
+        .copied()
+        .find(crate::favicon::is_public)
+        .or_else(|| parsed.last().copied())
+}
+
+pub(crate) fn client_ip(state: &AppState, headers: &HeaderMap, peer: Option<SocketAddr>) -> Option<IpAddr> {
+    let peer_ip = peer.map(|p| normalize_ip(p.ip()));
+    let via_local_proxy = peer_ip.is_none_or(|ip| !crate::favicon::is_public(&ip));
+    if !via_local_proxy && state.config.client_ip_header.is_none() {
+        return peer_ip;
+    }
+    if let Some(h) = &state.config.client_ip_header
+        && let Some(ip) = rightmost_ip(headers, h.as_str())
+    {
+        return Some(ip);
+    }
+    // Behind a local reverse proxy: check Cloudflare's header, then standard proxy headers.
+    if let Some(v) = headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok())
+        && let Some(ip) = parse_ip(v)
+    {
+        return Some(ip);
+    }
+    if let Some(ip) = rightmost_ip(headers, "x-forwarded-for") {
+        return Some(ip);
+    }
+    for name in ["x-real-ip", "forwarded"] {
+        let Some(v) = headers.get(name).and_then(|v| v.to_str().ok()) else { continue };
+        let candidate = if name == "forwarded" {
+            v.rsplit([';', ',']).find_map(|p| p.trim().strip_prefix("for=")).unwrap_or("")
+        } else {
+            v
+        };
+        if let Some(ip) = parse_ip(candidate) {
+            return Some(ip);
+        }
+    }
+    peer_ip
 }
 
 fn normalize_ip(ip: IpAddr) -> IpAddr {
@@ -446,4 +499,69 @@ pub async fn batch(
     }
     Json(json!({ "size": size, "processed": processed, "errors": errors.len(), "details": errors }))
         .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    fn resolve_from(peer: &str, headers: &[(&str, &str)], custom_header: Option<&str>) -> Option<IpAddr> {
+        let peer_addr: SocketAddr = peer.parse().unwrap();
+        let peer_ip = normalize_ip(peer_addr.ip());
+        let mut map = HeaderMap::new();
+        for (k, v) in headers {
+            map.append(axum::http::HeaderName::from_bytes(k.as_bytes()).unwrap(), HeaderValue::from_str(v).unwrap());
+        }
+        let via_local_proxy = !crate::favicon::is_public(&peer_ip);
+        if !via_local_proxy && custom_header.is_none() {
+            return Some(peer_ip);
+        }
+        if let Some(h) = custom_header
+            && let Some(ip) = rightmost_ip(&map, h)
+        {
+            return Some(ip);
+        }
+        if via_local_proxy {
+            if let Some(ip) = rightmost_ip(&map, "x-forwarded-for") {
+                return Some(ip);
+            }
+            if let Some(v) = map.get("x-real-ip").and_then(|v| v.to_str().ok())
+                && let Some(ip) = parse_ip(v)
+            {
+                return Some(ip);
+            }
+        }
+        Some(peer_ip)
+    }
+
+    #[test]
+    fn direct_public_peer_ignores_spoofed_headers() {
+        let ip = resolve_from(
+            "198.51.100.7:54321",
+            &[("x-forwarded-for", "1.2.3.4"), ("true-client-ip", "5.6.7.8"), ("cf-connecting-ip", "9.9.9.9")],
+            None,
+        );
+        assert_eq!(ip, Some("198.51.100.7".parse().unwrap()));
+    }
+
+    #[test]
+    fn traefik_peer_takes_rightmost_public_xff_and_ignores_vendor_headers() {
+        // Attacker sends forged True-Client-IP, CF-Connecting-IP and prepended XFF;
+        // Traefik (172.18.0.2) appends/sets the real client IP at the right end.
+        let ip = resolve_from(
+            "172.18.0.2:41234",
+            &[
+                ("true-client-ip", "1.1.1.1"),
+                ("cf-connecting-ip", "8.8.8.8"),
+                ("x-forwarded-for", "9.9.9.9, 203.0.113.42"),
+            ],
+            None,
+        );
+        assert_eq!(ip, Some("203.0.113.42".parse().unwrap()));
+
+        // Multi-hop internal proxy (Traefik -> internal nginx -> rustytracking) skips private hops.
+        let hop = resolve_from("172.18.0.3:41234", &[("x-forwarded-for", "203.0.113.42, 172.18.0.2")], None);
+        assert_eq!(hop, Some("203.0.113.42".parse().unwrap()));
+    }
 }

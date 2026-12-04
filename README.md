@@ -195,6 +195,14 @@ prevent.
   visitors, the estimate also shows conversions at its current conversion rate. The
   *Google Search* page in the main menu shows all websites, what changed, and the
   biggest opportunities across them.
+* **Reports** (admin only): pick a website and two periods, e.g. November against
+  October (presets for last month, same month last year, quarter, year, or any dates).
+  The report loads right on the page: a few plain-language highlights, visitors with the
+  previous value next to each figure, a day-by-day chart of both periods, sources,
+  referrers, pages, entry pages, countries, devices, events and, where set up,
+  conversions, Google Search and availability. **Download PDF** opens the browser's
+  print dialog with an A4 layout in the light theme ("Save as PDF"). Reports are not
+  shown on share links or to read-only users.
 * **Incidents**: every outage found by uptime monitoring, plus entries made by hand
   (e.g. a maintenance window, also in the future), with a category and an internal note.
   Categories and their colors are editable (Settings → Incident categories); "expected"
@@ -252,6 +260,11 @@ All settings are environment variables. Names match Umami where an equivalent ex
 | `UMAMI_IMPORT_PATH` | `/app/import` if it exists | `pg_dump` file or folder to import from Umami once. |
 | `DISCOVER_WEBSITES` | off | Initial state of discover mode (the dashboard setting wins once changed). |
 | `RUST_LOG` | `info` | Log level. |
+
+Failed logins are limited: after 5 failures for one account from an IP (or 10 across
+accounts) within 15 minutes, that IP (or IPv6 `/64`) gets `429 Too Many Requests` until
+the window ends; distributed attacks across many IPs are throttled per username without
+locking out known admin IPs.
 
 Put rustytracking behind a reverse proxy (Caddy, Traefik, nginx) for TLS. The real
 client IP is read from `CF-Connecting-IP`, `X-Real-IP`, `X-Forwarded-For` and friends.

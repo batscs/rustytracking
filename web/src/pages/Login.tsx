@@ -1,6 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { post, setAuth } from '../api';
+import { ApiError, post, setAuth } from '../api';
 import { Brand } from '../components/Brand';
 import { t } from '../i18n';
 
@@ -19,8 +19,12 @@ export function Login() {
       const res = await post('/auth/login', { username, password });
       setAuth(res.token, res.user);
       navigate('/overview');
-    } catch {
-      setError(t('Incorrect username or password.'));
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.status === 429
+          ? t('Too many failed logins. Try again later.')
+          : t('Incorrect username or password.'),
+      );
     } finally {
       setBusy(false);
     }

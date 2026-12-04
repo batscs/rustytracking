@@ -8,6 +8,7 @@ pub mod incidents;
 pub mod journeys;
 pub mod monitoring;
 pub mod overview;
+pub mod report;
 pub mod search;
 pub mod sessions;
 pub mod settings;
@@ -62,6 +63,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/websites/{id}/goals/{gid}", axum::routing::delete(goals::delete))
         .route("/api/websites/{id}/conversions", get(goals::conversions))
         .route("/api/websites/{id}/journeys", get(journeys::journeys))
+        .route("/api/websites/{id}/report", get(report::report))
         // global overview & incident management
         .route("/api/overview", get(overview::overview))
         .route("/api/overview/daterange", get(overview::daterange))

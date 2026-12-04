@@ -18,6 +18,7 @@ import {
   IconLogout,
   IconOverview,
   IconRealtime,
+  IconReport,
   IconSearch,
   IconSeo,
   IconSessions,
@@ -39,6 +40,7 @@ import { Incidents } from './pages/Incidents';
 import { GlobalOverview } from './pages/GlobalOverview';
 import { Overview } from './pages/Overview';
 import { Realtime } from './pages/Realtime';
+import { Report } from './pages/Report';
 import { SearchOverview, SearchReport, SeoImprovements } from './pages/Search';
 import { Sessions } from './pages/Sessions';
 import {
@@ -132,9 +134,14 @@ export function WebsiteNav({ websiteId, base, shared }: { websiteId: string; bas
         </NavLink>
       )}
       {!shared && canEdit() && (
-        <NavLink to={`/websites/${websiteId}/settings`} className="nav-item">
-          <IconSettings /> {t('Site settings')}
-        </NavLink>
+        <>
+          <NavLink to={`/reports?website=${websiteId}`} className="nav-item">
+            <IconReport /> {t('Reports')}
+          </NavLink>
+          <NavLink to={`/websites/${websiteId}/settings`} className="nav-item">
+            <IconSettings /> {t('Site settings')}
+          </NavLink>
+        </>
       )}
     </nav>
   );
@@ -185,6 +192,11 @@ function Sidebar({ user }: { user: User | null }) {
           <NavLink to="/incidents" className="nav-item">
             <IconIncident /> {t('Incidents')}
           </NavLink>
+          {user?.isAdmin && (
+            <NavLink to="/reports" className="nav-item">
+              <IconReport /> {t('Reports')}
+            </NavLink>
+          )}
           {user?.isAdmin && (
             <NavLink to="/sharing" className="nav-item">
               <IconShare /> {t('Sharing')}
@@ -368,6 +380,7 @@ export function App() {
         <Route path="/search" element={<SearchOverview />} />
         <Route path="/incidents" element={<Incidents />} />
         <Route path="/sharing" element={<Sharing />} />
+        <Route path="/reports" element={<Report />} />
         <Route
           path="/websites/:websiteId/settings"
           element={

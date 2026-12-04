@@ -92,6 +92,7 @@ pub struct AppStateInner {
     pub import_status: Mutex<crate::import::ImportStatus>,
     pub monitor: crate::monitor::MonitorControl,
     pub search: crate::search::SearchControl,
+    pub login_guard: crate::login_guard::LoginGuard,
 }
 
 pub type AppState = Arc<AppStateInner>;
