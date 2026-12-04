@@ -22,6 +22,7 @@ export type Website = {
   sharePages?: string[] | null;
   shareTheme?: string | null;
   shareLang?: string | null;
+  botFilter?: 'strict' | 'balanced' | 'off';
 };
 
 type Point = { x: string; y: number };

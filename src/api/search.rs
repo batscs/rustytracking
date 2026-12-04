@@ -207,7 +207,7 @@ fn google_landings(conn: &rusqlite::Connection, wid: i64, start: i64, end: i64) 
         let mut st = conn.prepare(
             "SELECT session_id, visit_id, sum(CASE WHEN event_type != 2 THEN 1 ELSE 0 END),
                     min(CASE WHEN event_type != 2 THEN created_at END), max(CASE WHEN event_type != 2 THEN created_at END),
-                    max(CASE WHEN event_type = 2 THEN 1 ELSE 0 END)
+                    max(CASE WHEN event_type = 2 AND is_404_event(event_name) = 0 THEN 1 ELSE 0 END)
              FROM website_event WHERE website_id = ?1 AND created_at BETWEEN ?2 AND ?3 GROUP BY session_id, visit_id",
         )?;
         let mut rows = st.query(params![wid, start, end])?;

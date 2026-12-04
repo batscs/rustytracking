@@ -151,6 +151,7 @@ fn share_page_of(path: &str) -> Option<&'static str> {
         "pagespeed" => "performance",
         "search" => "search",
         "seo" => "seo",
+        "report" | "reports" => "reports",
         _ => return None,
     })
 }

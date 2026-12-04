@@ -148,3 +148,9 @@ export const IconIncident = () => (
     <circle cx="12" cy="17" r="0.6" fill="currentColor" />
   </Svg>
 );
+export const IconShield = () => (
+  <Svg size={16}>
+    <path d="M12 3 4.5 6.2v5.3c0 4.8 3.2 8.4 7.5 9.8 4.3-1.4 7.5-5 7.5-9.8V6.2L12 3Z" />
+    <path d="m9 12.2 2.1 2.1 4.1-4.2" />
+  </Svg>
+);

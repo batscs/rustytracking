@@ -36,6 +36,12 @@ export const OPERATORS: { value: string; label: string }[] = [
 ];
 
 export type Filter = { name: string; operator: string; value: string };
+export type BotFilterMode = 'strict' | 'balanced' | 'off';
+
+export function parseBotFilter(raw: string | null | undefined): BotFilterMode | null {
+  if (raw === 'strict' || raw === 'balanced' || raw === 'off') return raw;
+  return null;
+}
 
 export function parseFilterValue(raw: string): { operator: string; value: string } {
   const m = raw.match(/^(eq|neq|c|dnc|re|nre)\.(.*)$/s);
@@ -67,6 +73,7 @@ export function useDashboard(websiteId?: string) {
   );
 
   const range: DateRange = useMemo(() => parseRange(value, offset, allTime), [value, offset, allTime]);
+  const botsParam: BotFilterMode | null = parseBotFilter(params.get('bots'));
 
   const filters: Filter[] = useMemo(() => {
     const out: Filter[] = [];
@@ -121,6 +128,15 @@ export function useDashboard(websiteId?: string) {
   const removeFilter = useCallback((name: string) => update(p => p.delete(name)), [update]);
   const clearFilters = useCallback(() => update(p => FILTER_NAMES.forEach(n => p.delete(n))), [update]);
 
+  const setBots = useCallback(
+    (mode: BotFilterMode, defaultMode: BotFilterMode = 'strict') =>
+      update(p => {
+        if (mode === defaultMode) p.delete('bots');
+        else p.set('bots', mode);
+      }),
+    [update],
+  );
+
   const query = useMemo(() => {
     const q: Record<string, string | number> = {
       startAt: range.startAt,
@@ -129,8 +145,9 @@ export function useDashboard(websiteId?: string) {
       timezone: TIMEZONE,
     };
     for (const f of filters) q[f.name] = f.operator === 'eq' ? f.value : `${f.operator}.${f.value}`;
+    if (botsParam) q.bots = botsParam;
     return q;
-  }, [range, filters]);
+  }, [range, filters, botsParam]);
 
-  return { range, filters, query, setRange, setOffset, setFilter, removeFilter, clearFilters };
+  return { range, filters, botsParam, query, setRange, setOffset, setFilter, removeFilter, clearFilters, setBots };
 }

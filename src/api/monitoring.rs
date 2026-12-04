@@ -35,20 +35,41 @@ pub async fn get_monitor(State(state): State<AppState>, user: AuthUser, Path(id)
     let out = state
         .db
         .run(move |conn| {
+            let defaults = mon::load_defaults(conn)?;
             let domain: Option<String> = conn.query_row("SELECT domain FROM website WHERE id = ?1", [wid], |r| r.get(0))?;
             let cfg = conn
                 .query_row(
-                    "SELECT url, uptime_on, uptime_interval, speed_on, speed_interval, speed_strategy, speed_error
+                    "SELECT url, uptime_on, uptime_interval, speed_on, speed_interval, speed_strategy, speed_error,
+                            custom_uptime, custom_speed
                      FROM monitor WHERE website_id = ?1",
                     [wid],
                     |r| {
+                        let custom_up = r.get::<_, i64>(7)? != 0;
+                        let custom_sp = r.get::<_, i64>(8)? != 0;
+                        let up_int = if custom_up {
+                            r.get::<_, i64>(2)?.clamp(mon::MIN_UPTIME_INTERVAL, mon::MAX_UPTIME_INTERVAL)
+                        } else {
+                            defaults.uptime_interval
+                        };
+                        let sp_int = if custom_sp {
+                            r.get::<_, i64>(4)?.clamp(mon::MIN_SPEED_INTERVAL, mon::MAX_SPEED_INTERVAL)
+                        } else {
+                            defaults.speed_interval
+                        };
+                        let strat = if custom_sp {
+                            mon::normalize_strategy(&r.get::<_, String>(5)?).to_string()
+                        } else {
+                            defaults.speed_strategy.clone()
+                        };
                         Ok(json!({
                             "url": r.get::<_, String>(0)?,
                             "uptimeOn": r.get::<_, i64>(1)? != 0,
-                            "uptimeInterval": r.get::<_, i64>(2)?,
+                            "customUptime": custom_up,
+                            "uptimeInterval": up_int,
                             "speedOn": r.get::<_, i64>(3)? != 0,
-                            "speedInterval": r.get::<_, i64>(4)?,
-                            "speedStrategy": r.get::<_, String>(5)?,
+                            "customSpeed": custom_sp,
+                            "speedInterval": sp_int,
+                            "speedStrategy": strat,
                             "speedError": r.get::<_, Option<String>>(6)?,
                         }))
                     },
@@ -57,12 +78,21 @@ pub async fn get_monitor(State(state): State<AppState>, user: AuthUser, Path(id)
             let mut cfg = cfg.unwrap_or_else(|| {
                 json!({
                     "url": domain.as_deref().filter(|d| !d.is_empty()).map(|d| format!("https://{d}")).unwrap_or_default(),
-                    "uptimeOn": false, "uptimeInterval": 60, "speedOn": false, "speedInterval": 86400,
-                    "speedStrategy": "mobile", "speedError": null,
+                    "uptimeOn": false,
+                    "customUptime": false,
+                    "uptimeInterval": defaults.uptime_interval,
+                    "speedOn": false,
+                    "customSpeed": false,
+                    "speedInterval": defaults.speed_interval,
+                    "speedStrategy": defaults.speed_strategy,
+                    "speedError": null,
                 })
             });
             let key_set = db::get_kv(conn, "setting", mon::KEY_PAGESPEED)?.is_some_and(|k| !k.is_empty());
             let alerts = mon::load_alert_config(conn)?;
+            cfg["defaultUptimeInterval"] = json!(defaults.uptime_interval);
+            cfg["defaultSpeedInterval"] = json!(defaults.speed_interval);
+            cfg["defaultSpeedStrategy"] = json!(defaults.speed_strategy);
             cfg["pagespeedKeySet"] = json!(key_set);
             cfg["alertsConfigured"] = json!(!alerts.webhook.is_empty() || !alerts.emails.is_empty());
             Ok(cfg)
@@ -76,14 +106,18 @@ pub struct MonitorBody {
     url: String,
     #[serde(rename = "uptimeOn")]
     uptime_on: bool,
-    #[serde(rename = "uptimeInterval")]
-    uptime_interval: i64,
+    #[serde(default, rename = "customUptime")]
+    custom_uptime: bool,
+    #[serde(default, rename = "uptimeInterval")]
+    uptime_interval: Option<i64>,
     #[serde(rename = "speedOn")]
     speed_on: bool,
-    #[serde(rename = "speedInterval")]
-    speed_interval: i64,
-    #[serde(rename = "speedStrategy")]
-    speed_strategy: String,
+    #[serde(default, rename = "customSpeed")]
+    custom_speed: bool,
+    #[serde(default, rename = "speedInterval")]
+    speed_interval: Option<i64>,
+    #[serde(default, rename = "speedStrategy")]
+    speed_strategy: Option<String>,
 }
 
 pub async fn set_monitor(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>, Json(b): Json<MonitorBody>) -> ApiResult<Json<Value>> {
@@ -93,23 +127,34 @@ pub async fn set_monitor(State(state): State<AppState>, user: AuthUser, Path(id)
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
         return Err(AppError::bad_request("Enter a full URL, e.g. https://example.com"));
     }
-    let strategy = match b.speed_strategy.as_str() {
-        s @ ("mobile" | "desktop" | "both") => s.to_string(),
-        _ => "mobile".into(),
-    };
-    let up = b.uptime_interval.clamp(mon::MIN_UPTIME_INTERVAL, mon::MAX_UPTIME_INTERVAL);
-    let sp = b.speed_interval.clamp(mon::MIN_SPEED_INTERVAL, mon::MAX_SPEED_INTERVAL);
     let wid = w.id;
     state
         .db
         .run(move |conn| {
+            let defaults = mon::load_defaults(conn)?;
+            let up = if b.custom_uptime {
+                b.uptime_interval.unwrap_or(defaults.uptime_interval).clamp(mon::MIN_UPTIME_INTERVAL, mon::MAX_UPTIME_INTERVAL)
+            } else {
+                defaults.uptime_interval
+            };
+            let sp = if b.custom_speed {
+                b.speed_interval.unwrap_or(defaults.speed_interval).clamp(mon::MIN_SPEED_INTERVAL, mon::MAX_SPEED_INTERVAL)
+            } else {
+                defaults.speed_interval
+            };
+            let strategy = if b.custom_speed {
+                b.speed_strategy.as_deref().map(mon::normalize_strategy).unwrap_or(&defaults.speed_strategy).to_string()
+            } else {
+                defaults.speed_strategy
+            };
             conn.execute(
-                "INSERT INTO monitor (website_id, url, uptime_on, uptime_interval, speed_on, speed_interval, speed_strategy)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                "INSERT INTO monitor (website_id, url, uptime_on, uptime_interval, speed_on, speed_interval, speed_strategy, custom_uptime, custom_speed)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                  ON CONFLICT(website_id) DO UPDATE SET url = excluded.url, uptime_on = excluded.uptime_on,
                    uptime_interval = excluded.uptime_interval, speed_on = excluded.speed_on,
-                   speed_interval = excluded.speed_interval, speed_strategy = excluded.speed_strategy",
-                params![wid, url, b.uptime_on, up, b.speed_on, sp, strategy],
+                   speed_interval = excluded.speed_interval, speed_strategy = excluded.speed_strategy,
+                   custom_uptime = excluded.custom_uptime, custom_speed = excluded.custom_speed",
+                params![wid, url, b.uptime_on, up, b.speed_on, sp, strategy, i64::from(b.custom_uptime), i64::from(b.custom_speed)],
             )?;
             Ok(())
         })
@@ -223,9 +268,16 @@ pub async fn uptime(State(state): State<AppState>, user: AuthUser, Path(id): Pat
                 })?
                 .collect::<Result<Vec<_>, _>>()?;
             let down = conn.query_row("SELECT EXISTS (SELECT 1 FROM incident WHERE website_id = ?1 AND ended_at IS NULL AND manual = 0)", [wid], |r| r.get::<_, bool>(0))?;
+            let defaults = mon::load_defaults(conn)?;
             let cfg = conn
-                .query_row("SELECT uptime_on, url, uptime_interval FROM monitor WHERE website_id = ?1", [wid], |r| {
-                    Ok((r.get::<_, i64>(0)? != 0, r.get::<_, String>(1)?, r.get::<_, i64>(2)?))
+                .query_row("SELECT uptime_on, url, uptime_interval, custom_uptime FROM monitor WHERE website_id = ?1", [wid], |r| {
+                    let custom = r.get::<_, i64>(3)? != 0;
+                    let interval = if custom {
+                        r.get::<_, i64>(2)?.clamp(mon::MIN_UPTIME_INTERVAL, mon::MAX_UPTIME_INTERVAL)
+                    } else {
+                        defaults.uptime_interval
+                    };
+                    Ok((r.get::<_, i64>(0)? != 0, r.get::<_, String>(1)?, interval))
                 })
                 .optional()?;
             Ok(json!({
@@ -258,14 +310,22 @@ pub async fn pagespeed(State(state): State<AppState>, user: AuthUser, Path(id): 
     let out = state
         .db
         .run(move |conn| {
+            let defaults = mon::load_defaults(conn)?;
             let cfg = conn
-                .query_row("SELECT speed_on, speed_strategy, speed_error FROM monitor WHERE website_id = ?1", [wid], |r| {
-                    Ok((r.get::<_, i64>(0)? != 0, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+                .query_row("SELECT speed_on, speed_strategy, speed_error, custom_speed FROM monitor WHERE website_id = ?1", [wid], |r| {
+                    let custom = r.get::<_, i64>(3)? != 0;
+                    let strat = if custom {
+                        mon::normalize_strategy(&r.get::<_, String>(1)?).to_string()
+                    } else {
+                        defaults.speed_strategy.clone()
+                    };
+                    Ok((r.get::<_, i64>(0)? != 0, strat, r.get::<_, Option<String>>(2)?))
                 })
                 .optional()?;
-            let strategies: Vec<&str> = match cfg.as_ref().map(|c| c.1.as_str()) {
-                Some("both") => vec!["mobile", "desktop"],
-                Some("desktop") => vec!["desktop"],
+            let effective_strategy = cfg.as_ref().map(|c| c.1.as_str()).unwrap_or(defaults.speed_strategy.as_str());
+            let strategies: Vec<&str> = match effective_strategy {
+                "both" => vec!["mobile", "desktop"],
+                "desktop" => vec!["desktop"],
                 _ => vec!["mobile"],
             };
             let strategy = requested
@@ -323,9 +383,13 @@ pub async fn get_settings(State(state): State<AppState>, user: AuthUser) -> ApiR
         .db
         .run(|conn| {
             let c = mon::load_alert_config(conn)?;
+            let defaults = mon::load_defaults(conn)?;
             let key = db::get_kv(conn, "setting", mon::KEY_PAGESPEED)?.unwrap_or_default();
             Ok(json!({
                 "pagespeedKeySet": !key.is_empty(),
+                "uptimeInterval": defaults.uptime_interval,
+                "speedInterval": defaults.speed_interval,
+                "speedStrategy": defaults.speed_strategy,
                 "webhook": c.webhook,
                 "emails": c.emails.join(", "),
                 "emailConfigured": c.smtp.is_configured(),
@@ -339,6 +403,12 @@ pub async fn get_settings(State(state): State<AppState>, user: AuthUser) -> ApiR
 pub struct SettingsBody {
     #[serde(rename = "pagespeedKey")]
     pagespeed_key: Option<String>,
+    #[serde(rename = "uptimeInterval")]
+    uptime_interval: Option<i64>,
+    #[serde(rename = "speedInterval")]
+    speed_interval: Option<i64>,
+    #[serde(rename = "speedStrategy")]
+    speed_strategy: Option<String>,
     webhook: Option<String>,
     emails: Option<String>,
 }
@@ -352,8 +422,17 @@ pub async fn set_settings(State(state): State<AppState>, user: AuthUser, Json(b)
     {
         return Err(AppError::bad_request("Webhook must be an http(s) URL"));
     }
-    let pairs: Vec<(&'static str, Option<String>)> =
-        vec![(mon::KEY_PAGESPEED, b.pagespeed_key), (mon::KEY_WEBHOOK, b.webhook), (mon::KEY_EMAILS, b.emails)];
+    let up = b.uptime_interval.map(|v| v.clamp(mon::MIN_UPTIME_INTERVAL, mon::MAX_UPTIME_INTERVAL).to_string());
+    let sp = b.speed_interval.map(|v| v.clamp(mon::MIN_SPEED_INTERVAL, mon::MAX_SPEED_INTERVAL).to_string());
+    let strat = b.speed_strategy.map(|s| mon::normalize_strategy(s.trim()).to_string());
+    let pairs: Vec<(&'static str, Option<String>)> = vec![
+        (mon::KEY_PAGESPEED, b.pagespeed_key),
+        (mon::KEY_UPTIME_INTERVAL, up),
+        (mon::KEY_SPEED_INTERVAL, sp),
+        (mon::KEY_SPEED_STRATEGY, strat),
+        (mon::KEY_WEBHOOK, b.webhook),
+        (mon::KEY_EMAILS, b.emails),
+    ];
     state
         .db
         .run(move |conn| {

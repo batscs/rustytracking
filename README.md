@@ -163,13 +163,15 @@ prevent.
   that led to a given event or page. All dashboard filters (referrer, UTM, country, …)
   apply; click a step to follow only the visits through it.
 * **Uptime** (Site settings → Monitoring, off by default per website): checks the URL
-  every 30 s to 24 h. Two failed checks in a row open an incident; alerts go to a
+  every 30 s to 24 h (platform-wide default under Settings → Monitoring, with optional
+  per-website override). Two failed checks in a row open an incident; alerts go to a
   webhook (Slack, Discord, ntfy, n8n, …) and/or e-mail (Settings → Alerts; the SMTP
   server is set once under Settings → Email). Raw checks are kept for
   7 days and rolled up per hour, so a website checked every minute uses about 250 KB
   plus ~200 KB per year.
 * **PageSpeed**: Google PageSpeed Insights scores (performance, accessibility, best
-  practices, SEO) and load metrics, every 30 s to 7 days, mobile and/or desktop. Needs
+  practices, SEO) and load metrics, every 30 s to 7 days, mobile and/or desktop
+  (platform-wide default with optional per-website override). Needs
   a free Google API key. Only the scores and metrics are stored (~100 bytes per run);
   runs older than 14 days are thinned to one per day.
 * **Google Search** (Settings → Google Search, admin only): connects Google Search
@@ -195,14 +197,19 @@ prevent.
   visitors, the estimate also shows conversions at its current conversion rate. The
   *Google Search* page in the main menu shows all websites, what changed, and the
   biggest opportunities across them.
-* **Reports** (admin only): pick a website and two periods, e.g. November against
-  October (presets for last month, same month last year, quarter, year, or any dates).
-  The report loads right on the page: a few plain-language highlights, visitors with the
+* **Bot filter**: configurable per website (**Strict** by default, **Balanced**, or
+  **Off / raw data**) and switchable anytime in the top-right dashboard bar without
+  altering stored data. Hides vulnerability/CMS scanners (`/.env`, `/wp-*`, 404-only
+  probes), headless/webdriver browsers and (in Strict mode) silent 1-page direct hits
+  with no interaction or referrer — retroactively on existing data too.
+* **Reports**: per website, compare any two periods, e.g. November against October
+  (presets for last month, same month last year, quarter, year, or custom dates).
+  The report loads right on the page: plain-language highlights, visitors with the
   previous value next to each figure, a day-by-day chart of both periods, sources,
   referrers, pages, entry pages, countries, devices, events and, where set up,
   conversions, Google Search and availability. **Download PDF** opens the browser's
-  print dialog with an A4 layout in the light theme ("Save as PDF"). Reports are not
-  shown on share links or to read-only users.
+  print dialog with an A4 layout in the light theme ("Save as PDF"). Off by default
+  on public share links, and can be turned on per website under Sharing.
 * **Incidents**: every outage found by uptime monitoring, plus entries made by hand
   (e.g. a maintenance window, also in the future), with a category and an internal note.
   Categories and their colors are editable (Settings → Incident categories); "expected"

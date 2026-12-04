@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useApi } from '../api';
 import { EventsChart, PageviewsChart } from '../components/charts';
-import { DateRangePicker, FilterButton, FilterChips } from '../components/controls';
+import { BotFilterButton, DateRangePicker, FilterButton, FilterChips } from '../components/controls';
 import { MetricRows, MetricsBar, Row, rowsWithPercent, statsToMetrics } from '../components/metrics';
 import { Empty, ErrorMessage, Loading, Tabs } from '../components/ui';
 import { WorldMap } from '../components/WorldMap';
@@ -54,6 +54,7 @@ export function GlobalOverview() {
         </span>
         <div className="header-controls">
           <FilterButton websiteId={ALL_WEBSITES} />
+          <BotFilterButton websiteId={ALL_WEBSITES} />
           <DateRangePicker websiteId={ALL_WEBSITES} />
         </div>
       </div>

@@ -11,6 +11,33 @@ use crate::error::AppError;
 use crate::ingest::WriteOp;
 use crate::ingest::geo::Geo;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BotFilter {
+    Off,
+    Balanced,
+    #[default]
+    Strict,
+}
+
+impl BotFilter {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "off" | "0" | "false" | "none" | "raw" => Some(Self::Off),
+            "balanced" => Some(Self::Balanced),
+            "strict" => Some(Self::Strict),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Balanced => "balanced",
+            Self::Strict => "strict",
+        }
+    }
+}
+
 /// Website metadata kept in memory for fast ingest checks. Websites are few and small.
 #[derive(Clone, Debug)]
 pub struct WebsiteInfo {
@@ -23,6 +50,8 @@ pub struct WebsiteInfo {
     pub share_id: Option<String>,
     /// Pages a share link may open besides the overview; None = all.
     pub share_pages: Option<Vec<String>>,
+    /// Default bot filter mode (`strict`, `balanced` or `off`).
+    pub bot_filter: BotFilter,
     /// Discovered via "discover website IDs" mode and not yet approved.
     pub pending: bool,
     /// Users with read-only access besides the owner.
@@ -30,8 +59,8 @@ pub struct WebsiteInfo {
 }
 
 /// Pages of a website dashboard that can be hidden from a share link (overview always shows).
-/// `search` and `seo` are opt-in: a link without an explicit page list does not show them.
-pub const SHARE_PAGES: [&str; 8] = ["events", "conversions", "journeys", "realtime", "uptime", "performance", "search", "seo"];
+/// `search`, `seo` and `reports` are opt-in: a link without an explicit page list does not show them.
+pub const SHARE_PAGES: [&str; 9] = ["events", "conversions", "journeys", "realtime", "reports", "uptime", "performance", "search", "seo"];
 
 pub fn parse_share_pages(s: &str) -> Vec<String> {
     s.split(',').map(str::trim).filter(|p| SHARE_PAGES.contains(p)).map(String::from).collect()
@@ -41,7 +70,7 @@ impl WebsiteInfo {
     /// Whether a share link of this website may open `page`.
     pub fn shares_page(&self, page: &str) -> bool {
         match &self.share_pages {
-            None => page != "search" && page != "seo",
+            None => page != "search" && page != "seo" && page != "reports",
             Some(p) => p.iter().any(|x| x == page),
         }
     }
@@ -115,11 +144,12 @@ impl AppStateInner {
             .db
             .run(|conn| {
                 let mut stmt = conn.prepare(
-                    "SELECT id, website_id, user_id, allowed_domains, reset_at, pending, share_id, share_pages FROM website WHERE deleted_at IS NULL",
+                    "SELECT id, website_id, user_id, allowed_domains, reset_at, pending, share_id, share_pages, bot_filter FROM website WHERE deleted_at IS NULL",
                 )?;
                 let rows = stmt
                     .query_map([], |r| {
                         let allowed: Option<String> = r.get(3)?;
+                        let bf: Option<String> = r.get(8)?;
                         Ok(WebsiteInfo {
                             id: r.get(0)?,
                             uuid: r.get::<_, String>(1)?.to_ascii_lowercase(),
@@ -129,6 +159,7 @@ impl AppStateInner {
                             pending: r.get::<_, i64>(5)? != 0,
                             share_id: r.get(6)?,
                             share_pages: r.get::<_, Option<String>>(7)?.map(|s| parse_share_pages(&s)),
+                            bot_filter: bf.as_deref().and_then(BotFilter::parse).unwrap_or_default(),
                             viewers: Vec::new(),
                         })
                     })?

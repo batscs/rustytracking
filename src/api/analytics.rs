@@ -32,7 +32,7 @@ pub fn stats_query(conn: &rusqlite::Connection, website: i64, f: &Filters) -> ru
              sum(CASE WHEN e.event_type != 2 THEN 1 ELSE 0 END) AS c,
              min(CASE WHEN e.event_type != 2 THEN e.created_at END) AS min_t,
              max(CASE WHEN e.event_type != 2 THEN e.created_at END) AS max_t,
-             max(CASE WHEN e.event_type = 2 THEN 1 ELSE 0 END) AS has_custom
+             max(CASE WHEN e.event_type = 2 AND is_404_event(e.event_name) = 0 THEN 1 ELSE 0 END) AS has_custom
            {from}
            GROUP BY e.session_id, e.visit_id
            HAVING c > 0
@@ -289,16 +289,22 @@ fn channel_metrics(conn: &rusqlite::Connection, website: i64, f: &Filters) -> ru
 // Misc
 // ---------------------------------------------------------------------------
 
-pub async fn active(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+pub async fn active(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>, Query(mut q): Q) -> ApiResult<Json<Value>> {
     let website = website_for(&state, &user, &id)?;
-    let since = crate::db::now_ms() - 5 * 60_000;
+    let now = crate::db::now_ms();
+    let since = now - 5 * 60_000;
+    q.insert("startAt".into(), since.to_string());
+    q.insert("endAt".into(), now.to_string());
+    let f = Filters::parse(&q, Some(&website), true)?;
     let wid = website.id;
     let visitors: i64 = state
         .db
         .run(move |conn| {
+            let mut params = Vec::new();
+            let from = f.from_where(wid, false, "", &mut params);
             Ok(conn.query_row(
-                "SELECT count(DISTINCT session_id) FROM website_event WHERE website_id = ?1 AND created_at >= ?2",
-                rusqlite::params![wid, since],
+                &format!("SELECT count(DISTINCT e.session_id) {from}"),
+                params_from_iter(params.iter()),
                 |r| r.get(0),
             )?)
         })

@@ -73,8 +73,8 @@ impl Journey {
 /// Streams the events of all visits in range (and matching the filters), reduces each visit
 /// with `j.cut` and counts identical results. Returns (visits counted, counts per journey).
 fn count_journeys(conn: &rusqlite::Connection, wid: i64, f: &Filters, j: &Journey) -> rusqlite::Result<(i64, HashMap<Vec<String>, i64>)> {
-    // Visits that match the dashboard filters (referrer, UTM, country, event, ...).
-    let allowed: Option<HashSet<(i64, i64)>> = if f.conds.is_empty() {
+    // Visits that match the dashboard filters (referrer, UTM, country, event, bot filter, ...).
+    let allowed: Option<HashSet<(i64, i64)>> = if !f.has_filters() {
         None
     } else {
         let mut params = Vec::new();

@@ -1,6 +1,6 @@
-//! Admin reports: one website, two freely chosen date ranges (e.g. November against
-//! October), everything a client report needs in one request. Not available to share
-//! links or read-only users.
+//! Website period-comparison reports: two freely chosen date ranges (e.g. November against
+//! October), everything a client report needs in one request. Off by default on public
+//! share links unless explicitly enabled for that website.
 
 use std::collections::HashMap;
 
@@ -14,10 +14,10 @@ use super::analytics::{metrics_query, series, stats_query};
 use super::auth::{AuthUser, iso};
 use super::filters::Filters;
 use super::goals::{compute, load_goals};
-use super::websites::website_admin;
+use super::websites::website_for;
 use crate::db::{bucket_label, parse_tz};
 use crate::error::{ApiResult, AppError};
-use crate::state::AppState;
+use crate::state::{AppState, BotFilter};
 
 type Q = Query<HashMap<String, String>>;
 
@@ -132,10 +132,14 @@ fn clamp_reset(f: &mut Filters, reset_at: Option<i64>) {
 }
 
 pub async fn report(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
-    let website = website_admin(&state, &user, &id)?;
+    let website = website_for(&state, &user, &id)?;
     // Parse raw requested ranges first so a recent `reset_at` does not turn a valid
     // comparison period into a 400 error.
     let mut cur = Filters::parse(&q, None, true)?;
+    cur.bot_filter = q
+        .get("bots")
+        .and_then(|raw| BotFilter::parse(raw))
+        .unwrap_or(website.bot_filter);
     let (req_cur_start, req_cur_end) = (cur.start, cur.end);
     let (req_prev_start, req_prev_end) = match (ms(&q, "compareStartAt"), ms(&q, "compareEndAt")) {
         (Some(s), Some(e)) => (s, e),

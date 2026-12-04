@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 
 use crate::error::AppError;
 
-const SCHEMA_VERSION: i64 = 11;
+const SCHEMA_VERSION: i64 = 13;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS user (
@@ -352,6 +352,24 @@ CREATE TABLE IF NOT EXISTS gsc_action (
 CREATE INDEX IF NOT EXISTS gsc_action_website ON gsc_action(website_id, acted_date DESC);
 "#;
 
+/// v12: configurable bot filter per website (`strict` | `balanced` | `off`), plus ingest
+/// flags on `session` (`bot` for headless/webdriver clients, `engaged` for real scroll/touch/click/key interaction).
+const SCHEMA_V12: &str = r#"
+ALTER TABLE website ADD COLUMN bot_filter TEXT NOT NULL DEFAULT 'strict';
+ALTER TABLE session ADD COLUMN bot INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE session ADD COLUMN engaged INTEGER NOT NULL DEFAULT 0;
+"#;
+
+/// v13: platform-wide monitoring defaults (`setting` table) with optional per-website overrides.
+/// Existing rows that already differ from the initial defaults (60s / 86400s / 'mobile')
+/// keep their custom override enabled so existing custom schedules do not silently change.
+const SCHEMA_V13: &str = r#"
+ALTER TABLE monitor ADD COLUMN custom_uptime INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE monitor ADD COLUMN custom_speed INTEGER NOT NULL DEFAULT 0;
+UPDATE monitor SET custom_uptime = 1 WHERE uptime_interval != 60;
+UPDATE monitor SET custom_speed = 1 WHERE speed_interval != 86400 OR speed_strategy != 'mobile';
+"#;
+
 /// Live collection already drops them; Umami stored them, so imported data has them.
 pub const CLEAR_SELF_REFERRERS: &str = r#"
 UPDATE website_event SET referrer_domain = NULL
@@ -401,6 +419,12 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     }
     if version < 11 {
         conn.execute_batch(SCHEMA_V11)?;
+    }
+    if version < 12 {
+        conn.execute_batch(SCHEMA_V12)?;
+    }
+    if version < 13 {
+        conn.execute_batch(SCHEMA_V13)?;
     }
     if version < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;
@@ -590,7 +614,82 @@ fn register_functions(conn: &Connection) -> rusqlite::Result<()> {
         })
     })?;
 
+    // probe_path(url_path) — 1 when a path is a known vulnerability/CMS/config scanner probe.
+    conn.create_scalar_function("probe_path", 1, flags, |ctx| {
+        let path: Option<String> = ctx.get(0)?;
+        Ok(i64::from(path.as_deref().is_some_and(is_probe_path)))
+    })?;
+
+    // is_404_event(event_name) — 1 for 404 / not-found tracking events.
+    conn.create_scalar_function("is_404_event", 1, flags, |ctx| {
+        let name: Option<String> = ctx.get(0)?;
+        Ok(i64::from(name.as_deref().is_some_and(is_not_found_event)))
+    })?;
+
+    // suspicious_env(browser, os, device, screen) — 1 for headless/automated browser environments.
+    conn.create_scalar_function("suspicious_env", 4, flags, |ctx| {
+        let browser: Option<String> = ctx.get(0)?;
+        let os: Option<String> = ctx.get(1)?;
+        let device: Option<String> = ctx.get(2)?;
+        let screen: Option<String> = ctx.get(3)?;
+        Ok(i64::from(is_suspicious_env(
+            browser.as_deref(),
+            os.as_deref(),
+            device.as_deref(),
+            screen.as_deref(),
+        )))
+    })?;
+
     Ok(())
+}
+
+/// Vulnerability, dotfile and CMS scanner paths that real visitors never open.
+pub fn is_probe_path(raw: &str) -> bool {
+    let p = raw.split(['?', '#']).next().unwrap_or("").trim().to_ascii_lowercase();
+    if p.is_empty() || p == "/" {
+        return false;
+    }
+    const PREFIXES: &[&str] = &[
+        "/.env", "/.git", "/.aws", "/.ssh", "/.htaccess", "/.htpasswd", "/.ds_store", "/.vscode", "/.idea",
+        "/.docker", "/.svn", "/.hg", "/wp-admin", "/wp-login", "/wp-includes", "/wp-content", "/wp-json",
+        "/wp-config", "/wordpress", "/xmlrpc.php", "/phpmyadmin", "/pma/", "/myadmin", "/adminer", "/cgi-bin",
+        "/actuator", "/vendor/phpunit", "/phpunit", "/_ignition", "/telescope", "/server-status", "/owa/",
+        "/autodiscover", "/ecp/", "/boaform", "/hnap1", "/solr/", "/jenkins", "/hudson", "/web.config",
+    ];
+    if PREFIXES.iter().any(|pre| p.starts_with(pre)) {
+        return true;
+    }
+    const SUFFIXES: &[&str] = &[
+        "/.env", ".env.bak", ".env.local", ".env.prod", ".env.production", ".sql", ".sql.gz", ".bak", ".old",
+        ".orig", ".ini", ".log", "wp-login.php", "xmlrpc.php", "wp-config.php", "config.php", "configuration.php",
+        "phpinfo.php", "info.php", "shell.php", "eval-stdin.php", "setup.php", "install.php", "admin.php",
+        "upload.php", "cmd.php", "alfa.php",
+    ];
+    SUFFIXES.iter().any(|suf| p.ends_with(suf))
+}
+
+pub fn is_not_found_event(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_lowercase().as_str(),
+        "404" | "not-found" | "not_found" | "page-not-found" | "page_not_found"
+    )
+}
+
+pub fn is_suspicious_env(browser: Option<&str>, os: Option<&str>, device: Option<&str>, screen: Option<&str>) -> bool {
+    let b = browser.unwrap_or("").trim();
+    if b.is_empty() || matches!(b, "curl" | "phantomjs" | "searchbot" | "chromium-webview" | "beaker") {
+        return true;
+    }
+    let d = device.unwrap_or("").trim();
+    if !matches!(d, "mobile" | "tablet" | "laptop" | "desktop") {
+        return true;
+    }
+    // Headless Chrome/Firefox in cloud containers almost always reports Linux desktop.
+    if os.unwrap_or("").trim() == "Linux" && matches!(d, "desktop" | "laptop") {
+        return true;
+    }
+    let sc = screen.unwrap_or("").trim();
+    sc.is_empty() || matches!(sc, "0x0" | "800x600" | "1024x768" | "1280x720" | "1280x800")
 }
 
 pub fn now_ms() -> i64 {

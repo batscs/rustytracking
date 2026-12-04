@@ -83,14 +83,16 @@ fn flush(conn: &Connection, sessions: &mut LruCache<String, i64>, ops: Vec<Write
     let tx = conn.unchecked_transaction()?;
     {
         let mut ins_session = tx.prepare_cached(
-            "INSERT INTO session (session_id, website_id, browser, os, device, screen, language, country, region, city, distinct_id, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+            "INSERT INTO session (session_id, website_id, browser, os, device, screen, language, country, region, city, distinct_id, bot, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
              ON CONFLICT(session_id) DO NOTHING",
         )?;
         let mut sel_session = tx.prepare_cached("SELECT id FROM session WHERE session_id = ?1")?;
         let mut set_distinct = tx.prepare_cached(
             "UPDATE session SET distinct_id = ?2 WHERE id = ?1 AND coalesce(distinct_id, '') != ?2",
         )?;
+        let mut set_bot = tx.prepare_cached("UPDATE session SET bot = 1 WHERE id = ?1 AND bot = 0")?;
+        let mut set_engaged = tx.prepare_cached("UPDATE session SET engaged = 1 WHERE id = ?1 AND engaged = 0 AND bot = 0")?;
         let mut ins_event = tx.prepare_cached(
             "INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path, url_query,
                referrer_path, referrer_query, referrer_domain, page_title, hostname, event_name, tag,
@@ -116,7 +118,7 @@ fn flush(conn: &Connection, sessions: &mut LruCache<String, i64>, ops: Vec<Write
             }
             let changed = ins_session.execute(params![
                 s.uuid, s.website, s.browser, s.os, s.device, s.screen, s.language, s.country, s.region, s.city,
-                s.distinct_id, s.created_at
+                s.distinct_id, i64::from(s.bot), s.created_at
             ])?;
             let id = if changed == 1 {
                 tx.last_insert_rowid()
@@ -131,6 +133,9 @@ fn flush(conn: &Connection, sessions: &mut LruCache<String, i64>, ops: Vec<Write
             match op {
                 WriteOp::Event { session, event, data } => {
                     let sid = session_id(&session)?;
+                    if session.bot {
+                        set_bot.execute(params![sid])?;
+                    }
                     if let Some(d) = &session.distinct_id {
                         set_distinct.execute(params![sid, d])?;
                     }
@@ -144,6 +149,9 @@ fn flush(conn: &Connection, sessions: &mut LruCache<String, i64>, ops: Vec<Write
                 }
                 WriteOp::Identify { session, data } => {
                     let sid = session_id(&session)?;
+                    if session.bot {
+                        set_bot.execute(params![sid])?;
+                    }
                     if let Some(d) = &session.distinct_id {
                         set_distinct.execute(params![sid, d])?;
                     }
@@ -153,6 +161,10 @@ fn flush(conn: &Connection, sessions: &mut LruCache<String, i64>, ops: Vec<Write
                             session.distinct_id, session.created_at
                         ])?;
                     }
+                }
+                WriteOp::Engage { session } => {
+                    let sid = session_id(&session)?;
+                    set_engaged.execute(params![sid])?;
                 }
                 WriteOp::Purge { .. } | WriteOp::DeleteSession { .. } | WriteOp::Retention { .. } => {}
             }

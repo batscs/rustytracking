@@ -105,6 +105,11 @@ export function WebsiteNav({ websiteId, base, shared }: { websiteId: string; bas
           <IconRealtime /> {t('Realtime')}
         </NavLink>
       )}
+      {can('reports') && (
+        <NavLink to={`${base}/reports${keep}`} className="nav-item">
+          <IconReport /> {t('Reports')}
+        </NavLink>
+      )}
       {(website?.searchOn ? can('search') || can('seo') : !shared && canEdit()) && (
         <>
           <div className="nav-section">{t('Google Search')}</div>
@@ -134,14 +139,9 @@ export function WebsiteNav({ websiteId, base, shared }: { websiteId: string; bas
         </NavLink>
       )}
       {!shared && canEdit() && (
-        <>
-          <NavLink to={`/reports?website=${websiteId}`} className="nav-item">
-            <IconReport /> {t('Reports')}
-          </NavLink>
-          <NavLink to={`/websites/${websiteId}/settings`} className="nav-item">
-            <IconSettings /> {t('Site settings')}
-          </NavLink>
-        </>
+        <NavLink to={`/websites/${websiteId}/settings`} className="nav-item">
+          <IconSettings /> {t('Site settings')}
+        </NavLink>
       )}
     </nav>
   );
@@ -193,11 +193,6 @@ function Sidebar({ user }: { user: User | null }) {
             <IconIncident /> {t('Incidents')}
           </NavLink>
           {user?.isAdmin && (
-            <NavLink to="/reports" className="nav-item">
-              <IconReport /> {t('Reports')}
-            </NavLink>
-          )}
-          {user?.isAdmin && (
             <NavLink to="/sharing" className="nav-item">
               <IconShare /> {t('Sharing')}
             </NavLink>
@@ -236,7 +231,7 @@ function Sidebar({ user }: { user: User | null }) {
               <li>
                 <button
                   onClick={async () => {
-                    await post('/auth/logout').catch(() => {});
+                    await post('/auth/logout').catch(() => { });
                     setAuth(null);
                     navigate('/login');
                   }}
@@ -273,7 +268,7 @@ function Shell() {
     makeAppIcon(brand.logo)
       .then(brandIcon => post('/settings', { brandIcon }))
       .then(refreshBranding)
-      .catch(() => {});
+      .catch(() => { });
   }, [user?.isAdmin, brand]);
   // On phones the settings sections are a swipeable row; keep the current one in view.
   useEffect(() => {
@@ -291,7 +286,7 @@ function Shell() {
         setUser(u);
         setAuth(getToken(), u);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   if (!getToken()) return <Navigate to="/login" replace />;
@@ -350,6 +345,13 @@ function OldShareLink() {
   return <Navigate to={pathname.replace(/^\/share\//, '/dashboard/') + search} replace />;
 }
 
+/** Reports moved under /websites/:websiteId/reports. */
+function OldReports() {
+  const { search } = useLocation();
+  const site = new URLSearchParams(search).get('website');
+  return <Navigate to={site ? `/websites/${site}/reports` : '/websites'} replace />;
+}
+
 /** Users without admin rights only have their profile in settings. */
 function SettingsHome() {
   return <Navigate to={getStoredUser()?.isAdmin ? '/settings/websites' : '/settings/profile'} replace />;
@@ -368,6 +370,7 @@ export function App() {
         <Route path="conversions" element={<Conversions />} />
         <Route path="journeys" element={<Journeys />} />
         <Route path="realtime" element={<Realtime />} />
+        <Route path="reports" element={<Report />} />
         <Route path="uptime" element={<Uptime />} />
         <Route path="performance" element={<Performance />} />
         <Route path="search" element={<SearchReport />} />
@@ -380,7 +383,7 @@ export function App() {
         <Route path="/search" element={<SearchOverview />} />
         <Route path="/incidents" element={<Incidents />} />
         <Route path="/sharing" element={<Sharing />} />
-        <Route path="/reports" element={<Report />} />
+        <Route path="/reports" element={<OldReports />} />
         <Route
           path="/websites/:websiteId/settings"
           element={
@@ -399,6 +402,7 @@ export function App() {
           <Route path="sessions" element={<Sessions />} />
           <Route path="sessions/:sessionId" element={<Sessions />} />
           <Route path="realtime" element={<Realtime />} />
+          <Route path="reports" element={<Report />} />
           <Route path="search" element={<SearchReport />} />
           <Route path="seo" element={<SeoImprovements />} />
         </Route>

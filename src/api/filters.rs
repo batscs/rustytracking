@@ -8,7 +8,7 @@ use rusqlite::types::Value as SqlValue;
 
 use crate::db::parse_tz;
 use crate::error::AppError;
-use crate::state::WebsiteInfo;
+use crate::state::{BotFilter, WebsiteInfo};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Op {
@@ -42,6 +42,7 @@ pub struct Filters {
     pub search: Option<String>,
     pub page: i64,
     pub page_size: i64,
+    pub bot_filter: BotFilter,
 }
 
 /// Maps a filter/metric name to (column, is_session_column).
@@ -192,6 +193,10 @@ impl Filters {
 
         let page = q.get("page").and_then(|v| v.parse().ok()).filter(|p: &i64| *p > 0).unwrap_or(1);
         let page_size = q.get("pageSize").and_then(|v| v.parse().ok()).filter(|p: &i64| *p > 0).unwrap_or(20).min(1000);
+        let bot_filter = q
+            .get("bots")
+            .and_then(|raw| BotFilter::parse(raw))
+            .unwrap_or_else(|| website.map(|w| w.bot_filter).unwrap_or_default());
 
         Ok(Filters {
             start,
@@ -204,11 +209,16 @@ impl Filters {
             search: q.get("search").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
             page,
             page_size,
+            bot_filter,
         })
     }
 
     pub fn needs_session(&self) -> bool {
         self.conds.iter().any(|c| c.session)
+    }
+
+    pub fn has_filters(&self) -> bool {
+        !self.conds.is_empty() || self.bot_filter != BotFilter::Off
     }
 
     /// Returns the comparison period (previous period by default, or year over year).
@@ -302,6 +312,53 @@ impl Filters {
         }
     }
 
+    /// SQL subquery excluding scanner probes, 404-only bots and unengaged 1-hit direct bots.
+    pub fn bot_clause(&self, website: i64, params: &mut Vec<SqlValue>) -> String {
+        if self.bot_filter == BotFilter::Off {
+            return String::new();
+        }
+        params.push(SqlValue::Integer(website));
+        params.push(SqlValue::Integer(self.start));
+        params.push(SqlValue::Integer(self.end));
+        let balanced_allow = match self.bot_filter {
+            BotFilter::Balanced => " OR suspicious_env(se.browser, se.os, se.device, se.screen) = 0",
+            BotFilter::Strict | BotFilter::Off => "",
+        };
+        format!(
+            " AND e.session_id IN (
+               SELECT we.session_id
+               FROM website_event AS we
+               JOIN session AS se ON se.id = we.session_id
+               WHERE we.website_id = ? AND we.created_at BETWEEN ? AND ? AND se.bot = 0
+               GROUP BY we.session_id
+               HAVING max(probe_path(we.url_path)) = 0
+                  AND sum(CASE WHEN we.event_type = 2 AND is_404_event(we.event_name) = 1 THEN 1 ELSE 0 END) < 3
+                  AND (
+                    sum(CASE WHEN we.event_type != 2 THEN 1 ELSE 0 END) >
+                    sum(CASE WHEN we.event_type = 2 AND is_404_event(we.event_name) = 1 THEN 1 ELSE 0 END)
+                    OR sum(CASE WHEN we.event_type = 2 AND is_404_event(we.event_name) = 0 THEN 1 ELSE 0 END) > 0
+                  )
+                  AND (
+                    se.engaged = 1
+                    OR coalesce(se.distinct_id, '') != ''
+                    OR sum(CASE WHEN we.event_type != 2 THEN 1 ELSE 0 END) >= 2
+                    OR sum(CASE WHEN we.event_type = 2 AND is_404_event(we.event_name) = 0 THEN 1 ELSE 0 END) > 0
+                    OR max(CASE WHEN coalesce(we.referrer_domain, '') != ''
+                                  OR coalesce(we.referrer_path, '') != ''
+                                  OR coalesce(we.utm_source, '') != ''
+                                  OR coalesce(we.utm_medium, '') != ''
+                                  OR coalesce(we.utm_campaign, '') != ''
+                                  OR coalesce(we.gclid, '') != ''
+                                  OR coalesce(we.fbclid, '') != ''
+                                  OR coalesce(we.msclkid, '') != ''
+                                  OR coalesce(we.ttclid, '') != ''
+                                  OR coalesce(we.li_fat_id, '') != ''
+                                  OR coalesce(we.twclid, '') != '' THEN 1 ELSE 0 END) = 1{balanced_allow}
+                  )
+             )"
+        )
+    }
+
     /// `FROM website_event e [JOIN session s] WHERE website/date/filters`.
     pub fn from_where(&self, website: i64, join_session: bool, extra: &str, params: &mut Vec<SqlValue>) -> String {
         params.push(SqlValue::Integer(website));
@@ -309,8 +366,70 @@ impl Filters {
         params.push(SqlValue::Integer(self.end));
         let join = if join_session || self.needs_session() { " JOIN session s ON s.id = e.session_id" } else { "" };
         let filters = self.clauses(params);
+        let bots = self.bot_clause(website, params);
         format!(
-            "FROM website_event e{join} WHERE e.website_id = ? AND e.created_at BETWEEN ? AND ?{extra}{filters}"
+            "FROM website_event e{join} WHERE e.website_id = ? AND e.created_at BETWEEN ? AND ?{extra}{filters}{bots}"
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::analytics::stats_query;
+    use crate::db;
+
+    #[test]
+    fn bot_filter_modes_distinguish_scanners_bots_and_real_guests() {
+        let dir = std::env::temp_dir().join(format!("rt_bot_test_{}", uuid::Uuid::new_v4()));
+        let conn = db::open(&dir, 1024).unwrap();
+        db::migrate(&conn).unwrap();
+        conn.execute("INSERT INTO website (id, website_id, name, created_at) VALUES (1, 'w1', 'Kronenhof', 0)", []).unwrap();
+
+        // 1. Real guest from Google (1 pageview, referrer = google.com) -> kept in all modes
+        conn.execute("INSERT INTO session (id, session_id, website_id, browser, os, device, screen, country, created_at) VALUES (1, 's1', 1, 'ios', 'iOS', 'mobile', '390x844', 'DE', 1000)", []).unwrap();
+        conn.execute("INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path, referrer_domain) VALUES (1, 1, 1, 1000, 1, '/', 'google.com')", []).unwrap();
+
+        // 2. Real Direct guest clicking "/" -> "/speisekarte" -> kept in all modes
+        conn.execute("INSERT INTO session (id, session_id, website_id, browser, os, device, screen, country, created_at) VALUES (2, 's2', 1, 'chrome', 'Windows 10', 'desktop', '1920x1080', 'DE', 2000)", []).unwrap();
+        conn.execute("INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path) VALUES (1, 2, 2, 2000, 1, '/')", []).unwrap();
+        conn.execute("INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path, referrer_path) VALUES (1, 2, 2, 8000, 1, '/speisekarte', '/')", []).unwrap();
+
+        // 3. Real Direct 1-page guest who scrolled (`engaged = 1`) -> kept in all modes
+        conn.execute("INSERT INTO session (id, session_id, website_id, browser, os, device, screen, country, engaged, created_at) VALUES (3, 's3', 1, 'ios', 'iOS', 'mobile', '390x844', 'DE', 1, 3000)", []).unwrap();
+        conn.execute("INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path) VALUES (1, 3, 3, 3000, 1, '/')", []).unwrap();
+
+        // 4. Vulnerability scanner probing /.env + 404 event -> dropped in Balanced & Strict, kept in Off
+        conn.execute("INSERT INTO session (id, session_id, website_id, browser, os, device, screen, country, created_at) VALUES (4, 's4', 1, 'chrome', 'Windows 10', 'desktop', '1920x1080', 'US', 4000)", []).unwrap();
+        conn.execute("INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path) VALUES (1, 4, 4, 4000, 1, '/.env')", []).unwrap();
+        conn.execute("INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path, event_name) VALUES (1, 4, 4, 4001, 2, '/.env', '404')", []).unwrap();
+
+        // 5. Linux Headless 1-hit Direct bot on "/" -> dropped in Balanced & Strict, kept in Off
+        conn.execute("INSERT INTO session (id, session_id, website_id, browser, os, device, screen, country, created_at) VALUES (5, 's5', 1, 'chrome', 'Linux', 'desktop', '800x600', 'SG', 5000)", []).unwrap();
+        conn.execute("INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path) VALUES (1, 5, 5, 5000, 1, '/')", []).unwrap();
+
+        // 6. Spoofed Windows UA silent 1-hit Direct bot on "/" (0s, unengaged) -> kept in Balanced, dropped in Strict
+        conn.execute("INSERT INTO session (id, session_id, website_id, browser, os, device, screen, country, created_at) VALUES (6, 's6', 1, 'chrome', 'Windows 10', 'desktop', '1920x1080', 'US', 6000)", []).unwrap();
+        conn.execute("INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path) VALUES (1, 6, 6, 6000, 1, '/')", []).unwrap();
+
+        // 7. 404-only scanner on random URL -> dropped in Balanced & Strict
+        conn.execute("INSERT INTO session (id, session_id, website_id, browser, os, device, screen, country, created_at) VALUES (7, 's7', 1, 'chrome', 'Windows 10', 'desktop', '1920x1080', 'CN', 7000)", []).unwrap();
+        conn.execute("INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path) VALUES (1, 7, 7, 7000, 1, '/old-secret-backup')", []).unwrap();
+        conn.execute("INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path, event_name) VALUES (1, 7, 7, 7001, 2, '/old-secret-backup', '404')", []).unwrap();
+
+        let run = |mode: &str| -> i64 {
+            let mut q = HashMap::new();
+            q.insert("startAt".into(), "0".into());
+            q.insert("endAt".into(), "100000".into());
+            q.insert("bots".into(), mode.into());
+            let f = Filters::parse(&q, None, true).unwrap();
+            stats_query(&conn, 1, &f).unwrap()["visitors"].as_i64().unwrap()
+        };
+
+        assert_eq!(run("off"), 7);
+        assert_eq!(run("balanced"), 4); // s1, s2, s3 + s6
+        assert_eq!(run("strict"), 3); // s1, s2, s3 only!
+
+        let _ = std::fs::remove_file(&dir);
     }
 }

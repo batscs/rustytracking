@@ -1,17 +1,29 @@
+import { useEffect } from 'react';
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { isShared, useApi } from '../api';
-import { DateRangePicker, FilterButton, FilterChips } from '../components/controls';
+import { BotFilterButton, DateRangePicker, FilterButton, FilterChips } from '../components/controls';
 import { Dropdown, Favicon } from '../components/ui';
 import type { Website } from './Websites';
 import { formatNumber } from '../format';
+import { useDashboard } from '../hooks';
 import { t } from '../i18n';
 
 export function WebsiteLayout() {
   const { websiteId = '' } = useParams();
-  const { data: website } = useApi<Website>(`/websites/${websiteId}`);
+  const { botsParam } = useDashboard(websiteId);
+  const { data: website, reload: reloadWebsite } = useApi<Website>(`/websites/${websiteId}`);
+  useEffect(() => {
+    const on = () => reloadWebsite(true);
+    window.addEventListener('rt:website-changed', on);
+    return () => window.removeEventListener('rt:website-changed', on);
+  }, [reloadWebsite]);
   const shared = isShared();
   const { data: list } = useApi<{ data: Website[] }>(shared ? null : '/websites', { pageSize: 500 });
-  const { data: active } = useApi<{ visitors: number }>(`/websites/${websiteId}/active`, undefined, 30_000);
+  const { data: active } = useApi<{ visitors: number }>(
+    `/websites/${websiteId}/active`,
+    botsParam ? { bots: botsParam } : undefined,
+    30_000,
+  );
   const navigate = useNavigate();
   const location = useLocation();
   const keep = location.search;
@@ -64,9 +76,19 @@ export function WebsiteLayout() {
             </span>
           )}
           <div className="header-controls">
-            {/* Google's data cannot be filtered by rustytracking's fields; SEO improvements use fixed windows. */}
-            {!location.pathname.endsWith('/search') && !location.pathname.endsWith('/seo') && <FilterButton websiteId={websiteId} />}
-            {!location.pathname.endsWith('/realtime') && !location.pathname.endsWith('/seo') && <DateRangePicker websiteId={websiteId} />}
+            {/* Google's data, uptime and PageSpeed are not visitor-event streams; SEO improvements use fixed windows. */}
+            {!location.pathname.endsWith('/search') &&
+              !location.pathname.endsWith('/seo') &&
+              !location.pathname.endsWith('/uptime') &&
+              !location.pathname.endsWith('/performance') && (
+                <>
+                  <FilterButton websiteId={websiteId} />
+                  <BotFilterButton websiteId={websiteId} defaultMode={website?.botFilter} />
+                </>
+              )}
+            {!location.pathname.endsWith('/realtime') && !location.pathname.endsWith('/seo') && !location.pathname.endsWith('/reports') && (
+              <DateRangePicker websiteId={websiteId} />
+            )}
           </div>
         </div>
         <div className="header-chips">

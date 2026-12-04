@@ -12,14 +12,15 @@ export const SHARE_PAGES: [string, string][] = [
   ['conversions', 'Conversions'],
   ['journeys', 'Journeys'],
   ['realtime', 'Realtime'],
+  ['reports', 'Reports'],
   ['uptime', 'Uptime'],
   ['performance', 'Performance'],
   ['search', 'Search traffic'],
   ['seo', 'SEO improvements'],
 ];
 
-/** Pages shown when no list is stored. Search data and SEO to-dos are opt-in. */
-export const DEFAULT_SHARE_PAGES = SHARE_PAGES.map(([k]) => k).filter(k => k !== 'search' && k !== 'seo');
+/** Pages shown when no list is stored. Search data, SEO to-dos and reports are opt-in. */
+export const DEFAULT_SHARE_PAGES = SHARE_PAGES.map(([k]) => k).filter(k => k !== 'search' && k !== 'seo' && k !== 'reports');
 
 function shareUrl(shareId: string) {
   return `${location.origin}/dashboard/${shareId}`;

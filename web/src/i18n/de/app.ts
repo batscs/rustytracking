@@ -179,6 +179,18 @@ export default {
   Close: 'Schließen',
   Loading: 'Wird geladen',
   'No data available.': 'Keine Daten verfügbar.',
+  Bots: 'Bots',
+  Strict: 'Streng',
+  Balanced: 'Ausgewogen',
+  Off: 'Aus',
+  'Off (raw data)': 'Aus (Rohdaten)',
+  'Bot filter: {mode}': 'Bot-Filter: {mode}',
+  'Hides exploit/404 scanners and silent 1-page direct hits without interaction':
+    'Blendet Exploit-/404-Scanner und stumme 1-Seiten-Direktaufrufe ohne Interaktion aus',
+  'Hides exploit/404 scanners and headless/Linux crawlers':
+    'Blendet Exploit-/404-Scanner und erkannte Headless-/Linux-Crawler aus',
+  'Shows all unfiltered raw hits including scanners and bots':
+    'Zeigt alle ungefilterten Rohdaten inklusive Scannern und Bots',
 
   // Formatting
   Unknown: 'Unbekannt',

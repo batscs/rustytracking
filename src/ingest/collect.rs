@@ -244,7 +244,7 @@ async fn process(
     };
 
     match kind {
-        "event" | "identify" => {}
+        "event" | "identify" | "engage" => {}
         // Performance, errors and replays are intentionally not supported; accept and drop them
         // so Umami trackers configured with those features keep working.
         _ => return Outcome::Ignored(json!({ "ok": true })),
@@ -339,6 +339,10 @@ async fn process(
     }
     let visit_uuid = uuid::Uuid::parse_str(&visit_id).unwrap_or_else(|_| uuid::Uuid::new_v4());
 
+    let bot_flag = payload
+        .get("bot")
+        .is_some_and(|v| v == &Value::Bool(true) || v.as_i64() == Some(1) || v.as_str() == Some("true"));
+
     let session = SessionRow {
         uuid: session_id.clone(),
         website: website.id,
@@ -351,6 +355,7 @@ async fn process(
         region: opt_trunc(location.region.as_deref(), 20),
         city: opt_trunc(location.city.as_deref(), 50),
         distinct_id: distinct_id.clone(),
+        bot: bot_flag,
         created_at: created_at.timestamp_millis(),
     };
 
@@ -421,6 +426,11 @@ async fn process(
             session,
             data,
         }
+    } else if kind == "engage" {
+        if bot_flag {
+            return Outcome::Ignored(json!({ "ok": true }));
+        }
+        WriteOp::Engage { session }
     } else {
         let data = payload.get("data").map(flatten_data).unwrap_or_default();
         WriteOp::Identify { session, data }

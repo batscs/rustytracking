@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useApi } from '../api';
 import { RANGE_OPTIONS, canGoForward } from '../dates';
-import { ALL_WEBSITES, FILTER_FIELDS, OPERATORS, useDashboard } from '../hooks';
+import { ALL_WEBSITES, BotFilterMode, FILTER_FIELDS, OPERATORS, useDashboard } from '../hooks';
+import { IconShield } from './Icons';
 import { MetricLabel, formatNumber, useSubdivisions } from '../format';
 import { locale, t } from '../i18n';
 import { Dropdown } from './ui';
@@ -211,6 +212,69 @@ export function FilterButton({ websiteId }: { websiteId: string }) {
           </div>
         )
       }
+    </Dropdown>
+  );
+}
+
+const BOT_MODES: { value: BotFilterMode; short: string; label: string; desc: string }[] = [
+  {
+    value: 'strict',
+    short: 'Strict',
+    label: 'Strict',
+    desc: 'Hides exploit/404 scanners and silent 1-page direct hits without interaction',
+  },
+  {
+    value: 'balanced',
+    short: 'Balanced',
+    label: 'Balanced',
+    desc: 'Hides exploit/404 scanners and headless/Linux crawlers',
+  },
+  {
+    value: 'off',
+    short: 'Off',
+    label: 'Off (raw data)',
+    desc: 'Shows all unfiltered raw hits including scanners and bots',
+  },
+];
+
+export function BotFilterButton({ websiteId, defaultMode = 'strict' }: { websiteId: string; defaultMode?: BotFilterMode }) {
+  const { botsParam, setBots } = useDashboard(websiteId);
+  const active: BotFilterMode = botsParam ?? defaultMode;
+  const cur = BOT_MODES.find(m => m.value === active) ?? BOT_MODES[0];
+
+  return (
+    <Dropdown
+      align="right"
+      button={() => (
+        <button
+          className={`button bot-toggle${active !== 'off' ? ' active' : ''}`}
+          title={t('Bot filter: {mode}', { mode: t(cur.label) })}
+        >
+          <IconShield /> {t('Bots')}: {t(cur.short)} <span className="caret">▾</span>
+        </button>
+      )}
+    >
+      {close => (
+        <ul className="menu bot-menu">
+          {BOT_MODES.map(m => (
+            <li key={m.value}>
+              <button
+                className={active === m.value ? 'selected' : ''}
+                onClick={() => {
+                  setBots(m.value, defaultMode);
+                  close();
+                }}
+              >
+                <div className="bot-menu-head">
+                  <b>{t(m.label)}</b>
+                  {defaultMode === m.value && <span className="muted small">{t('Default')}</span>}
+                </div>
+                <div className="muted small bot-menu-desc">{t(m.desc)}</div>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </Dropdown>
   );
 }

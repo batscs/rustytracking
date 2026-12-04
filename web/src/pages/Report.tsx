@@ -1,14 +1,14 @@
 import { ReactNode, useEffect, useMemo, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { useApi, useBranding } from '../api';
 import { Brand } from '../components/Brand';
 import { ComparisonChart } from '../components/charts';
 import { Empty, ErrorMessage, Loading } from '../components/ui';
 import { TIMEZONE } from '../dates';
 import { MetricLabel, channelLabel, formatNumber, formatShortTime } from '../format';
+import { useDashboard } from '../hooks';
 import { locale, t } from '../i18n';
 import { fmtDuration } from './Monitoring';
-import type { Website } from './Websites';
 
 // ---------------------------------------------------------------------------
 // Periods
@@ -312,12 +312,11 @@ function CompareTable({ type, rows, label, metric }: { type: string; rows: ListR
 // Page
 // ---------------------------------------------------------------------------
 
-/** Admin-only report of one website comparing two periods; printable as PDF. */
+/** Per-website report comparing two periods; printable as PDF. */
 export function Report() {
+  const { websiteId = '' } = useParams();
+  const { filters, botsParam } = useDashboard(websiteId);
   const [params, setParams] = useSearchParams();
-  const { data: sites } = useApi<{ data: Website[] }>('/websites', { pageSize: 500 });
-  const websites = useMemo(() => [...(sites?.data ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [sites]);
-  const websiteId = params.get('website') || websites[0]?.id || '';
   const preset = params.get('period') || 'lastMonth';
   const periods: Periods =
     presetPeriods(preset) ??
@@ -334,15 +333,22 @@ export function Report() {
   };
   const setDay = (key: keyof Periods, value: string) => update({ ...periods, [key]: value, period: 'custom' });
 
-  const { data, loading, error } = useApi<ReportData>(
-    websiteId && valid ? `/websites/${websiteId}/report` : null,
-    {
+  const reportQuery = useMemo(() => {
+    const q: Record<string, string | number> = {
       startAt: startMs(periods.from),
       endAt: endMs(periods.to),
       compareStartAt: startMs(periods.cfrom),
       compareEndAt: endMs(periods.cto),
       timezone: TIMEZONE,
-    },
+    };
+    for (const f of filters) q[f.name] = f.operator === 'eq' ? f.value : `${f.operator}.${f.value}`;
+    if (botsParam) q.bots = botsParam;
+    return q;
+  }, [periods.from, periods.to, periods.cfrom, periods.cto, filters, botsParam]);
+
+  const { data, loading, error } = useApi<ReportData>(
+    websiteId && valid ? `/websites/${websiteId}/report` : null,
+    reportQuery,
   );
   const brand = useBranding();
   const shown = data && data.website.id === websiteId ? data : undefined;
@@ -412,21 +418,7 @@ export function Report() {
 
   return (
     <div className="page report-page">
-      <div className="page-header no-print">
-        <h1>{t('Reports')}</h1>
-      </div>
-
       <div className="report-controls no-print">
-        <label>
-          {t('Website')}
-          <select value={websiteId} onChange={e => update({ website: e.target.value })}>
-            {websites.map(w => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </select>
-        </label>
         <label>
           {t('Periods')}
           <select value={preset} onChange={e => update({ period: e.target.value, ...(e.target.value === 'custom' ? periods : {}) })}>
@@ -455,7 +447,6 @@ export function Report() {
       </div>
       {!valid && <div className="error-message no-print">{t('A period must not end before it starts.')}</div>}
       <ErrorMessage error={error} />
-      {!websites.length && sites && <Empty>{t('No websites yet.')}</Empty>}
       {loading && !shown && <Loading />}
 
       {shown && (

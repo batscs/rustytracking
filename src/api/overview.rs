@@ -14,7 +14,7 @@ use super::auth::{AuthUser, iso};
 use super::filters::Filters;
 use crate::db::now_ms;
 use crate::error::{ApiResult, AppError};
-use crate::state::AppState;
+use crate::state::{AppState, BotFilter};
 
 type Q = Query<HashMap<String, String>>;
 
@@ -24,22 +24,33 @@ struct Site {
     name: String,
     domain: Option<String>,
     reset_at: Option<i64>,
+    bot_filter: BotFilter,
 }
 
 fn visible_sites(conn: &rusqlite::Connection, admin: bool, uid: &str) -> rusqlite::Result<Vec<Site>> {
     let mut stmt = conn.prepare(
-        "SELECT w.id, w.website_id, w.name, w.domain, w.reset_at FROM website w
+        "SELECT w.id, w.website_id, w.name, w.domain, w.reset_at, w.bot_filter FROM website w
          WHERE w.deleted_at IS NULL AND w.pending = 0 AND (?1 OR w.user_id = ?2 OR w.id IN (SELECT website_id FROM website_user WHERE user_id = ?2)) ORDER BY w.name COLLATE NOCASE",
     )?;
     stmt.query_map(params![admin, uid], |r| {
-        Ok(Site { id: r.get(0)?, uuid: r.get(1)?, name: r.get(2)?, domain: r.get(3)?, reset_at: r.get(4)? })
+        let bf: Option<String> = r.get(5)?;
+        Ok(Site {
+            id: r.get(0)?,
+            uuid: r.get(1)?,
+            name: r.get(2)?,
+            domain: r.get(3)?,
+            reset_at: r.get(4)?,
+            bot_filter: bf.as_deref().and_then(BotFilter::parse).unwrap_or_default(),
+        })
     })?
     .collect()
 }
 
-/// The filter range of one site, respecting its "reset statistics" date.
-fn for_site(f: &Filters, s: &Site, start: i64, end: i64) -> Filters {
-    f.with_range(start.max(s.reset_at.unwrap_or(0)), end)
+/// The filter range of one site, respecting its "reset statistics" date and default bot filter.
+fn for_site(f: &Filters, s: &Site, start: i64, end: i64, explicit_bots: Option<BotFilter>) -> Filters {
+    let mut sf = f.with_range(start.max(s.reset_at.unwrap_or(0)), end);
+    sf.bot_filter = explicit_bots.unwrap_or(s.bot_filter);
+    sf
 }
 
 const STAT_KEYS: [&str; 5] = ["pageviews", "visitors", "visits", "bounces", "totaltime"];
@@ -68,6 +79,7 @@ pub async fn overview(State(state): State<AppState>, user: AuthUser, Query(q): Q
     if user.share.is_some() {
         return Err(AppError::unauthorized());
     }
+    let explicit_bots = q.get("bots").and_then(|raw| BotFilter::parse(raw));
     let f = Filters::parse(&q, None, true)?;
     let (cs, ce) = f.compare_range();
     let admin = user.is_admin();
@@ -85,9 +97,9 @@ pub async fn overview(State(state): State<AppState>, user: AuthUser, Query(q): Q
             let mut countries: HashMap<String, i64> = HashMap::new();
 
             for s in &sites {
-                let sf = for_site(&f, s, f.start, f.end);
+                let sf = for_site(&f, s, f.start, f.end, explicit_bots);
                 let now = stats_query(conn, s.id, &sf)?;
-                let before = stats_query(conn, s.id, &for_site(&f, s, cs, ce))?;
+                let before = stats_query(conn, s.id, &for_site(&f, s, cs, ce, explicit_bots))?;
                 add_stats(&mut totals, &now);
                 add_stats(&mut previous, &before);
                 websites.push(json!({

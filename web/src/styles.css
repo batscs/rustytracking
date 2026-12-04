@@ -2507,6 +2507,17 @@ code.block {
   border: 1px solid var(--border);
   border-radius: 8px;
 }
+.monitor-block p {
+  margin: 0;
+}
+.monitor-override {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-left: 4px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
+}
 .form label.check {
   flex-direction: row;
   align-items: center;
@@ -4293,7 +4304,43 @@ button.incident-summary-row:hover {
   }
 }
 
-/* ---------- Reports (admin): one website, two periods, printable ---------- */
+/* ---------- Bot filter toggle (header) ---------- */
+
+.bot-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.bot-toggle .icon {
+  color: var(--text-muted);
+}
+.bot-toggle.active {
+  border-color: color-mix(in srgb, var(--patina) 45%, var(--border));
+}
+.bot-toggle.active .icon {
+  color: var(--patina);
+}
+.bot-menu {
+  width: 290px;
+}
+.bot-menu button {
+  white-space: normal;
+  padding: 8px 11px;
+}
+.bot-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bot-menu-desc {
+  margin-top: 2px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+/* ---------- Reports (per website): two periods, printable ---------- */
 
 .report-controls {
   display: flex;
@@ -4494,6 +4541,8 @@ button.incident-summary-row:hover {
   body::after,
   .sidebar,
   .mobile-tabs,
+  .website-header,
+  .header-chips,
   .no-print {
     display: none !important;
   }

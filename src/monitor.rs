@@ -32,10 +32,47 @@ pub const MAX_UPTIME_INTERVAL: i64 = 86_400;
 pub const MIN_SPEED_INTERVAL: i64 = 30;
 pub const MAX_SPEED_INTERVAL: i64 = 7 * 86_400;
 
+pub const DEFAULT_UPTIME_INTERVAL: i64 = 60;
+pub const DEFAULT_SPEED_INTERVAL: i64 = 86_400;
+pub const DEFAULT_SPEED_STRATEGY: &str = "mobile";
+
 /// Settings keys (table `setting`).
 pub const KEY_PAGESPEED: &str = "pagespeed_api_key";
 pub const KEY_WEBHOOK: &str = "alert_webhook";
 pub const KEY_EMAILS: &str = "alert_emails";
+pub const KEY_UPTIME_INTERVAL: &str = "monitor_uptime_interval";
+pub const KEY_SPEED_INTERVAL: &str = "monitor_speed_interval";
+pub const KEY_SPEED_STRATEGY: &str = "monitor_speed_strategy";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MonitorDefaults {
+    pub uptime_interval: i64,
+    pub speed_interval: i64,
+    pub speed_strategy: String,
+}
+
+pub fn normalize_strategy(s: &str) -> &'static str {
+    match s {
+        "desktop" => "desktop",
+        "both" => "both",
+        _ => "mobile",
+    }
+}
+
+pub fn load_defaults(conn: &rusqlite::Connection) -> rusqlite::Result<MonitorDefaults> {
+    let uptime_interval = db::get_kv(conn, "setting", KEY_UPTIME_INTERVAL)?
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(DEFAULT_UPTIME_INTERVAL)
+        .clamp(MIN_UPTIME_INTERVAL, MAX_UPTIME_INTERVAL);
+    let speed_interval = db::get_kv(conn, "setting", KEY_SPEED_INTERVAL)?
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(DEFAULT_SPEED_INTERVAL)
+        .clamp(MIN_SPEED_INTERVAL, MAX_SPEED_INTERVAL);
+    let speed_strategy = db::get_kv(conn, "setting", KEY_SPEED_STRATEGY)?
+        .map(|v| normalize_strategy(v.trim()).to_string())
+        .unwrap_or_else(|| DEFAULT_SPEED_STRATEGY.to_string());
+    Ok(MonitorDefaults { uptime_interval, speed_interval, speed_strategy })
+}
 
 /// Shared with the API: websites whose PageSpeed run was requested by hand.
 #[derive(Default)]
@@ -59,6 +96,8 @@ struct Monitor {
 struct SiteState {
     next_uptime: i64,
     next_speed: i64,
+    uptime_interval: i64,
+    speed_interval: i64,
     uptime_running: bool,
     speed_running: bool,
     fails: u32,
@@ -98,11 +137,27 @@ pub fn spawn(state: AppState) {
                     let s = map.entry(m.website).or_default();
                     if let Some((last_up, last_speed, open)) = history.remove(&m.website) {
                         // Continue the schedule after a restart instead of checking everything at once.
+                        s.uptime_interval = m.uptime_interval;
+                        s.speed_interval = m.speed_interval;
                         s.next_uptime = last_up.map(|t| t + m.uptime_interval * 1000).unwrap_or(now);
                         s.next_speed = last_speed.map(|t| t + m.speed_interval * 1000).unwrap_or(now);
                         s.open_incident = open;
                         if open.is_some() {
                             s.fails = FAILS_FOR_INCIDENT;
+                        }
+                    } else {
+                        // Shift pending due times when platform defaults or per-site overrides change.
+                        if s.uptime_interval > 0 && s.uptime_interval != m.uptime_interval {
+                            if s.next_uptime > now {
+                                s.next_uptime += (m.uptime_interval - s.uptime_interval) * 1000;
+                            }
+                            s.uptime_interval = m.uptime_interval;
+                        }
+                        if s.speed_interval > 0 && s.speed_interval != m.speed_interval {
+                            if s.next_speed > now {
+                                s.next_speed += (m.speed_interval - s.speed_interval) * 1000;
+                            }
+                            s.speed_interval = m.speed_interval;
                         }
                     }
                     let up = m.uptime_on && !s.uptime_running && now >= s.next_uptime;
@@ -148,31 +203,49 @@ pub fn spawn(state: AppState) {
 }
 
 async fn load_monitors(state: &AppState) -> Result<Vec<Monitor>, crate::error::AppError> {
-    state
-        .db
-        .run(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT m.website_id, w.name, m.url, m.uptime_on, m.uptime_interval, m.speed_on, m.speed_interval, m.speed_strategy
-                 FROM monitor m JOIN website w ON w.id = m.website_id
-                 WHERE w.deleted_at IS NULL",
-            )?;
-            let rows = stmt
-                .query_map([], |r| {
-                    Ok(Monitor {
-                        website: r.get(0)?,
-                        name: r.get(1)?,
-                        url: r.get(2)?,
-                        uptime_on: r.get::<_, i64>(3)? != 0,
-                        uptime_interval: r.get::<_, i64>(4)?.clamp(MIN_UPTIME_INTERVAL, MAX_UPTIME_INTERVAL),
-                        speed_on: r.get::<_, i64>(5)? != 0,
-                        speed_interval: r.get::<_, i64>(6)?.clamp(MIN_SPEED_INTERVAL, MAX_SPEED_INTERVAL),
-                        strategy: r.get(7)?,
-                    })
-                })?
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(rows)
-        })
-        .await
+    state.db.run(|conn| Ok(load_monitors_conn(conn)?)).await
+}
+
+fn load_monitors_conn(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<Monitor>> {
+    let defaults = load_defaults(conn)?;
+    let mut stmt = conn.prepare(
+        "SELECT m.website_id, w.name, m.url, m.uptime_on, m.uptime_interval, m.speed_on, m.speed_interval, m.speed_strategy,
+                m.custom_uptime, m.custom_speed
+         FROM monitor m JOIN website w ON w.id = m.website_id
+         WHERE w.deleted_at IS NULL",
+    )?;
+    let rows = stmt
+        .query_map([], |r| {
+            let custom_up = r.get::<_, i64>(8)? != 0;
+            let custom_sp = r.get::<_, i64>(9)? != 0;
+            let uptime_interval = if custom_up {
+                r.get::<_, i64>(4)?.clamp(MIN_UPTIME_INTERVAL, MAX_UPTIME_INTERVAL)
+            } else {
+                defaults.uptime_interval
+            };
+            let speed_interval = if custom_sp {
+                r.get::<_, i64>(6)?.clamp(MIN_SPEED_INTERVAL, MAX_SPEED_INTERVAL)
+            } else {
+                defaults.speed_interval
+            };
+            let strategy = if custom_sp {
+                normalize_strategy(&r.get::<_, String>(7)?).to_string()
+            } else {
+                defaults.speed_strategy.clone()
+            };
+            Ok(Monitor {
+                website: r.get(0)?,
+                name: r.get(1)?,
+                url: r.get(2)?,
+                uptime_on: r.get::<_, i64>(3)? != 0,
+                uptime_interval,
+                speed_on: r.get::<_, i64>(5)? != 0,
+                speed_interval,
+                strategy,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
 }
 
 async fn last_runs(state: &AppState, website: i64) -> (Option<i64>, Option<i64>, Option<i64>) {
@@ -569,5 +642,55 @@ mod tests {
         assert_eq!(r.metrics[4], Some(0.02));
         let err = parse_pagespeed(br#"{"error":{"message":"API key not valid"}}"#).err().unwrap();
         assert_eq!(err, "API key not valid");
+    }
+
+    #[test]
+    fn resolves_platform_defaults_and_custom_overrides() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        db::migrate(&conn).unwrap();
+
+        // Initial platform defaults when no KV settings exist yet.
+        let d0 = load_defaults(&conn).unwrap();
+        assert_eq!(d0.uptime_interval, 60);
+        assert_eq!(d0.speed_interval, 86_400);
+        assert_eq!(d0.speed_strategy, "mobile");
+
+        // Admin updates platform defaults.
+        db::set_kv(&conn, "setting", KEY_UPTIME_INTERVAL, "300").unwrap();
+        db::set_kv(&conn, "setting", KEY_SPEED_INTERVAL, "43200").unwrap();
+        db::set_kv(&conn, "setting", KEY_SPEED_STRATEGY, "both").unwrap();
+        let d1 = load_defaults(&conn).unwrap();
+        assert_eq!(d1.uptime_interval, 300);
+        assert_eq!(d1.speed_interval, 43_200);
+        assert_eq!(d1.speed_strategy, "both");
+
+        conn.execute(
+            "INSERT INTO website (id, website_id, name, domain, created_at) VALUES
+             (1, 'w1', 'Standard Site', 'a.example', 1),
+             (2, 'w2', 'Custom Site', 'b.example', 1)",
+            [],
+        )
+        .unwrap();
+        // Site 1 uses platform defaults (custom_uptime=0, custom_speed=0), even if stored columns hold old numbers.
+        // Site 2 overrides uptime (120s) and speed (3600s, desktop).
+        conn.execute(
+            "INSERT INTO monitor (website_id, url, uptime_on, uptime_interval, speed_on, speed_interval, speed_strategy, custom_uptime, custom_speed)
+             VALUES
+             (1, 'https://a.example', 1, 60, 1, 86400, 'mobile', 0, 0),
+             (2, 'https://b.example', 1, 120, 1, 3600, 'desktop', 1, 1)",
+            [],
+        )
+        .unwrap();
+
+        let monitors = load_monitors_conn(&conn).unwrap();
+        let m1 = monitors.iter().find(|m| m.website == 1).unwrap();
+        assert_eq!(m1.uptime_interval, 300);
+        assert_eq!(m1.speed_interval, 43_200);
+        assert_eq!(m1.strategy, "both");
+
+        let m2 = monitors.iter().find(|m| m.website == 2).unwrap();
+        assert_eq!(m2.uptime_interval, 120);
+        assert_eq!(m2.speed_interval, 3_600);
+        assert_eq!(m2.strategy, "desktop");
     }
 }

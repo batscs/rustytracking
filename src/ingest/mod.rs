@@ -27,6 +27,7 @@ pub struct SessionRow {
     pub region: Option<String>,
     pub city: Option<String>,
     pub distinct_id: Option<String>,
+    pub bot: bool,
     pub created_at: i64,
 }
 
@@ -62,6 +63,7 @@ pub struct DataRow {
 pub enum WriteOp {
     Event { session: SessionRow, event: EventRow, data: Vec<DataRow> },
     Identify { session: SessionRow, data: Vec<DataRow> },
+    Engage { session: SessionRow },
     /// Delete all analytics for a website (reset); optionally the website row too.
     Purge { website: i64, delete_website: bool },
     /// Delete one session (by row id) with all its events and data.

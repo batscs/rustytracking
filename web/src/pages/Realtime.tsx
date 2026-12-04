@@ -58,12 +58,13 @@ function Ranked({ data, type, label }: { data?: Record<string, number>; type: st
 
 export function Realtime() {
   const { websiteId = '' } = useParams();
-  const { filters } = useDashboard(websiteId);
+  const { filters, botsParam } = useDashboard(websiteId);
   const filterQuery = useMemo(() => {
     const q: Record<string, string> = { timezone: TIMEZONE };
     for (const f of filters) q[f.name] = f.operator === 'eq' ? f.value : `${f.operator}.${f.value}`;
+    if (botsParam) q.bots = botsParam;
     return q;
-  }, [filters]);
+  }, [filters, botsParam]);
   const { data, loading } = useApi(`/realtime/${websiteId}`, filterQuery, 5000);
   const [tab, setTab] = useState<'all' | 'pageview' | 'event' | 'session'>('all');
   const [sourceTab, setSourceTab] = useState<'urls' | 'referrers'>('urls');

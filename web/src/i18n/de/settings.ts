@@ -131,8 +131,19 @@ export default {
   hours: 'Stunden',
   days: 'Tage',
   every: 'alle',
+  'every minute': 'jede Minute',
+  'every hour': 'jede Stunde',
+  'every day': 'jeden Tag',
   'Both are off by default, so drafts and demo sites are never checked. When on, the Uptime and Performance pages appear for this website and on its share link.':
     'Beides ist standardmäßig aus, damit Entwürfe und Demo-Seiten nie geprüft werden. Wenn aktiviert, erscheinen die Seiten „Verfügbarkeit“ und „Ladezeit“ für diese Website und auf ihrem Freigabelink.',
+  'Both are off by default, so drafts and demo sites are never checked. When on, this website uses the platform-wide settings unless you optionally override them below.':
+    'Beides ist standardmäßig aus, damit Entwürfe und Demo-Seiten nie geprüft werden. Wenn aktiviert, nutzt diese Website die plattformweiten Einstellungen, sofern Sie diese unten nicht optional überschreiben.',
+  'Uses platform-wide setting ({interval}).': 'Nutzt plattformweite Einstellung ({interval}).',
+  'Uses platform-wide setting ({interval} · {device}).': 'Nutzt plattformweite Einstellung ({interval} · {device}).',
+  'Change default': 'Standard ändern',
+  'Custom interval for this website (optional)': 'Eigenes Intervall für diese Website (optional)',
+  'Custom settings for this website (optional)': 'Eigene Einstellungen für diese Website (optional)',
+  'Platform default: {value}': 'Plattform-Standard: {value}',
   'URL to check': 'Zu prüfende URL',
   Uptime: 'Verfügbarkeit',
   'Request the URL regularly, record response time and outages':
@@ -154,6 +165,11 @@ export default {
   'Last run failed: {error}': 'Letzter Lauf fehlgeschlagen: {error}',
 
   // Monitoring (admin)
+  'Default intervals': 'Standard-Intervalle',
+  'Default check interval for websites without a custom override':
+    'Standard-Prüfintervall für Websites ohne eigenes Intervall',
+  'Default measurement interval and device for websites without a custom override':
+    'Standard-Messintervall und Gerät für Websites ohne eigene Einstellungen',
   'Key removed.': 'Schlüssel entfernt.',
   'Site settings → Monitoring': 'Website-Einstellungen → Monitoring',
   'API key': 'API-Schlüssel',
@@ -197,6 +213,14 @@ export default {
   Default: 'Standard',
   Remove: 'Entfernen',
   Preview: 'Vorschau',
+  'Bot filter (default)': 'Bot-Filter (Standard)',
+  'Strict (recommended) — hide scanners & silent 1-page direct hits':
+    'Streng (empfohlen) — Scanner & stumme 1-Seiten-Direktaufrufe ausblenden',
+  'Balanced — hide scanners & headless/Linux crawlers':
+    'Ausgewogen — Scanner & Headless-/Linux-Crawler ausblenden',
+  'Off — show all unfiltered raw data': 'Aus — alle ungefilterten Rohdaten anzeigen',
+  'Applies by default on this website and its public share link. Viewers can still switch modes or view raw numbers anytime in the top-right bar without altering stored data.':
+    'Gilt standardmäßig auf dieser Website und ihrem öffentlichen Freigabelink. Betrachter können oben rechts jederzeit zwischen den Stufen oder den Rohdaten wechseln; gespeicherte Daten bleiben unverändert.',
 
   // Sentences with embedded markup ({…} is filled with code, bold text or links)
   'Use {star} in paths as a wildcard. Clicks on phone or e-mail links can be goals too: add {attr} to the {link} link and use {call} as the event.':
@@ -209,5 +233,7 @@ export default {
     'Damit wird {name} endgültig gelöscht. Das lässt sich nicht rückgängig machen. Geben Sie zur Bestätigung {name} ein.',
   'Uptime and PageSpeed are turned on per website under {where}. Websites without them (drafts, demos) are not checked at all.':
     'Verfügbarkeit und PageSpeed werden pro Website unter {where} aktiviert. Websites ohne diese Prüfungen (Entwürfe, Demos) werden gar nicht geprüft.',
+  'Uptime and PageSpeed are turned on per website under {where}. By default, all enabled websites use the intervals below (individual websites can optionally override them).':
+    'Verfügbarkeit und PageSpeed werden pro Website unter {where} ein- oder ausgeschaltet. Standardmäßig nutzen alle aktivierten Websites die unten festgelegten Intervalle (einzelne Websites können sie bei Bedarf optional überschreiben).',
   'E-mail sending is not set up yet: {link}': 'Der E-Mail-Versand ist noch nicht eingerichtet: {link}',
 } as Record<string, string>;

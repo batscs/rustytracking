@@ -9,7 +9,7 @@ use super::auth::{AuthUser, iso};
 use crate::db::now_ms;
 use crate::error::{ApiResult, AppError};
 use crate::ingest::WriteOp;
-use crate::state::{AppState, WebsiteInfo, parse_allowed_domains};
+use crate::state::{AppState, BotFilter, WebsiteInfo, parse_allowed_domains};
 
 /// Resolves a website the user may access.
 pub fn website_for(state: &AppState, user: &AuthUser, id: &str) -> Result<WebsiteInfo, AppError> {
@@ -37,7 +37,8 @@ const COLUMNS: &str = "website_id, name, domain, share_id, reset_at, user_id, cr
     coalesce((SELECT speed_on FROM monitor m WHERE m.website_id = website.id), 0),
     (SELECT last_at FROM share_view v WHERE v.website_id = website.id),
     coalesce((SELECT views FROM share_view v WHERE v.website_id = website.id), 0), share_pages, share_theme, share_lang,
-    EXISTS (SELECT 1 FROM gsc_site g WHERE g.website_id = website.id)";
+    EXISTS (SELECT 1 FROM gsc_site g WHERE g.website_id = website.id),
+    bot_filter";
 
 fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     let allowed: Option<String> = r.get(8)?;
@@ -60,6 +61,7 @@ fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "shareTheme": r.get::<_, Option<String>>(15)?,
         "shareLang": r.get::<_, Option<String>>(16)?,
         "searchOn": r.get::<_, i64>(17)? != 0,
+        "botFilter": r.get::<_, Option<String>>(18)?.as_deref().and_then(BotFilter::parse).unwrap_or_default().as_str(),
     }))
 }
 
@@ -107,6 +109,9 @@ pub struct WebsiteBody {
     /// Default language of the public dashboard: "en", "de" or null (visitor's browser).
     #[serde(rename = "shareLang", default, deserialize_with = "some_value")]
     share_lang: Option<Value>,
+    /// Default bot filter mode for dashboards of this website: "strict", "balanced" or "off".
+    #[serde(rename = "botFilter")]
+    bot_filter: Option<String>,
 }
 
 fn allowed_to_string(v: &Option<Value>) -> Option<Option<String>> {
@@ -139,6 +144,10 @@ pub async fn create(State(state): State<AppState>, user: AuthUser, Json(body): J
     };
     let domain = body.domain.as_deref().map(clean_domain).filter(|d| !d.is_empty());
     let allowed = allowed_to_string(&body.allowed_domains).flatten();
+    let bot_filter = match body.bot_filter.as_deref() {
+        Some(raw) => BotFilter::parse(raw).ok_or_else(|| AppError::bad_request("Invalid bot filter mode"))?,
+        None => BotFilter::Strict,
+    };
     let uid = user.id.clone();
     let wid = id.clone();
     let out = state
@@ -156,15 +165,15 @@ pub async fn create(State(state): State<AppState>, user: AuthUser, Json(body): J
                 Some((id, pending, deleted)) if pending || deleted => {
                     conn.execute(
                         "UPDATE website SET name = ?2, domain = ?3, allowed_domains = ?4, user_id = ?5, pending = 0,
-                           deleted_at = NULL, updated_at = ?6 WHERE id = ?1",
-                        params![id, name, domain, allowed, uid, now_ms()],
+                           deleted_at = NULL, bot_filter = ?6, updated_at = ?7 WHERE id = ?1",
+                        params![id, name, domain, allowed, uid, bot_filter.as_str(), now_ms()],
                     )?;
                 }
                 Some(_) => return Err(AppError::bad_request("A website with this id already exists")),
                 None => {
                     conn.execute(
-                        "INSERT INTO website (website_id, name, domain, allowed_domains, user_id, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                        params![wid, name, domain, allowed, uid, now_ms()],
+                        "INSERT INTO website (website_id, name, domain, allowed_domains, user_id, bot_filter, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                        params![wid, name, domain, allowed, uid, bot_filter.as_str(), now_ms()],
                     )?;
                 }
             }
@@ -242,9 +251,16 @@ pub async fn update(
     };
     let theme = pick(&body.share_theme, &["light", "dark"]);
     let lang = pick(&body.share_lang, &["en", "de"]);
+    let bot_filter = match body.bot_filter.as_deref() {
+        Some(raw) => Some(BotFilter::parse(raw).ok_or_else(|| AppError::bad_request("Invalid bot filter mode"))?),
+        None => None,
+    };
     let out = state
         .db
         .run(move |conn| {
+            if let Some(bf) = bot_filter {
+                conn.execute("UPDATE website SET bot_filter = ?2 WHERE id = ?1", params![w.id, bf.as_str()])?;
+            }
             if let Some(v) = theme {
                 conn.execute("UPDATE website SET share_theme = ?2 WHERE id = ?1", params![w.id, v])?;
             }

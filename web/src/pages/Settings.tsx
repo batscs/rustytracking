@@ -90,6 +90,7 @@ function WebsiteForm({
   const [domain, setDomain] = useState(initial?.domain ?? '');
   const [id, setId] = useState('');
   const [allowed, setAllowed] = useState(domainsToText(initial?.allowedDomains));
+  const [botFilter, setBotFilter] = useState<'strict' | 'balanced' | 'off'>(initial?.botFilter ?? 'strict');
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -99,8 +100,9 @@ function WebsiteForm({
     setBusy(true);
     setError('');
     try {
-      const body = { name, domain, allowedDomains: allowed, ...(showId && id ? { id } : {}) };
+      const body = { name, domain, allowedDomains: allowed, botFilter, ...(showId && id ? { id } : {}) };
       const w = await post<Website>(initial?.id ? `/websites/${initial.id}` : '/websites', body);
+      window.dispatchEvent(new Event('rt:website-changed'));
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
       onSaved(w);
@@ -142,6 +144,19 @@ function WebsiteForm({
         <span className="hint">
           {t(
             "When set, events are only accepted if the page hostname (and the browser's Origin header) matches. Protects against a leaked website ID being used on other sites. Leave empty to accept all.",
+          )}
+        </span>
+      </label>
+      <label>
+        {t('Bot filter (default)')}
+        <select value={botFilter} onChange={e => setBotFilter(e.target.value as 'strict' | 'balanced' | 'off')}>
+          <option value="strict">{t('Strict (recommended) — hide scanners & silent 1-page direct hits')}</option>
+          <option value="balanced">{t('Balanced — hide scanners & headless/Linux crawlers')}</option>
+          <option value="off">{t('Off — show all unfiltered raw data')}</option>
+        </select>
+        <span className="hint">
+          {t(
+            'Applies by default on this website and its public share link. Viewers can still switch modes or view raw numbers anytime in the top-right bar without altering stored data.',
           )}
         </span>
       </label>
@@ -756,6 +771,24 @@ function splitInterval(seconds: number) {
   return { amount: seconds / unit.mult, unit: unit.id as string };
 }
 
+function formatInterval(seconds: number) {
+  const { amount, unit } = splitInterval(seconds);
+  if (amount === 1) {
+    if (unit === 'm') return t('every minute');
+    if (unit === 'h') return t('every hour');
+    if (unit === 'd') return t('every day');
+    return `${t('every')} 1 s`;
+  }
+  const label = UNITS.find(u => u.id === unit)!.label;
+  return `${t('every')} ${amount} ${t(label)}`;
+}
+
+function strategyLabel(strategy: string) {
+  if (strategy === 'desktop') return t('Desktop');
+  if (strategy === 'both') return t('Mobile and desktop');
+  return t('Mobile');
+}
+
 function IntervalInput({ value, onChange, min, max }: { value: number; onChange: (s: number) => void; min: number; max: number }) {
   const { amount, unit } = splitInterval(value);
   const set = (a: number, u: string) => {
@@ -792,10 +825,15 @@ function IntervalInput({ value, onChange, min, max }: { value: number; onChange:
 type MonitorConfig = {
   url: string;
   uptimeOn: boolean;
+  customUptime: boolean;
   uptimeInterval: number;
   speedOn: boolean;
+  customSpeed: boolean;
   speedInterval: number;
   speedStrategy: string;
+  defaultUptimeInterval: number;
+  defaultSpeedInterval: number;
+  defaultSpeedStrategy: string;
   speedError: string | null;
   pagespeedKeySet: boolean;
   alertsConfigured: boolean;
@@ -827,7 +865,7 @@ function MonitorSettings({ websiteId }: { websiteId: string }) {
     <form className="form monitor-form" onSubmit={save}>
       <p className="muted small">
         {t(
-          'Both are off by default, so drafts and demo sites are never checked. When on, the Uptime and Performance pages appear for this website and on its share link.',
+          'Both are off by default, so drafts and demo sites are never checked. When on, this website uses the platform-wide settings unless you optionally override them below.',
         )}
       </p>
       <label>
@@ -841,22 +879,52 @@ function MonitorSettings({ websiteId }: { websiteId: string }) {
           <b>{t('Uptime')}</b>
           <span className="muted">{t('Request the URL regularly, record response time and outages')}</span>
         </label>
-        {form.uptimeOn && <IntervalInput value={form.uptimeInterval} onChange={v => set({ uptimeInterval: v })} min={30} max={86400} />}
         {form.uptimeOn && (
-          <p className="muted small">
-            {form.alertsConfigured ? (
-              t('Alerts are sent when the site fails two checks in a row, and again when it is back.')
-            ) : (
-              <>
-                {t('No alert channel set up yet.')}{' '}
-                {admin ? (
-                  <Link to="/settings/alerts">{t('Add a webhook or e-mail')}</Link>
-                ) : (
-                  t('Ask an admin to add a webhook or e-mail.')
-                )}
-              </>
+          <>
+            {!form.customUptime && (
+              <p className="muted small">
+                {t('Uses platform-wide setting ({interval}).', { interval: formatInterval(form.defaultUptimeInterval) })}{' '}
+                {admin && <Link to="/settings/monitoring">{t('Change default')}</Link>}
+              </p>
             )}
-          </p>
+            <label className="check small">
+              <input
+                type="checkbox"
+                checked={form.customUptime}
+                onChange={e =>
+                  set({
+                    customUptime: e.target.checked,
+                    uptimeInterval: e.target.checked ? form.uptimeInterval || form.defaultUptimeInterval : form.defaultUptimeInterval,
+                  })
+                }
+              />
+              <span>{t('Custom interval for this website (optional)')}</span>
+              {form.customUptime && (
+                <span className="muted">
+                  ({t('Platform default: {value}', { value: formatInterval(form.defaultUptimeInterval) })})
+                </span>
+              )}
+            </label>
+            {form.customUptime && (
+              <div className="monitor-override">
+                <IntervalInput value={form.uptimeInterval} onChange={v => set({ uptimeInterval: v })} min={30} max={86400} />
+              </div>
+            )}
+            <p className="muted small">
+              {form.alertsConfigured ? (
+                t('Alerts are sent when the site fails two checks in a row, and again when it is back.')
+              ) : (
+                <>
+                  {t('No alert channel set up yet.')}{' '}
+                  {admin ? (
+                    <Link to="/settings/alerts">{t('Add a webhook or e-mail')}</Link>
+                  ) : (
+                    t('Ask an admin to add a webhook or e-mail.')
+                  )}
+                </>
+              )}
+            </p>
+          </>
         )}
       </div>
 
@@ -868,15 +936,49 @@ function MonitorSettings({ websiteId }: { websiteId: string }) {
         </label>
         {form.speedOn && (
           <>
-            <IntervalInput value={form.speedInterval} onChange={v => set({ speedInterval: v })} min={30} max={604800} />
-            <label className="inline">
-              {t('Device')}
-              <select value={form.speedStrategy} onChange={e => set({ speedStrategy: e.target.value })}>
-                <option value="mobile">{t('Mobile')}</option>
-                <option value="desktop">{t('Desktop')}</option>
-                <option value="both">{t('Mobile and desktop')}</option>
-              </select>
+            {!form.customSpeed && (
+              <p className="muted small">
+                {t('Uses platform-wide setting ({interval} · {device}).', {
+                  interval: formatInterval(form.defaultSpeedInterval),
+                  device: strategyLabel(form.defaultSpeedStrategy),
+                })}{' '}
+                {admin && <Link to="/settings/monitoring">{t('Change default')}</Link>}
+              </p>
+            )}
+            <label className="check small">
+              <input
+                type="checkbox"
+                checked={form.customSpeed}
+                onChange={e =>
+                  set({
+                    customSpeed: e.target.checked,
+                    speedInterval: e.target.checked ? form.speedInterval || form.defaultSpeedInterval : form.defaultSpeedInterval,
+                    speedStrategy: e.target.checked ? form.speedStrategy || form.defaultSpeedStrategy : form.defaultSpeedStrategy,
+                  })
+                }
+              />
+              <span>{t('Custom settings for this website (optional)')}</span>
+              {form.customSpeed && (
+                <span className="muted">
+                  ({t('Platform default: {value}', {
+                    value: `${formatInterval(form.defaultSpeedInterval)} · ${strategyLabel(form.defaultSpeedStrategy)}`,
+                  })})
+                </span>
+              )}
             </label>
+            {form.customSpeed && (
+              <div className="monitor-override">
+                <IntervalInput value={form.speedInterval} onChange={v => set({ speedInterval: v })} min={30} max={604800} />
+                <label className="inline">
+                  {t('Device')}
+                  <select value={form.speedStrategy} onChange={e => set({ speedStrategy: e.target.value })}>
+                    <option value="mobile">{t('Mobile')}</option>
+                    <option value="desktop">{t('Desktop')}</option>
+                    <option value="both">{t('Mobile and desktop')}</option>
+                  </select>
+                </label>
+              </div>
+            )}
             {!form.pagespeedKeySet && (
               <p className="muted small">
                 {t('PageSpeed needs a Google API key (free); without one, requests usually fail because the shared quota is used up.')}{' '}
@@ -908,6 +1010,9 @@ function MonitorSettings({ websiteId }: { websiteId: string }) {
 
 type AlertSettings = {
   pagespeedKeySet: boolean;
+  uptimeInterval: number;
+  speedInterval: number;
+  speedStrategy: string;
   webhook: string;
   emails: string;
   emailConfigured: boolean;
@@ -917,36 +1022,80 @@ type Msg = { ok: boolean; text: string } | null;
 
 export function MonitoringSettings() {
   const { data, reload } = useApi<AlertSettings>('/settings/monitoring');
+  const [uptimeInterval, setUptimeInterval] = useState(60);
+  const [speedInterval, setSpeedInterval] = useState(86400);
+  const [speedStrategy, setSpeedStrategy] = useState('mobile');
   const [key, setKey] = useState('');
   const [msg, setMsg] = useState<Msg>(null);
+  useEffect(() => {
+    if (data) {
+      setUptimeInterval(data.uptimeInterval);
+      setSpeedInterval(data.speedInterval);
+      setSpeedStrategy(data.speedStrategy);
+    }
+  }, [data]);
   if (!data) return <Loading />;
-  const save = async (value: string) => {
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
     setMsg(null);
     try {
-      await post('/settings/monitoring', { pagespeedKey: value });
+      const body: Record<string, unknown> = { uptimeInterval, speedInterval, speedStrategy };
+      if (key.trim()) body.pagespeedKey = key.trim();
+      await post('/settings/monitoring', body);
       setKey('');
       reload();
-      setMsg({ ok: true, text: value ? t('Saved.') : t('Key removed.') });
+      setMsg({ ok: true, text: t('Saved.') });
+    } catch (err) {
+      setMsg({ ok: false, text: t((err as Error).message) });
+    }
+  };
+  const removeKey = async () => {
+    setMsg(null);
+    try {
+      await post('/settings/monitoring', { pagespeedKey: '' });
+      setKey('');
+      reload();
+      setMsg({ ok: true, text: t('Key removed.') });
     } catch (err) {
       setMsg({ ok: false, text: t((err as Error).message) });
     }
   };
   return (
-    <form
-      className="form"
-      onSubmit={e => {
-        e.preventDefault();
-        save(key);
-      }}
-    >
+    <form className="form monitor-form" onSubmit={save}>
       <p className="muted small">
         {rich(
           t(
-            'Uptime and PageSpeed are turned on per website under {where}. Websites without them (drafts, demos) are not checked at all.',
+            'Uptime and PageSpeed are turned on per website under {where}. By default, all enabled websites use the intervals below (individual websites can optionally override them).',
           ),
           { where: <b>{t('Site settings → Monitoring')}</b> },
         )}
       </p>
+
+      <h3>{t('Default intervals')}</h3>
+      <div className="monitor-block">
+        <div>
+          <b>{t('Uptime')}</b>{' '}
+          <span className="muted small">{t('Default check interval for websites without a custom override')}</span>
+        </div>
+        <IntervalInput value={uptimeInterval} onChange={setUptimeInterval} min={30} max={86400} />
+      </div>
+
+      <div className="monitor-block">
+        <div>
+          <b>PageSpeed</b>{' '}
+          <span className="muted small">{t('Default measurement interval and device for websites without a custom override')}</span>
+        </div>
+        <IntervalInput value={speedInterval} onChange={setSpeedInterval} min={30} max={604800} />
+        <label className="inline">
+          {t('Device')}
+          <select value={speedStrategy} onChange={e => setSpeedStrategy(e.target.value)}>
+            <option value="mobile">{t('Mobile')}</option>
+            <option value="desktop">{t('Desktop')}</option>
+            <option value="both">{t('Mobile and desktop')}</option>
+          </select>
+        </label>
+      </div>
+
       <h3>Google PageSpeed</h3>
       <label>
         {t('API key')}
@@ -965,11 +1114,11 @@ export function MonitoringSettings() {
       <p className="muted small">{t('Free. Without a key, requests share Google’s anonymous quota and usually fail.')}</p>
       {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
       <div className="row gap">
-        <button className="button primary" type="submit" disabled={!key}>
+        <button className="button primary" type="submit">
           {t('Save')}
         </button>
         {data.pagespeedKeySet && (
-          <button type="button" className="button" onClick={() => save('')}>
+          <button type="button" className="button" onClick={removeKey}>
             {t('Remove key')}
           </button>
         )}

@@ -177,7 +177,7 @@ pub async fn data_properties(
             let sql = format!(
                 "SELECT e.event_name, d.data_key, count(*) {from} GROUP BY 1, 2 ORDER BY 1, 3 DESC"
             )
-            .replace("FROM website_event e", "FROM website_event e JOIN event_data d ON d.event_id = e.id");
+            .replacen("FROM website_event e", "FROM website_event e JOIN event_data d ON d.event_id = e.id", 1);
             let mut stmt = conn.prepare(&sql)?;
             let data = stmt
                 .query_map(params_from_iter(params.iter()), |r| {
@@ -212,7 +212,7 @@ pub async fn data_values(State(state): State<AppState>, user: AuthUser, Path(id)
                 "SELECT coalesce(d.string_value, ''), count(*) {from} AND e.event_name = ? AND d.data_key = ?
                  GROUP BY 1 ORDER BY 2 DESC LIMIT 100"
             )
-            .replace("FROM website_event e", "FROM website_event e JOIN event_data d ON d.event_id = e.id");
+            .replacen("FROM website_event e", "FROM website_event e JOIN event_data d ON d.event_id = e.id", 1);
             let mut stmt = conn.prepare(&sql)?;
             let data = stmt
                 .query_map(params_from_iter(params.iter()), |r| {

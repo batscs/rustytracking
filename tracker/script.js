@@ -95,6 +95,12 @@
     return now.toISOString().slice(0, length);
   };
 
+  const isAutomated = () =>
+    !!window.navigator.webdriver ||
+    !!(window._phantom || window.__nightmare || window.callPhantom || window.domAutomation || window.domAutomationController) ||
+    width === 0 ||
+    height === 0;
+
   const getPayload = () => ({
     website,
     screen,
@@ -106,6 +112,7 @@
     tag,
     id: identity ? identity : undefined,
     salt: getSalt(),
+    bot: isAutomated() || undefined,
   });
 
   const hasDoNotTrack = () => {
@@ -214,12 +221,26 @@
     }
   };
 
+  const handleEngagement = () => {
+    if (isAutomated()) return;
+    let sent = false;
+    const events = ['scroll', 'touchstart', 'keydown', 'pointerdown'];
+    const onEngage = () => {
+      if (sent) return;
+      sent = true;
+      events.forEach(ev => window.removeEventListener(ev, onEngage, { capture: true }));
+      void send(getPayload(), 'engage');
+    };
+    events.forEach(ev => window.addEventListener(ev, onEngage, { capture: true, passive: true }));
+  };
+
   const init = () => {
     if (!initialized) {
       initialized = true;
       if (autoPageview) track();
       handlePathChanges();
       handleClicks();
+      handleEngagement();
     }
   };
 
