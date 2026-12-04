@@ -312,14 +312,16 @@ impl Filters {
         }
     }
 
-    /// SQL subquery excluding scanner probes, 404-only bots and unengaged 1-hit direct bots.
+    /// SQL subquery excluding scanner probes, 404-only bots, burst scrapers and unengaged bounce bots.
     pub fn bot_clause(&self, website: i64, params: &mut Vec<SqlValue>) -> String {
         if self.bot_filter == BotFilter::Off {
             return String::new();
         }
-        params.push(SqlValue::Integer(website));
-        params.push(SqlValue::Integer(self.start));
-        params.push(SqlValue::Integer(self.end));
+        for _ in 0..3 {
+            params.push(SqlValue::Integer(website));
+            params.push(SqlValue::Integer(self.start));
+            params.push(SqlValue::Integer(self.end));
+        }
         let balanced_allow = match self.bot_filter {
             BotFilter::Balanced => " OR suspicious_env(se.browser, se.os, se.device, se.screen) = 0",
             BotFilter::Strict | BotFilter::Off => "",
@@ -330,6 +332,13 @@ impl Filters {
                FROM website_event AS we
                JOIN session AS se ON se.id = we.session_id
                WHERE we.website_id = ? AND we.created_at BETWEEN ? AND ? AND se.bot = 0
+                 AND we.session_id NOT IN (
+                   SELECT wb.session_id
+                   FROM website_event AS wb
+                   WHERE wb.website_id = ? AND wb.created_at BETWEEN ? AND ? AND wb.event_type != 2
+                   GROUP BY wb.session_id, wb.created_at / 2000
+                   HAVING count(*) >= 4
+                 )
                GROUP BY we.session_id
                HAVING max(probe_path(we.url_path)) = 0
                   AND sum(CASE WHEN we.event_type = 2 AND is_404_event(we.event_name) = 1 THEN 1 ELSE 0 END) < 3
@@ -341,10 +350,8 @@ impl Filters {
                   AND (
                     se.engaged = 1
                     OR coalesce(se.distinct_id, '') != ''
-                    OR sum(CASE WHEN we.event_type != 2 THEN 1 ELSE 0 END) >= 2
                     OR sum(CASE WHEN we.event_type = 2 AND is_404_event(we.event_name) = 0 THEN 1 ELSE 0 END) > 0
                     OR max(CASE WHEN coalesce(we.referrer_domain, '') != ''
-                                  OR coalesce(we.referrer_path, '') != ''
                                   OR coalesce(we.utm_source, '') != ''
                                   OR coalesce(we.utm_medium, '') != ''
                                   OR coalesce(we.utm_campaign, '') != ''
@@ -353,7 +360,17 @@ impl Filters {
                                   OR coalesce(we.msclkid, '') != ''
                                   OR coalesce(we.ttclid, '') != ''
                                   OR coalesce(we.li_fat_id, '') != ''
-                                  OR coalesce(we.twclid, '') != '' THEN 1 ELSE 0 END) = 1{balanced_allow}
+                                  OR coalesce(we.twclid, '') != '' THEN 1 ELSE 0 END) = 1
+                    OR (
+                      count(DISTINCT CASE WHEN we.event_type != 2 THEN we.url_path END) >= 2
+                      AND we.session_id IN (
+                        SELECT wv.session_id
+                        FROM website_event AS wv
+                        WHERE wv.website_id = ? AND wv.created_at BETWEEN ? AND ? AND wv.event_type != 2
+                        GROUP BY wv.session_id, wv.visit_id
+                        HAVING max(wv.created_at) - min(wv.created_at) >= 2000
+                      )
+                    ){balanced_allow}
                   )
              )"
         )
@@ -408,14 +425,29 @@ mod tests {
         conn.execute("INSERT INTO session (id, session_id, website_id, browser, os, device, screen, country, created_at) VALUES (5, 's5', 1, 'chrome', 'Linux', 'desktop', '800x600', 'SG', 5000)", []).unwrap();
         conn.execute("INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path) VALUES (1, 5, 5, 5000, 1, '/')", []).unwrap();
 
-        // 6. Spoofed Windows UA silent 1-hit Direct bot on "/" (0s, unengaged) -> kept in Balanced, dropped in Strict
+        // 6. Spoofed Windows UA silent 1-hit Direct bot on "/" (0s, unengaged, even with self-referrer_path="/") -> kept in Balanced, dropped in Strict
         conn.execute("INSERT INTO session (id, session_id, website_id, browser, os, device, screen, country, created_at) VALUES (6, 's6', 1, 'chrome', 'Windows 10', 'desktop', '1920x1080', 'US', 6000)", []).unwrap();
-        conn.execute("INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path) VALUES (1, 6, 6, 6000, 1, '/')", []).unwrap();
+        conn.execute("INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path, referrer_path) VALUES (1, 6, 6, 6000, 1, '/', '/')", []).unwrap();
 
         // 7. 404-only scanner on random URL -> dropped in Balanced & Strict
         conn.execute("INSERT INTO session (id, session_id, website_id, browser, os, device, screen, country, created_at) VALUES (7, 's7', 1, 'chrome', 'Windows 10', 'desktop', '1920x1080', 'CN', 7000)", []).unwrap();
         conn.execute("INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path) VALUES (1, 7, 7, 7000, 1, '/old-secret-backup')", []).unwrap();
         conn.execute("INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path, event_name) VALUES (1, 7, 7, 7001, 2, '/old-secret-backup', '404')", []).unwrap();
+
+        // 8. Multi-day pinger hitting "/" on Day 1 and "/" on Day 4 (2 visits, 2 views, 0s each, no screen) -> dropped in Balanced & Strict
+        conn.execute("INSERT INTO session (id, session_id, website_id, browser, os, device, country, created_at) VALUES (8, 's8', 1, 'ios', 'iOS', 'mobile', 'BR', 10000)", []).unwrap();
+        conn.execute("INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path) VALUES (1, 8, 81, 10000, 1, '/')", []).unwrap();
+        conn.execute("INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path) VALUES (1, 8, 82, 90000, 1, '/')", []).unwrap();
+
+        // 9. Same-second burst scraper opening 5 pages within 1 second -> dropped in Balanced & Strict
+        conn.execute("INSERT INTO session (id, session_id, website_id, browser, os, device, screen, country, created_at) VALUES (9, 's9', 1, 'chrome', 'Android OS', 'mobile', '412x915', 'TW', 20000)", []).unwrap();
+        for (offset, path) in [(0, "/"), (100, "/"), (200, "/"), (300, "/impressum"), (400, "/datenschutz")] {
+            conn.execute(
+                "INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path) VALUES (1, 9, 91, ?1, 1, ?2)",
+                rusqlite::params![20000 + offset, path],
+            )
+            .unwrap();
+        }
 
         let run = |mode: &str| -> i64 {
             let mut q = HashMap::new();
@@ -426,7 +458,7 @@ mod tests {
             stats_query(&conn, 1, &f).unwrap()["visitors"].as_i64().unwrap()
         };
 
-        assert_eq!(run("off"), 7);
+        assert_eq!(run("off"), 9);
         assert_eq!(run("balanced"), 4); // s1, s2, s3 + s6
         assert_eq!(run("strict"), 3); // s1, s2, s3 only!
 

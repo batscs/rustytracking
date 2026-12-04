@@ -221,19 +221,19 @@ const BOT_MODES: { value: BotFilterMode; short: string; label: string; desc: str
     value: 'strict',
     short: 'Strict',
     label: 'Strict',
-    desc: 'Hides exploit/404 scanners and silent 1-page direct hits without interaction',
+    desc: 'Shows only real visitors — hides automated traffic and brief visits without any interaction',
   },
   {
     value: 'balanced',
     short: 'Balanced',
     label: 'Balanced',
-    desc: 'Hides exploit/404 scanners and headless/Linux crawlers',
+    desc: 'Hides clearly recognizable bots and automated mass requests',
   },
   {
     value: 'off',
     short: 'Off',
     label: 'Off (raw data)',
-    desc: 'Shows all unfiltered raw hits including scanners and bots',
+    desc: 'Shows all unfiltered visits including bots and automated checks',
   },
 ];
 

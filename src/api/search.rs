@@ -251,7 +251,7 @@ fn google_landings(conn: &rusqlite::Connection, wid: i64, start: i64, end: i64) 
 fn visitors_per_page(conn: &rusqlite::Connection, wid: i64, start: i64, end: i64) -> rusqlite::Result<HashMap<String, i64>> {
     let mut st = conn.prepare(
         "SELECT url_path, count(DISTINCT session_id) FROM website_event
-         WHERE website_id = ?1 AND created_at BETWEEN ?2 AND ?3 AND event_type != 2 GROUP BY url_path",
+         WHERE website_id = ?1 AND created_at BETWEEN ?2 AND ?3 AND event_type != 2 AND probe_path(url_path) = 0 GROUP BY url_path",
     )?;
     let mut out: HashMap<String, i64> = HashMap::new();
     let mut rows = st.query(params![wid, start, end])?;

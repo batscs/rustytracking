@@ -13,6 +13,7 @@ import { t } from '../i18n';
 import { fmtDuration } from './Monitoring';
 
 type OverviewData = {
+  defaultBotFilter?: 'strict' | 'balanced' | 'off';
   websites: { id: string; name: string; domain: string | null; visitors: number; visits: number; pageviews: number; prevVisitors: number }[];
   totals: Record<string, number> & { comparison: Record<string, number> };
   series: { pageviews: { x: string; y: number }[]; sessions: { x: string; y: number }[] };
@@ -54,7 +55,7 @@ export function GlobalOverview() {
         </span>
         <div className="header-controls">
           <FilterButton websiteId={ALL_WEBSITES} />
-          <BotFilterButton websiteId={ALL_WEBSITES} />
+          <BotFilterButton websiteId={ALL_WEBSITES} defaultMode={data?.defaultBotFilter ?? 'strict'} />
           <DateRangePicker websiteId={ALL_WEBSITES} />
         </div>
       </div>

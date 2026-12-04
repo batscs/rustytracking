@@ -143,13 +143,20 @@ impl AppStateInner {
         let list = self
             .db
             .run(|conn| {
+                let default_bf = crate::api::settings::load_default_bot_filter(conn)?;
                 let mut stmt = conn.prepare(
-                    "SELECT id, website_id, user_id, allowed_domains, reset_at, pending, share_id, share_pages, bot_filter FROM website WHERE deleted_at IS NULL",
+                    "SELECT id, website_id, user_id, allowed_domains, reset_at, pending, share_id, share_pages, bot_filter, custom_bot_filter FROM website WHERE deleted_at IS NULL",
                 )?;
                 let rows = stmt
                     .query_map([], |r| {
                         let allowed: Option<String> = r.get(3)?;
                         let bf: Option<String> = r.get(8)?;
+                        let custom_bf = r.get::<_, i64>(9)? != 0;
+                        let bot_filter = if custom_bf {
+                            bf.as_deref().and_then(BotFilter::parse).unwrap_or(default_bf)
+                        } else {
+                            default_bf
+                        };
                         Ok(WebsiteInfo {
                             id: r.get(0)?,
                             uuid: r.get::<_, String>(1)?.to_ascii_lowercase(),
@@ -159,7 +166,7 @@ impl AppStateInner {
                             pending: r.get::<_, i64>(5)? != 0,
                             share_id: r.get(6)?,
                             share_pages: r.get::<_, Option<String>>(7)?.map(|s| parse_share_pages(&s)),
-                            bot_filter: bf.as_deref().and_then(BotFilter::parse).unwrap_or_default(),
+                            bot_filter,
                             viewers: Vec::new(),
                         })
                     })?

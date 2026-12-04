@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 
 use crate::error::AppError;
 
-const SCHEMA_VERSION: i64 = 13;
+const SCHEMA_VERSION: i64 = 14;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS user (
@@ -370,6 +370,11 @@ UPDATE monitor SET custom_uptime = 1 WHERE uptime_interval != 60;
 UPDATE monitor SET custom_speed = 1 WHERE speed_interval != 86400 OR speed_strategy != 'mobile';
 "#;
 
+/// v14: platform-wide bot filter default (`setting` table) with optional per-website override.
+const SCHEMA_V14: &str = r#"
+ALTER TABLE website ADD COLUMN custom_bot_filter INTEGER NOT NULL DEFAULT 0;
+"#;
+
 /// Live collection already drops them; Umami stored them, so imported data has them.
 pub const CLEAR_SELF_REFERRERS: &str = r#"
 UPDATE website_event SET referrer_domain = NULL
@@ -425,6 +430,9 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     }
     if version < 13 {
         conn.execute_batch(SCHEMA_V13)?;
+    }
+    if version < 14 {
+        conn.execute_batch(SCHEMA_V14)?;
     }
     if version < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;
@@ -651,10 +659,11 @@ pub fn is_probe_path(raw: &str) -> bool {
     }
     const PREFIXES: &[&str] = &[
         "/.env", "/.git", "/.aws", "/.ssh", "/.htaccess", "/.htpasswd", "/.ds_store", "/.vscode", "/.idea",
-        "/.docker", "/.svn", "/.hg", "/wp-admin", "/wp-login", "/wp-includes", "/wp-content", "/wp-json",
-        "/wp-config", "/wordpress", "/xmlrpc.php", "/phpmyadmin", "/pma/", "/myadmin", "/adminer", "/cgi-bin",
-        "/actuator", "/vendor/phpunit", "/phpunit", "/_ignition", "/telescope", "/server-status", "/owa/",
-        "/autodiscover", "/ecp/", "/boaform", "/hnap1", "/solr/", "/jenkins", "/hudson", "/web.config",
+        "/.docker", "/.svn", "/.hg", "/.npmrc", "/.yarnrc", "/wp-admin", "/wp-login", "/wp-includes", "/wp-content",
+        "/wp-json", "/wp-config", "/wordpress", "/xmlrpc.php", "/phpmyadmin", "/pma/", "/myadmin", "/adminer",
+        "/cgi-bin", "/actuator", "/vendor/", "/phpunit", "/_ignition", "/telescope", "/server-status", "/server-info",
+        "/owa", "/autodiscover", "/ecp/", "/boaform", "/hnap1", "/solr/", "/jenkins", "/hudson", "/web.config",
+        "/docker-compose", "/dockerfile", "/elmah.axd", "/trace.axd", "/filemanager", "/tinyfilemanager",
     ];
     if PREFIXES.iter().any(|pre| p.starts_with(pre)) {
         return true;
@@ -684,8 +693,13 @@ pub fn is_suspicious_env(browser: Option<&str>, os: Option<&str>, device: Option
     if !matches!(d, "mobile" | "tablet" | "laptop" | "desktop") {
         return true;
     }
-    // Headless Chrome/Firefox in cloud containers almost always reports Linux desktop.
-    if os.unwrap_or("").trim() == "Linux" && matches!(d, "desktop" | "laptop") {
+    // Headless Chrome/Firefox in cloud containers almost always reports Linux desktop,
+    // and scrapers frequently hardcode ancient Windows User-Agents.
+    let os_str = os.unwrap_or("").trim();
+    if os_str == "Linux" && matches!(d, "desktop" | "laptop") {
+        return true;
+    }
+    if matches!(os_str, "Windows 7" | "Windows XP" | "Windows Vista" | "Windows 8" | "Windows 8.1") {
         return true;
     }
     let sc = screen.unwrap_or("").trim();

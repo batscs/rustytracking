@@ -38,10 +38,14 @@ const COLUMNS: &str = "website_id, name, domain, share_id, reset_at, user_id, cr
     (SELECT last_at FROM share_view v WHERE v.website_id = website.id),
     coalesce((SELECT views FROM share_view v WHERE v.website_id = website.id), 0), share_pages, share_theme, share_lang,
     EXISTS (SELECT 1 FROM gsc_site g WHERE g.website_id = website.id),
-    bot_filter";
+    bot_filter, custom_bot_filter, (SELECT value FROM setting WHERE key = 'default_bot_filter')";
 
 fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     let allowed: Option<String> = r.get(8)?;
+    let stored_bf = r.get::<_, Option<String>>(18)?.as_deref().and_then(BotFilter::parse);
+    let custom_bf = r.get::<_, i64>(19)? != 0;
+    let default_bf = r.get::<_, Option<String>>(20)?.as_deref().and_then(BotFilter::parse).unwrap_or_default();
+    let effective_bf = if custom_bf { stored_bf.unwrap_or(default_bf) } else { default_bf };
     Ok(json!({
         "id": r.get::<_, String>(0)?,
         "name": r.get::<_, String>(1)?,
@@ -61,7 +65,9 @@ fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "shareTheme": r.get::<_, Option<String>>(15)?,
         "shareLang": r.get::<_, Option<String>>(16)?,
         "searchOn": r.get::<_, i64>(17)? != 0,
-        "botFilter": r.get::<_, Option<String>>(18)?.as_deref().and_then(BotFilter::parse).unwrap_or_default().as_str(),
+        "botFilter": effective_bf.as_str(),
+        "customBotFilter": custom_bf,
+        "defaultBotFilter": default_bf.as_str(),
     }))
 }
 
@@ -112,6 +118,8 @@ pub struct WebsiteBody {
     /// Default bot filter mode for dashboards of this website: "strict", "balanced" or "off".
     #[serde(rename = "botFilter")]
     bot_filter: Option<String>,
+    #[serde(rename = "customBotFilter")]
+    custom_bot_filter: Option<bool>,
 }
 
 fn allowed_to_string(v: &Option<Value>) -> Option<Option<String>> {
@@ -144,15 +152,18 @@ pub async fn create(State(state): State<AppState>, user: AuthUser, Json(body): J
     };
     let domain = body.domain.as_deref().map(clean_domain).filter(|d| !d.is_empty());
     let allowed = allowed_to_string(&body.allowed_domains).flatten();
-    let bot_filter = match body.bot_filter.as_deref() {
-        Some(raw) => BotFilter::parse(raw).ok_or_else(|| AppError::bad_request("Invalid bot filter mode"))?,
-        None => BotFilter::Strict,
+    let custom_bf = body.custom_bot_filter.unwrap_or(false);
+    let parsed_bf = match body.bot_filter.as_deref() {
+        Some(raw) => Some(BotFilter::parse(raw).ok_or_else(|| AppError::bad_request("Invalid bot filter mode"))?),
+        None => None,
     };
     let uid = user.id.clone();
     let wid = id.clone();
     let out = state
         .db
         .run(move |conn| {
+            let default_bf = crate::api::settings::load_default_bot_filter(conn)?;
+            let bot_filter = if custom_bf { parsed_bf.unwrap_or(default_bf) } else { default_bf };
             let existing: Option<(i64, bool, bool)> = conn
                 .query_row(
                     "SELECT id, pending != 0, deleted_at IS NOT NULL FROM website WHERE website_id = ?1",
@@ -165,15 +176,15 @@ pub async fn create(State(state): State<AppState>, user: AuthUser, Json(body): J
                 Some((id, pending, deleted)) if pending || deleted => {
                     conn.execute(
                         "UPDATE website SET name = ?2, domain = ?3, allowed_domains = ?4, user_id = ?5, pending = 0,
-                           deleted_at = NULL, bot_filter = ?6, updated_at = ?7 WHERE id = ?1",
-                        params![id, name, domain, allowed, uid, bot_filter.as_str(), now_ms()],
+                           deleted_at = NULL, bot_filter = ?6, custom_bot_filter = ?7, updated_at = ?8 WHERE id = ?1",
+                        params![id, name, domain, allowed, uid, bot_filter.as_str(), i64::from(custom_bf), now_ms()],
                     )?;
                 }
                 Some(_) => return Err(AppError::bad_request("A website with this id already exists")),
                 None => {
                     conn.execute(
-                        "INSERT INTO website (website_id, name, domain, allowed_domains, user_id, bot_filter, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                        params![wid, name, domain, allowed, uid, bot_filter.as_str(), now_ms()],
+                        "INSERT INTO website (website_id, name, domain, allowed_domains, user_id, bot_filter, custom_bot_filter, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                        params![wid, name, domain, allowed, uid, bot_filter.as_str(), i64::from(custom_bf), now_ms()],
                     )?;
                 }
             }
@@ -251,6 +262,7 @@ pub async fn update(
     };
     let theme = pick(&body.share_theme, &["light", "dark"]);
     let lang = pick(&body.share_lang, &["en", "de"]);
+    let custom_bf = body.custom_bot_filter;
     let bot_filter = match body.bot_filter.as_deref() {
         Some(raw) => Some(BotFilter::parse(raw).ok_or_else(|| AppError::bad_request("Invalid bot filter mode"))?),
         None => None,
@@ -258,6 +270,9 @@ pub async fn update(
     let out = state
         .db
         .run(move |conn| {
+            if let Some(cbf) = custom_bf {
+                conn.execute("UPDATE website SET custom_bot_filter = ?2 WHERE id = ?1", params![w.id, i64::from(cbf)])?;
+            }
             if let Some(bf) = bot_filter {
                 conn.execute("UPDATE website SET bot_filter = ?2 WHERE id = ?1", params![w.id, bf.as_str()])?;
             }

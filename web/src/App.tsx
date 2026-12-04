@@ -45,6 +45,7 @@ import { SearchOverview, SearchReport, SeoImprovements } from './pages/Search';
 import { Sessions } from './pages/Sessions';
 import {
   AlertsSettings,
+  BotFilterSettings,
   BrandingSettings,
   EmailSettings,
   MonitoringSettings,
@@ -411,6 +412,7 @@ export function App() {
           <Route path="websites" element={<WebsitesSettings />} />
           <Route path="websites/:websiteId" element={<OldSiteSettings />} />
           <Route path="users" element={<UsersSettings />} />
+          <Route path="bots" element={<BotFilterSettings />} />
           <Route path="monitoring" element={<MonitoringSettings />} />
           <Route path="search" element={<SearchSettings />} />
           <Route path="alerts" element={<AlertsSettings />} />

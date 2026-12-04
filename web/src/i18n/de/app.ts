@@ -185,12 +185,12 @@ export default {
   Off: 'Aus',
   'Off (raw data)': 'Aus (Rohdaten)',
   'Bot filter: {mode}': 'Bot-Filter: {mode}',
-  'Hides exploit/404 scanners and silent 1-page direct hits without interaction':
-    'Blendet Exploit-/404-Scanner und stumme 1-Seiten-Direktaufrufe ohne Interaktion aus',
-  'Hides exploit/404 scanners and headless/Linux crawlers':
-    'Blendet Exploit-/404-Scanner und erkannte Headless-/Linux-Crawler aus',
-  'Shows all unfiltered raw hits including scanners and bots':
-    'Zeigt alle ungefilterten Rohdaten inklusive Scannern und Bots',
+  'Shows only real visitors — hides automated traffic and brief visits without any interaction':
+    'Zeigt nur echte Besucher – blendet automatische Zugriffe und kurze Aufrufe ohne jede Interaktion aus',
+  'Hides clearly recognizable bots and automated mass requests':
+    'Blendet eindeutig erkennbare Bots und automatische Massenabrufe aus',
+  'Shows all unfiltered visits including bots and automated checks':
+    'Zeigt ungefiltert alle Aufrufe inklusive Bots und automatischer Prüfprogramme',
 
   // Formatting
   Unknown: 'Unbekannt',

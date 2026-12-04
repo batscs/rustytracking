@@ -6,15 +6,23 @@ use serde_json::{Value, json};
 use super::auth::AuthUser;
 use crate::db;
 use crate::error::{ApiResult, AppError};
-use crate::state::AppState;
+use crate::state::{AppState, BotFilter};
 
 pub const DISCOVER_KEY: &str = "discover_websites";
+pub const DEFAULT_BOT_FILTER_KEY: &str = "default_bot_filter";
 pub const BRAND_NAME_KEY: &str = "brand_name";
 pub const BRAND_LOGO_KEY: &str = "brand_logo";
 /// Square PNG made from the logo in the browser, used as the installed app icon.
 pub const BRAND_ICON_KEY: &str = "brand_icon";
 const MAX_ICON_BYTES: usize = 600_000;
 const MAX_LOGO_BYTES: usize = 400_000;
+
+pub fn load_default_bot_filter(conn: &rusqlite::Connection) -> rusqlite::Result<BotFilter> {
+    Ok(db::get_kv(conn, "setting", DEFAULT_BOT_FILTER_KEY)?
+        .as_deref()
+        .and_then(BotFilter::parse)
+        .unwrap_or_default())
+}
 
 /// Public branding (white label): shown in the sidebar, on the login page and on share links.
 pub async fn branding(State(state): State<AppState>) -> ApiResult<Json<Value>> {
@@ -39,13 +47,19 @@ pub async fn get(State(state): State<AppState>, user: AuthUser) -> ApiResult<Jso
     if !user.is_admin() {
         return Err(AppError::unauthorized());
     }
-    Ok(Json(json!({ "discoverWebsites": state.discover_enabled() })))
+    let default_bf = state.db.run(|conn| Ok(load_default_bot_filter(conn)?)).await?;
+    Ok(Json(json!({
+        "discoverWebsites": state.discover_enabled(),
+        "defaultBotFilter": default_bf.as_str(),
+    })))
 }
 
 #[derive(Deserialize)]
 pub struct SettingsBody {
     #[serde(rename = "discoverWebsites")]
     discover_websites: Option<bool>,
+    #[serde(rename = "defaultBotFilter")]
+    default_bot_filter: Option<String>,
     #[serde(rename = "brandName")]
     brand_name: Option<String>,
     /// `data:image/...;base64,...`, or "" to remove.
@@ -68,6 +82,14 @@ pub async fn update(State(state): State<AppState>, user: AuthUser, Json(body): J
         state.set_discover(on);
         tracing::info!("website discovery mode {}", if on { "enabled" } else { "disabled" });
     }
+    if let Some(raw_bf) = body.default_bot_filter {
+        let bf = BotFilter::parse(&raw_bf).ok_or_else(|| AppError::bad_request("Invalid bot filter mode"))?;
+        state
+            .db
+            .run(move |conn| Ok(db::set_kv(conn, "setting", DEFAULT_BOT_FILTER_KEY, bf.as_str())?))
+            .await?;
+        state.reload_websites().await?;
+    }
     if let Some(name) = body.brand_name {
         let name: String = name.trim().chars().take(60).collect();
         state.db.run(move |conn| Ok(db::set_kv(conn, "setting", BRAND_NAME_KEY, &name)?)).await?;
@@ -87,7 +109,11 @@ pub async fn update(State(state): State<AppState>, user: AuthUser, Json(body): J
     } else if let Some(icon) = body.brand_icon {
         save_icon(&state, icon).await?;
     }
-    Ok(Json(json!({ "discoverWebsites": state.discover_enabled() })))
+    let default_bf = state.db.run(|conn| Ok(load_default_bot_filter(conn)?)).await?;
+    Ok(Json(json!({
+        "discoverWebsites": state.discover_enabled(),
+        "defaultBotFilter": default_bf.as_str(),
+    })))
 }
 
 async fn save_icon(state: &AppState, icon: String) -> ApiResult<()> {

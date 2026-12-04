@@ -213,14 +213,21 @@ export default {
   Default: 'Standard',
   Remove: 'Entfernen',
   Preview: 'Vorschau',
-  'Bot filter (default)': 'Bot-Filter (Standard)',
-  'Strict (recommended) — hide scanners & silent 1-page direct hits':
-    'Streng (empfohlen) — Scanner & stumme 1-Seiten-Direktaufrufe ausblenden',
-  'Balanced — hide scanners & headless/Linux crawlers':
-    'Ausgewogen — Scanner & Headless-/Linux-Crawler ausblenden',
-  'Off — show all unfiltered raw data': 'Aus — alle ungefilterten Rohdaten anzeigen',
-  'Applies by default on this website and its public share link. Viewers can still switch modes or view raw numbers anytime in the top-right bar without altering stored data.':
-    'Gilt standardmäßig auf dieser Website und ihrem öffentlichen Freigabelink. Betrachter können oben rechts jederzeit zwischen den Stufen oder den Rohdaten wechseln; gespeicherte Daten bleiben unverändert.',
+  'Bot filter': 'Bot-Filter',
+  'Default view for this website and its public share link': 'Standard-Ansicht für diese Website und ihren öffentlichen Freigabelink',
+  'Uses platform-wide setting ({mode}).': 'Nutzt plattformweite Einstellung ({mode}).',
+  'Custom setting for this website (optional)': 'Eigene Einstellung für diese Website (optional)',
+  'Strict (recommended)': 'Streng (empfohlen)',
+  'Strict (recommended) — only real visitors': 'Streng (empfohlen) — nur echte Besucher anzeigen',
+  'Balanced — hide clear bots & mass requests': 'Ausgewogen — eindeutige Bots & Massenabrufe ausblenden',
+  'Off — show all unfiltered visits': 'Aus — ungefiltert alle Aufrufe anzeigen',
+  'Shows only real visitors — hides automated traffic and brief visits without any interaction.':
+    'Zeigt nur echte Besucher – blendet automatische Zugriffe und kurze Aufrufe ohne jede Interaktion aus.',
+  'Hides clearly recognizable bots and automated mass requests.':
+    'Blendet eindeutig erkennbare Bots und automatische Massenabrufe aus.',
+  'Shows all unfiltered visits including bots and automated checks.':
+    'Zeigt ungefiltert alle Aufrufe inklusive Bots und automatischer Prüfprogramme.',
+  'Site settings → Details': 'Website-Einstellungen → Details',
 
   // Sentences with embedded markup ({…} is filled with code, bold text or links)
   'Use {star} in paths as a wildcard. Clicks on phone or e-mail links can be goals too: add {attr} to the {link} link and use {call} as the event.':
@@ -235,5 +242,7 @@ export default {
     'Verfügbarkeit und PageSpeed werden pro Website unter {where} aktiviert. Websites ohne diese Prüfungen (Entwürfe, Demos) werden gar nicht geprüft.',
   'Uptime and PageSpeed are turned on per website under {where}. By default, all enabled websites use the intervals below (individual websites can optionally override them).':
     'Verfügbarkeit und PageSpeed werden pro Website unter {where} ein- oder ausgeschaltet. Standardmäßig nutzen alle aktivierten Websites die unten festgelegten Intervalle (einzelne Websites können sie bei Bedarf optional überschreiben).',
+  'Applies by default to all websites and public share links (unless a website sets its own override under {where}). Stored data is never deleted — you or your clients can switch modes anytime in the top-right bar.':
+    'Gilt standardmäßig für alle Websites und öffentlichen Freigabelinks (sofern nicht unter {where} individuell überschrieben). Gespeicherte Daten werden nie gelöscht – Sie oder Ihre Kunden können oben rechts jederzeit umschalten.',
   'E-mail sending is not set up yet: {link}': 'Der E-Mail-Versand ist noch nicht eingerichtet: {link}',
 } as Record<string, string>;

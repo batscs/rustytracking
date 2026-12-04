@@ -23,6 +23,8 @@ export type Website = {
   shareTheme?: string | null;
   shareLang?: string | null;
   botFilter?: 'strict' | 'balanced' | 'off';
+  customBotFilter?: boolean;
+  defaultBotFilter?: 'strict' | 'balanced' | 'off';
 };
 
 type Point = { x: string; y: number };

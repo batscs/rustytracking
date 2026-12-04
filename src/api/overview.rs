@@ -27,20 +27,22 @@ struct Site {
     bot_filter: BotFilter,
 }
 
-fn visible_sites(conn: &rusqlite::Connection, admin: bool, uid: &str) -> rusqlite::Result<Vec<Site>> {
+fn visible_sites(conn: &rusqlite::Connection, admin: bool, uid: &str, default_bf: BotFilter) -> rusqlite::Result<Vec<Site>> {
     let mut stmt = conn.prepare(
-        "SELECT w.id, w.website_id, w.name, w.domain, w.reset_at, w.bot_filter FROM website w
+        "SELECT w.id, w.website_id, w.name, w.domain, w.reset_at, w.bot_filter, w.custom_bot_filter FROM website w
          WHERE w.deleted_at IS NULL AND w.pending = 0 AND (?1 OR w.user_id = ?2 OR w.id IN (SELECT website_id FROM website_user WHERE user_id = ?2)) ORDER BY w.name COLLATE NOCASE",
     )?;
     stmt.query_map(params![admin, uid], |r| {
         let bf: Option<String> = r.get(5)?;
+        let custom = r.get::<_, i64>(6)? != 0;
+        let bot_filter = if custom { bf.as_deref().and_then(BotFilter::parse).unwrap_or(default_bf) } else { default_bf };
         Ok(Site {
             id: r.get(0)?,
             uuid: r.get(1)?,
             name: r.get(2)?,
             domain: r.get(3)?,
             reset_at: r.get(4)?,
-            bot_filter: bf.as_deref().and_then(BotFilter::parse).unwrap_or_default(),
+            bot_filter,
         })
     })?
     .collect()
@@ -87,7 +89,8 @@ pub async fn overview(State(state): State<AppState>, user: AuthUser, Query(q): Q
     let out = state
         .db
         .run(move |conn| {
-            let sites = visible_sites(conn, admin, &uid)?;
+            let default_bf = crate::api::settings::load_default_bot_filter(conn)?;
+            let sites = visible_sites(conn, admin, &uid, default_bf)?;
             let zero = || json!({ "pageviews": 0, "visitors": 0, "visits": 0, "bounces": 0, "totaltime": 0 });
             let (mut totals, mut previous) = (zero(), zero());
             let (mut views, mut sessions) = (BTreeMap::new(), BTreeMap::new());
@@ -154,6 +157,7 @@ pub async fn overview(State(state): State<AppState>, user: AuthUser, Query(q): Q
             )?;
 
             Ok(json!({
+                "defaultBotFilter": default_bf.as_str(),
                 "websites": websites,
                 "totals": totals,
                 "series": { "pageviews": points(views), "sessions": points(sessions) },

@@ -30,6 +30,9 @@ export function SettingsLayout() {
           )}
           {user?.isAdmin && (
             <>
+              <NavLink to="/settings/bots" className="nav-item">
+                {t('Bot filter')}
+              </NavLink>
               <NavLink to="/settings/monitoring" className="nav-item">
                 {t('Monitoring')}
               </NavLink>
@@ -77,6 +80,12 @@ function roleLabel(role: string | undefined) {
   return role ?? '';
 }
 
+function botModeLabel(mode: string | undefined) {
+  if (mode === 'balanced') return t('Balanced');
+  if (mode === 'off') return t('Off (raw data)');
+  return t('Strict');
+}
+
 function WebsiteForm({
   initial,
   onSaved,
@@ -86,21 +95,38 @@ function WebsiteForm({
   onSaved: (w: Website) => void;
   showId?: boolean;
 }) {
+  const admin = !!getStoredUser()?.isAdmin;
+  const { data: globalSettings } = useApi<{ defaultBotFilter: 'strict' | 'balanced' | 'off' }>(
+    !initial?.defaultBotFilter && admin ? '/settings' : null,
+  );
+  const defaultBotFilter = initial?.defaultBotFilter ?? globalSettings?.defaultBotFilter ?? 'strict';
   const [name, setName] = useState(initial?.name ?? '');
   const [domain, setDomain] = useState(initial?.domain ?? '');
   const [id, setId] = useState('');
   const [allowed, setAllowed] = useState(domainsToText(initial?.allowedDomains));
-  const [botFilter, setBotFilter] = useState<'strict' | 'balanced' | 'off'>(initial?.botFilter ?? 'strict');
+  const [customBotFilter, setCustomBotFilter] = useState(!!initial?.customBotFilter);
+  const [botFilter, setBotFilter] = useState<'strict' | 'balanced' | 'off'>(initial?.botFilter ?? defaultBotFilter);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!customBotFilter) setBotFilter(defaultBotFilter);
+  }, [defaultBotFilter, customBotFilter]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError('');
     try {
-      const body = { name, domain, allowedDomains: allowed, botFilter, ...(showId && id ? { id } : {}) };
+      const body = {
+        name,
+        domain,
+        allowedDomains: allowed,
+        customBotFilter,
+        botFilter: customBotFilter ? botFilter : defaultBotFilter,
+        ...(showId && id ? { id } : {}),
+      };
       const w = await post<Website>(initial?.id ? `/websites/${initial.id}` : '/websites', body);
       window.dispatchEvent(new Event('rt:website-changed'));
       setSaved(true);
@@ -147,19 +173,41 @@ function WebsiteForm({
           )}
         </span>
       </label>
-      <label>
-        {t('Bot filter (default)')}
-        <select value={botFilter} onChange={e => setBotFilter(e.target.value as 'strict' | 'balanced' | 'off')}>
-          <option value="strict">{t('Strict (recommended) — hide scanners & silent 1-page direct hits')}</option>
-          <option value="balanced">{t('Balanced — hide scanners & headless/Linux crawlers')}</option>
-          <option value="off">{t('Off — show all unfiltered raw data')}</option>
-        </select>
-        <span className="hint">
-          {t(
-            'Applies by default on this website and its public share link. Viewers can still switch modes or view raw numbers anytime in the top-right bar without altering stored data.',
+      <div className="monitor-block">
+        <div>
+          <b>{t('Bot filter')}</b>{' '}
+          <span className="muted small">{t('Default view for this website and its public share link')}</span>
+        </div>
+        {!customBotFilter && (
+          <p className="muted small">
+            {t('Uses platform-wide setting ({mode}).', { mode: botModeLabel(defaultBotFilter) })}{' '}
+            {admin && <Link to="/settings/bots">{t('Change default')}</Link>}
+          </p>
+        )}
+        <label className="check small">
+          <input
+            type="checkbox"
+            checked={customBotFilter}
+            onChange={e => {
+              setCustomBotFilter(e.target.checked);
+              if (!e.target.checked) setBotFilter(defaultBotFilter);
+            }}
+          />
+          <span>{t('Custom setting for this website (optional)')}</span>
+          {customBotFilter && (
+            <span className="muted">({t('Platform default: {value}', { value: botModeLabel(defaultBotFilter) })})</span>
           )}
-        </span>
-      </label>
+        </label>
+        {customBotFilter && (
+          <div className="monitor-override">
+            <select value={botFilter} onChange={e => setBotFilter(e.target.value as 'strict' | 'balanced' | 'off')}>
+              <option value="strict">{t('Strict (recommended) — only real visitors')}</option>
+              <option value="balanced">{t('Balanced — hide clear bots & mass requests')}</option>
+              <option value="off">{t('Off — show all unfiltered visits')}</option>
+            </select>
+          </div>
+        )}
+      </div>
       <ErrorMessage error={error ? new Error(error) : null} />
       <div className="row gap">
         <button className="button primary" disabled={busy}>
@@ -1019,6 +1067,72 @@ type AlertSettings = {
 };
 
 type Msg = { ok: boolean; text: string } | null;
+
+export function BotFilterSettings() {
+  const { data, reload } = useApi<{ defaultBotFilter: 'strict' | 'balanced' | 'off' }>('/settings');
+  const [mode, setMode] = useState<'strict' | 'balanced' | 'off'>('strict');
+  const [msg, setMsg] = useState<Msg>(null);
+  useEffect(() => {
+    if (data?.defaultBotFilter) setMode(data.defaultBotFilter);
+  }, [data]);
+  if (!data) return <Loading />;
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    try {
+      await post('/settings', { defaultBotFilter: mode });
+      window.dispatchEvent(new Event('rt:website-changed'));
+      reload();
+      setMsg({ ok: true, text: t('Saved.') });
+    } catch (err) {
+      setMsg({ ok: false, text: t((err as Error).message) });
+    }
+  };
+  const options: { id: 'strict' | 'balanced' | 'off'; title: string; desc: string }[] = [
+    {
+      id: 'strict',
+      title: 'Strict (recommended)',
+      desc: 'Shows only real visitors — hides automated traffic and brief visits without any interaction.',
+    },
+    {
+      id: 'balanced',
+      title: 'Balanced',
+      desc: 'Hides clearly recognizable bots and automated mass requests.',
+    },
+    {
+      id: 'off',
+      title: 'Off (raw data)',
+      desc: 'Shows all unfiltered visits including bots and automated checks.',
+    },
+  ];
+  return (
+    <form className="form monitor-form" onSubmit={save}>
+      <p className="muted small">
+        {rich(
+          t(
+            'Applies by default to all websites and public share links (unless a website sets its own override under {where}). Stored data is never deleted — you or your clients can switch modes anytime in the top-right bar.',
+          ),
+          { where: <b>{t('Site settings → Details')}</b> },
+        )}
+      </p>
+      {options.map(o => (
+        <label key={o.id} className="monitor-block" style={{ cursor: 'pointer' }}>
+          <span className="row gap">
+            <input type="radio" name="defaultBotFilter" checked={mode === o.id} onChange={() => setMode(o.id)} />
+            <b>{t(o.title)}</b>
+          </span>
+          <p className="muted small">{t(o.desc)}</p>
+        </label>
+      ))}
+      {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
+      <div>
+        <button className="button primary" type="submit">
+          {t('Save')}
+        </button>
+      </div>
+    </form>
+  );
+}
 
 export function MonitoringSettings() {
   const { data, reload } = useApi<AlertSettings>('/settings/monitoring');
