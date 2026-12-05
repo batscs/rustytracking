@@ -96,7 +96,7 @@ export function WebsiteNav({ websiteId, base, shared }: { websiteId: string; bas
           <IconJourney /> {t('Journeys')}
         </NavLink>
       )}
-      {!shared && (
+      {can('sessions') && (
         <NavLink to={`${base}/sessions${keep}`} className="nav-item">
           <IconSessions /> {t('Sessions')}
         </NavLink>
@@ -304,7 +304,7 @@ function Shell() {
 }
 
 /** Bottom tab bar on phones (hidden on larger screens, where the sidebar has these links). */
-function MobileTabs(_: { user: User | null }) {
+function MobileTabs({ user }: { user: User | null }) {
   const inSite = !!useMatch('/websites/:websiteId/*');
   return (
     <nav className="mobile-tabs">
@@ -320,11 +320,16 @@ function MobileTabs(_: { user: User | null }) {
         <IconIncident />
         <span>{t('Incidents')}</span>
       </NavLink>
-      {/* Sharing is a desk task; on phones its tab slot goes to the Google numbers. */}
       <NavLink to="/search" className="mobile-tab">
         <IconSearch />
         <span>{t('Google')}</span>
       </NavLink>
+      {user?.isAdmin && (
+        <NavLink to="/sharing" className="mobile-tab">
+          <IconShare />
+          <span>{t('Sharing')}</span>
+        </NavLink>
+      )}
       <NavLink to="/settings" className="mobile-tab">
         <IconSettings />
         <span>{t('Settings')}</span>
@@ -370,6 +375,8 @@ export function App() {
         <Route path="events" element={<Events />} />
         <Route path="conversions" element={<Conversions />} />
         <Route path="journeys" element={<Journeys />} />
+        <Route path="sessions" element={<Sessions />} />
+        <Route path="sessions/:sessionId" element={<Sessions />} />
         <Route path="realtime" element={<Realtime />} />
         <Route path="reports" element={<Report />} />
         <Route path="uptime" element={<Uptime />} />

@@ -6,6 +6,7 @@ import { LANGS, Lang, Theme, applyDefaultLang, applyDefaultTheme, getLang, getTh
 import { DEFAULT_SHARE_PAGES, SHARE_PAGES } from './Sharing';
 import type { Website } from './Websites';
 import { Brand } from '../components/Brand';
+import { IconClose, IconMenu } from '../components/Icons';
 import { Loading } from '../components/ui';
 import { WebsiteLayout } from './WebsiteLayout';
 
@@ -15,7 +16,20 @@ export function SharedShell() {
   const location = useLocation();
   const [resolved, setResolved] = useState<{ websiteId: string } | null>(null);
   const [failed, setFailed] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const surface = useSurfaceScroll();
+
+  useEffect(() => setMenuOpen(false), [location.pathname]);
+  useEffect(() => {
+    document.body.classList.toggle('menu-open', menuOpen);
+    return () => document.body.classList.remove('menu-open');
+  }, [menuOpen]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
 
   useEffect(() => {
     let live = true;
@@ -58,10 +72,15 @@ export function SharedShell() {
   return (
     <div className="shell shared">
       <aside className="sidebar">
+        <button className="side-burger" onClick={() => setMenuOpen(o => !o)} aria-label={t('Menu')} aria-expanded={menuOpen}>
+          {menuOpen ? <IconClose /> : <IconMenu />}
+        </button>
         <div className="brand">
           <Brand size={28} />
         </div>
-        <WebsiteNav websiteId={websiteId} base={base} shared />
+        <div className={`side-website${menuOpen ? ' open' : ''}`}>
+          <WebsiteNav websiteId={websiteId} base={base} shared />
+        </div>
         <div className="side-bottom">
           <VisitorPrefs />
         </div>
@@ -103,8 +122,10 @@ function VisitorPrefs() {
           set(next);
         }}
         title={next === 'light' ? t('Switch to the light theme') : t('Switch to the dark theme')}
+        aria-label={next === 'light' ? t('Switch to the light theme') : t('Switch to the dark theme')}
       >
-        {theme === 'dark' ? '☀' : '☾'} {next === 'light' ? t('Light') : t('Dark')}
+        <span aria-hidden>{theme === 'dark' ? '☀' : '☾'}</span>
+        <span className="theme-label"> {next === 'light' ? t('Light') : t('Dark')}</span>
       </button>
       <select value={getLang()} onChange={e => setLang(e.target.value as Lang)} aria-label={t('Language')}>
         {LANGS.map(([k, label]) => (

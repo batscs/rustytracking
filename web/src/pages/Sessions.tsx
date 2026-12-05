@@ -20,6 +20,8 @@ import {
 import { timeAgo } from '../dates';
 import { useDashboard } from '../hooks';
 import { locale, t } from '../i18n';
+import { DEFAULT_SHARE_PAGES } from './Sharing';
+import type { Website } from './Websites';
 
 type SessionRow = {
   id: string;
@@ -38,7 +40,8 @@ type SessionRow = {
 };
 
 export function Sessions() {
-  const { websiteId = '', sessionId } = useParams();
+  const { websiteId = '', sessionId, shareId } = useParams();
+  const sessionsBase = shareId ? `/dashboard/${shareId}/${websiteId}/sessions` : `/websites/${websiteId}/sessions`;
   const { query } = useDashboard(websiteId);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
@@ -104,7 +107,7 @@ export function Sessions() {
                 </thead>
                 <tbody>
                   {data.data.map(s => (
-                    <tr key={s.id} className="clickable" onClick={() => navigate(`/websites/${websiteId}/sessions/${s.id}${location.search}`)}>
+                    <tr key={s.id} className="clickable" onClick={() => navigate(`${sessionsBase}/${s.id}${location.search}`)}>
                       <td>
                         <span className="session-cell">
                           <Avatar seed={s.id} size={28} />
@@ -157,9 +160,9 @@ export function Sessions() {
         <SessionModal
           websiteId={websiteId}
           sessionId={sessionId}
-          onClose={() => navigate(`/websites/${websiteId}/sessions${location.search}`)}
+          onClose={() => navigate(`${sessionsBase}${location.search}`)}
           onDeleted={() => {
-            navigate(`/websites/${websiteId}/sessions${location.search}`);
+            navigate(`${sessionsBase}${location.search}`);
             // Deletion runs in the writer thread; give it a moment before refreshing.
             setTimeout(() => {
               reload();
@@ -286,7 +289,7 @@ export function SessionModal({
   const { data: s, error } = useApi(`/websites/${websiteId}/sessions/${sessionId}`);
   const [tab, setTab] = useState<'activity' | 'properties'>('activity');
   const [deleting, setDeleting] = useState(false);
-  const canDelete = !!onDeleted && !!getStoredUser()?.isAdmin;
+  const canDelete = !isShared() && !!onDeleted && !!getStoredUser()?.isAdmin;
 
   const remove = async () => {
     if (!s || !confirm(t('Delete session {id} with {views} views and {events} events? This cannot be undone.', { id: s.id.slice(0, 8), views: s.views, events: s.events }))) return;
@@ -377,6 +380,12 @@ function Info({ label, value, title }: { label: string; value: ReactNode; title?
 
 export function SessionLink({ websiteId, sessionId, children }: { websiteId: string; sessionId: string; children: ReactNode }) {
   const location = useLocation();
-  if (isShared()) return <>{children}</>;
+  const { shareId } = useParams();
+  const shared = isShared();
+  const { data: website } = useApi<Website>(shared ? `/websites/${websiteId}` : null);
+  if (shared) {
+    if (!shareId || !(website?.sharePages ?? DEFAULT_SHARE_PAGES).includes('sessions')) return <>{children}</>;
+    return <Link to={`/dashboard/${shareId}/${websiteId}/sessions/${sessionId}${location.search}`}>{children}</Link>;
+  }
   return <Link to={`/websites/${websiteId}/sessions/${sessionId}${location.search}`}>{children}</Link>;
 }

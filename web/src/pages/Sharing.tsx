@@ -11,6 +11,7 @@ export const SHARE_PAGES: [string, string][] = [
   ['events', 'Events'],
   ['conversions', 'Conversions'],
   ['journeys', 'Journeys'],
+  ['sessions', 'Sessions'],
   ['realtime', 'Realtime'],
   ['reports', 'Reports'],
   ['uptime', 'Uptime'],
@@ -19,8 +20,10 @@ export const SHARE_PAGES: [string, string][] = [
   ['seo', 'SEO improvements'],
 ];
 
-/** Pages shown when no list is stored. Search data, SEO to-dos and reports are opt-in. */
-export const DEFAULT_SHARE_PAGES = SHARE_PAGES.map(([k]) => k).filter(k => k !== 'search' && k !== 'seo' && k !== 'reports');
+/** Pages shown when no list is stored. Sessions, search data, SEO to-dos and reports are opt-in. */
+export const DEFAULT_SHARE_PAGES = SHARE_PAGES.map(([k]) => k).filter(
+  k => k !== 'sessions' && k !== 'search' && k !== 'seo' && k !== 'reports',
+);
 
 function shareUrl(shareId: string) {
   return `${location.origin}/dashboard/${shareId}`;
@@ -244,7 +247,7 @@ export function Sharing() {
       </div>
       <p className="muted page-intro">
         {t(
-          'A public link opens a read-only dashboard of one website without a login. Under “Configure” you choose the link name and which pages the visitor sees. Visitor sessions and settings are never shown. “Last opened” only counts people who are not logged in here; reloads within 30 minutes count as one visit.',
+          'A public link opens a read-only dashboard of one website without a login. Under “Configure” you choose the link name and which pages the visitor sees. Settings are never shown; visitor sessions, reports and Google Search data are off by default. “Last opened” only counts people who are not logged in here; reloads within 30 minutes count as one visit.',
         )}
       </p>
       {!data && <Loading />}

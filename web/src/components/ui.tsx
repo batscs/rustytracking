@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '../i18n';
 
@@ -92,6 +92,7 @@ export function Dropdown({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
@@ -105,10 +106,40 @@ export function Dropdown({
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
+
+  // Keep open menus inside the viewport on narrow screens regardless of align.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const el = menuRef.current;
+    if (!el) return;
+    const clamp = () => {
+      el.style.transform = '';
+      const rect = el.getBoundingClientRect();
+      const pad = 12;
+      const vw = document.documentElement.clientWidth || window.innerWidth;
+      let dx = 0;
+      if (rect.right > vw - pad) dx = vw - pad - rect.right;
+      if (rect.left + dx < pad) dx = pad - rect.left;
+      el.style.transform = dx ? `translateX(${Math.round(dx)}px)` : '';
+    };
+    clamp();
+    window.addEventListener('resize', clamp);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(clamp) : null;
+    ro?.observe(el);
+    return () => {
+      window.removeEventListener('resize', clamp);
+      ro?.disconnect();
+    };
+  }, [open, align, up]);
+
   return (
     <div className="dropdown" ref={ref}>
       <div onClick={() => setOpen(o => !o)}>{button(open)}</div>
-      {open && <div className={`dropdown-menu ${align}${up ? ' up' : ''}`}>{children(() => setOpen(false))}</div>}
+      {open && (
+        <div ref={menuRef} className={`dropdown-menu ${align}${up ? ' up' : ''}`}>
+          {children(() => setOpen(false))}
+        </div>
+      )}
     </div>
   );
 }

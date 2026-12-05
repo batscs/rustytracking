@@ -88,12 +88,9 @@ impl FromRequestParts<AppState> for AuthUser {
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
         // Public share links: read-only (GET) access to one website.
         if let Some(share) = parts.headers.get("x-umami-share-token").and_then(|v| v.to_str().ok()) {
-            // Only website reports; never sessions (per-visitor data), users or settings.
+            // Only read-only website reports; never users, settings or monitor config.
             let path = parts.uri.path();
-            let allowed = (path.starts_with("/api/websites/") || path.starts_with("/api/realtime/"))
-                // Sessions are per-visitor; the weekly heatmap is only an aggregate.
-                && (!path.contains("/sessions") || path.ends_with("/sessions/weekly"))
-                && !path.ends_with("/monitor");
+            let allowed = (path.starts_with("/api/websites/") || path.starts_with("/api/realtime/")) && !path.ends_with("/monitor");
             if parts.method != axum::http::Method::GET || !allowed {
                 return Err(AppError::unauthorized());
             }
@@ -103,9 +100,7 @@ impl FromRequestParts<AppState> for AuthUser {
                 return Err(AppError::unauthorized());
             }
             // Pages the owner switched off for this link stay closed, also via the API.
-            if let Some(page) = share_page_of(path)
-                && !w.shares_page(page)
-            {
+            if !share_path_allowed(&w, path) {
                 return Err(AppError::unauthorized());
             }
             return Ok(AuthUser {
@@ -136,24 +131,33 @@ impl FromRequestParts<AppState> for AuthUser {
     }
 }
 
-/// Which dashboard page an API path belongs to, for pages that can be hidden from share links.
-fn share_page_of(path: &str) -> Option<&'static str> {
+/// Whether a share token for `w` may read `path` based on its enabled share pages.
+fn share_path_allowed(w: &crate::state::WebsiteInfo, path: &str) -> bool {
     if path.starts_with("/api/realtime/") {
-        return Some("realtime");
+        return w.shares_page("realtime");
     }
-    let rest = path.strip_prefix("/api/websites/")?;
+    let Some(rest) = path.strip_prefix("/api/websites/") else {
+        return true;
+    };
     let sub = rest.split_once('/').map(|x| x.1).unwrap_or("");
-    Some(match sub.split('/').next().unwrap_or("") {
-        "events" | "event-data" => "events",
-        "conversions" | "goals" => "conversions",
-        "journeys" => "journeys",
-        "uptime" => "uptime",
-        "pagespeed" => "performance",
-        "search" => "search",
-        "seo" => "seo",
-        "report" | "reports" => "reports",
-        _ => return None,
-    })
+    // The weekly heatmap is an aggregate shown on the overview even when per-visitor sessions are off.
+    if sub == "sessions/weekly" {
+        return true;
+    }
+    match sub.split('/').next().unwrap_or("") {
+        "events" => w.shares_page("events"),
+        // Event properties can be expanded from both the events page and a session's activity list.
+        "event-data" => w.shares_page("events") || w.shares_page("sessions"),
+        "conversions" | "goals" => w.shares_page("conversions"),
+        "journeys" => w.shares_page("journeys"),
+        "sessions" => w.shares_page("sessions"),
+        "uptime" => w.shares_page("uptime"),
+        "pagespeed" => w.shares_page("performance"),
+        "search" => w.shares_page("search"),
+        "seo" => w.shares_page("seo"),
+        "report" | "reports" => w.shares_page("reports"),
+        _ => true,
+    }
 }
 
 #[derive(Deserialize)]
@@ -399,4 +403,52 @@ pub fn ensure_admin(conn: &rusqlite::Connection, password: &str) -> Result<(), A
         tracing::warn!("created default user 'admin' — log in and change the password");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::share_path_allowed;
+    use crate::state::{BotFilter, WebsiteInfo, parse_share_pages};
+
+    fn site(share_pages: Option<Vec<String>>) -> WebsiteInfo {
+        WebsiteInfo {
+            id: 1,
+            uuid: "w1".into(),
+            user_id: None,
+            allowed_domains: vec![],
+            reset_at: None,
+            share_id: Some("demo".into()),
+            share_pages,
+            bot_filter: BotFilter::Strict,
+            pending: false,
+            viewers: vec![],
+        }
+    }
+
+    #[test]
+    fn sessions_are_opt_in_for_share_links() {
+        let default_site = site(None);
+        assert!(!default_site.shares_page("sessions"));
+        assert!(!share_path_allowed(&default_site, "/api/websites/w1/sessions"));
+        assert!(!share_path_allowed(&default_site, "/api/websites/w1/sessions/stats"));
+        assert!(!share_path_allowed(&default_site, "/api/websites/w1/sessions/s1"));
+        assert!(!share_path_allowed(&default_site, "/api/websites/w1/sessions/s1/activity"));
+        assert!(!share_path_allowed(&default_site, "/api/websites/w1/sessions/s1/properties"));
+        // Aggregate weekly heatmap remains allowed for overview.
+        assert!(share_path_allowed(&default_site, "/api/websites/w1/sessions/weekly"));
+    }
+
+    #[test]
+    fn sessions_can_be_enabled_for_share_links() {
+        let with_sessions = site(Some(parse_share_pages("sessions")));
+        assert!(with_sessions.shares_page("sessions"));
+        assert!(share_path_allowed(&with_sessions, "/api/websites/w1/sessions"));
+        assert!(share_path_allowed(&with_sessions, "/api/websites/w1/sessions/stats"));
+        assert!(share_path_allowed(&with_sessions, "/api/websites/w1/sessions/s1"));
+        assert!(share_path_allowed(&with_sessions, "/api/websites/w1/sessions/s1/activity"));
+        assert!(share_path_allowed(&with_sessions, "/api/websites/w1/sessions/s1/properties"));
+        // Event data expansion inside session activity works even if events page is off.
+        assert!(share_path_allowed(&with_sessions, "/api/websites/w1/event-data/42"));
+        assert!(!share_path_allowed(&with_sessions, "/api/websites/w1/events"));
+    }
 }
