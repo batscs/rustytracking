@@ -83,6 +83,8 @@ export default {
 
   // Website page
   'Google data until {date}': 'Google-Daten bis {date}',
+  'Google counts every search click, while the visitor analytics here miss people who use an ad blocker or decline tracking. Clicks in Google can therefore be higher than the visitors shown on the overview.':
+    'Hinweis: Die Google-Daten sind nicht vollständig vergleichbar mit den Besucherzahlen. Besucher mit AdBlocker oder abgelehntem Tracking werden hier nicht erfasst, daher erscheinen die Zahlen niedriger, als man erwarten könnte.',
   'Google reports with a delay of 2–3 days; the range ends with its last day.':
     'Google liefert mit 2–3 Tagen Verzögerung; der Zeitraum endet mit dem letzten Tag, den Google schon hat.',
   'Last sync failed: {error}': 'Letzter Abgleich fehlgeschlagen: {error}',

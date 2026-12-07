@@ -536,6 +536,7 @@ fn unit_code(unit: &str) -> u8 {
         "day" => 2,
         "month" => 3,
         "year" => 4,
+        "week" => 5,
         _ => 2,
     }
 }
@@ -552,6 +553,11 @@ pub fn bucket_label(ms: i64, unit: u8, tz: &Tz) -> String {
         1 => format!("{:04}-{:02}-{:02}T{:02}:00:00Z", dt.year(), dt.month(), dt.day(), dt.hour()),
         2 => format!("{:04}-{:02}-{:02}T00:00:00Z", dt.year(), dt.month(), dt.day()),
         3 => format!("{:04}-{:02}-01T00:00:00Z", dt.year(), dt.month()),
+        // Weeks start on Monday and are labelled with that day.
+        5 => {
+            let monday = dt.date_naive() - chrono::Duration::days(dt.weekday().num_days_from_monday() as i64);
+            format!("{:04}-{:02}-{:02}T00:00:00Z", monday.year(), monday.month(), monday.day())
+        }
         _ => format!("{:04}-01-01T00:00:00Z", dt.year()),
     }
 }

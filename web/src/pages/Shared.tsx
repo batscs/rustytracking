@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { WebsiteNav, useSurfaceScroll } from '../App';
-import { get, setShareToken, useApi } from '../api';
+import { get, setShareToken, useApi, useBranding } from '../api';
 import { LANGS, Lang, Theme, applyDefaultLang, applyDefaultTheme, getLang, getTheme, setLang, setTheme, t } from '../i18n';
 import { DEFAULT_SHARE_PAGES, SHARE_PAGES } from './Sharing';
 import type { Website } from './Websites';
@@ -18,6 +18,7 @@ export function SharedShell() {
   const [failed, setFailed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const surface = useSurfaceScroll();
+  const branding = useBranding();
 
   useEffect(() => setMenuOpen(false), [location.pathname]);
   useEffect(() => {
@@ -75,9 +76,11 @@ export function SharedShell() {
         <button className="side-burger" onClick={() => setMenuOpen(o => !o)} aria-label={t('Menu')} aria-expanded={menuOpen}>
           {menuOpen ? <IconClose /> : <IconMenu />}
         </button>
-        <div className="brand">
-          <Brand size={28} />
-        </div>
+        {!branding?.hideOnShared && (
+          <div className="brand">
+            <Brand size={28} />
+          </div>
+        )}
         <div className={`side-website${menuOpen ? ' open' : ''}`}>
           <WebsiteNav websiteId={websiteId} base={base} shared />
         </div>

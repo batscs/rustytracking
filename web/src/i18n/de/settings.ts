@@ -208,6 +208,7 @@ export default {
   'Replace the name and logo in the sidebar, on the login page and on public share links. Leave both empty to use the default.':
     'Ersetzt Name und Logo in der Seitenleiste, auf der Anmeldeseite und auf öffentlichen Freigabelinks. Lassen Sie beides leer, um die Standardwerte zu verwenden.',
   'Company name': 'Firmenname',
+  'Hide the brand on shared dashboards': 'Branding auf geteilten Dashboards ausblenden',
   'e.g. Example Analytics': 'z. B. Example Analytics',
   Logo: 'Logo',
   Default: 'Standard',

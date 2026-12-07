@@ -12,6 +12,8 @@ pub const DISCOVER_KEY: &str = "discover_websites";
 pub const DEFAULT_BOT_FILTER_KEY: &str = "default_bot_filter";
 pub const BRAND_NAME_KEY: &str = "brand_name";
 pub const BRAND_LOGO_KEY: &str = "brand_logo";
+/// "1" hides the brand in the header of public dashboards.
+pub const BRAND_HIDE_SHARED_KEY: &str = "brand_hide_shared";
 /// Square PNG made from the logo in the browser, used as the installed app icon.
 pub const BRAND_ICON_KEY: &str = "brand_icon";
 const MAX_ICON_BYTES: usize = 600_000;
@@ -26,13 +28,14 @@ pub fn load_default_bot_filter(conn: &rusqlite::Connection) -> rusqlite::Result<
 
 /// Public branding (white label): shown in the sidebar, on the login page and on share links.
 pub async fn branding(State(state): State<AppState>) -> ApiResult<Json<Value>> {
-    let (name, logo, icon) = state
+    let (name, logo, icon, hide_shared) = state
         .db
         .run(|conn| {
             Ok((
                 db::get_kv(conn, "setting", BRAND_NAME_KEY)?,
                 db::get_kv(conn, "setting", BRAND_LOGO_KEY)?,
                 db::get_kv(conn, "setting", BRAND_ICON_KEY)?,
+                db::get_kv(conn, "setting", BRAND_HIDE_SHARED_KEY)?,
             ))
         })
         .await?;
@@ -40,6 +43,7 @@ pub async fn branding(State(state): State<AppState>) -> ApiResult<Json<Value>> {
         "name": name.filter(|n| !n.is_empty()),
         "logo": logo.filter(|l| !l.is_empty()),
         "hasIcon": icon.is_some_and(|i| !i.is_empty()),
+        "hideOnShared": hide_shared.as_deref() == Some("1"),
     })))
 }
 
@@ -68,6 +72,9 @@ pub struct SettingsBody {
     /// `data:image/png;base64,...` app icon rendered from the logo, or "" to remove.
     #[serde(rename = "brandIcon")]
     brand_icon: Option<String>,
+    /// Hide the brand on public dashboards.
+    #[serde(rename = "brandHideShared")]
+    brand_hide_shared: Option<bool>,
 }
 
 pub async fn update(State(state): State<AppState>, user: AuthUser, Json(body): Json<SettingsBody>) -> ApiResult<Json<Value>> {
@@ -93,6 +100,12 @@ pub async fn update(State(state): State<AppState>, user: AuthUser, Json(body): J
     if let Some(name) = body.brand_name {
         let name: String = name.trim().chars().take(60).collect();
         state.db.run(move |conn| Ok(db::set_kv(conn, "setting", BRAND_NAME_KEY, &name)?)).await?;
+    }
+    if let Some(hide) = body.brand_hide_shared {
+        state
+            .db
+            .run(move |conn| Ok(db::set_kv(conn, "setting", BRAND_HIDE_SHARED_KEY, if hide { "1" } else { "0" })?))
+            .await?;
     }
     if let Some(logo) = body.brand_logo {
         let ok_type = ["data:image/png;", "data:image/jpeg;", "data:image/webp;", "data:image/svg+xml;", "data:image/gif;"]

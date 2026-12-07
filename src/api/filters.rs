@@ -169,7 +169,7 @@ impl Filters {
 
         let unit = q
             .get("unit")
-            .filter(|u| matches!(u.as_str(), "minute" | "hour" | "day" | "month" | "year"))
+            .filter(|u| matches!(u.as_str(), "minute" | "hour" | "day" | "week" | "month" | "year"))
             .cloned()
             .unwrap_or_else(|| minimum_unit(start, end).to_string());
 

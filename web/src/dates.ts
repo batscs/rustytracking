@@ -1,6 +1,6 @@
 import { getLang, locale, t } from './i18n';
 
-export type Unit = 'minute' | 'hour' | 'day' | 'month' | 'year';
+export type Unit = 'minute' | 'hour' | 'day' | 'week' | 'month' | 'year';
 
 export type DateRange = {
   value: string;
@@ -43,6 +43,7 @@ export function unitForSpan(ms: number): Unit {
   if (hours <= 1.01) return 'minute';
   if (hours <= 48) return 'hour';
   if (hours <= 24 * 92) return 'day';
+  if (hours <= 24 * 250) return 'week';
   return 'month';
 }
 
@@ -117,7 +118,7 @@ export function parseRange(value: string, offset = 0, allTime?: { startDate?: st
       case 'day':
         end = endOfDay(addDays(now, offset * num));
         start = startOfDay(addDays(end, -(num - 1)));
-        unit = num > 92 ? 'month' : 'day';
+        unit = num > 250 ? 'month' : num > 92 ? 'week' : 'day';
         break;
       default: {
         // N months
@@ -125,7 +126,8 @@ export function parseRange(value: string, offset = 0, allTime?: { startDate?: st
         const base = addMonths(new Date(now.getFullYear(), now.getMonth(), 1), offset * months);
         start = addMonths(base, -(months - 1));
         end = new Date(base.getFullYear(), base.getMonth() + 1, 0, 23, 59, 59, 999);
-        unit = 'month';
+        // Up to ~8 months, weekly bars read better than a handful of fat monthly ones.
+        unit = months >= 4 && months <= 8 ? 'week' : 'month';
       }
     }
   }
@@ -155,6 +157,10 @@ export function bucketLabel(d: Date, unit: Unit) {
       return `${y}-${mo}-${da}T${pad(d.getHours())}:00:00Z`;
     case 'day':
       return `${y}-${mo}-${da}T00:00:00Z`;
+    case 'week': {
+      const m = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
+      return `${m.getFullYear()}-${pad(m.getMonth() + 1)}-${pad(m.getDate())}T00:00:00Z`;
+    }
     case 'month':
       return `${y}-${mo}-01T00:00:00Z`;
     default:
@@ -183,6 +189,9 @@ export function buckets(startAt: number, endAt: number, unit: Unit): string[] {
     case 'day':
       d = startOfDay(s);
       break;
+    case 'week':
+      d = new Date(s.getFullYear(), s.getMonth(), s.getDate() - ((s.getDay() + 6) % 7));
+      break;
     case 'month':
       d = new Date(s.getFullYear(), s.getMonth(), 1);
       break;
@@ -202,6 +211,9 @@ export function buckets(startAt: number, endAt: number, unit: Unit): string[] {
       case 'day':
         d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
         break;
+      case 'week':
+        d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7);
+        break;
       case 'month':
         d = new Date(d.getFullYear(), d.getMonth() + 1, 1);
         break;
@@ -220,6 +232,10 @@ export function formatBucket(label: string, unit: Unit, long = false) {
       return long
         ? d.toLocaleString(locale(), { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
         : d.toLocaleTimeString(locale(), { hour: 'numeric', minute: unit === 'minute' ? '2-digit' : undefined });
+    case 'week':
+      return long
+        ? t('Week of {date}', { date: d.toLocaleDateString(locale(), { month: 'long', day: 'numeric', year: 'numeric' }) })
+        : d.toLocaleDateString(locale(), { month: 'short', day: 'numeric' });
     case 'day':
       return long
         ? d.toLocaleDateString(locale(), { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })

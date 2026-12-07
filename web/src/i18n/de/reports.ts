@@ -46,6 +46,7 @@ export default {
   'First seen': 'Zuerst gesehen',
   '{n} sessions': '{n} Sitzungen',
   'Weekly traffic': 'Wöchentlicher Traffic',
+  'Week of {date}': 'Woche ab {date}',
   'hide data': 'Daten ausblenden',
   'show data': 'Daten anzeigen',
   'No properties. Use umami.identify() to attach data to a session.':

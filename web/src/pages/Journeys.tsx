@@ -5,9 +5,8 @@ import { useApi } from '../api';
 import { Empty, Loading } from '../components/ui';
 import { formatLongNumber } from '../format';
 import { useDashboard } from '../hooks';
-import { locale, t } from '../i18n';
+import { t } from '../i18n';
 
-type Step = { type: 'page' | 'event'; value: string };
 type JourneyData = {
   visits: number;
   shown: number;
@@ -15,18 +14,7 @@ type JourneyData = {
   anchor: 'start' | 'end';
   nodes: SankeyNode[];
   links: SankeyLink[];
-  paths: { steps: Step[]; count: number }[];
 };
-
-function StepLabel({ s }: { s: Step }) {
-  return s.type === 'event' ? (
-    <span className="step event">
-      <span className="badge event">{t('Event')}</span> {s.value}
-    </span>
-  ) : (
-    <span className="step">{s.value}</span>
-  );
-}
 
 export function Journeys() {
   const { websiteId = '' } = useParams();
@@ -48,9 +36,6 @@ export function Journeys() {
   });
   const { data: events } = useApi<{ x: string }[]>(`/websites/${websiteId}/metrics`, { ...query, type: 'event', limit: 50 });
   const { data: pages } = useApi<{ x: string }[]>(`/websites/${websiteId}/metrics`, { ...query, type: 'path', limit: 50 });
-
-  const base = data?.shown || 1;
-  const pct = (n: number) => `${((n / base) * 100).toLocaleString(locale(), { maximumFractionDigits: n / base < 0.1 ? 1 : 0 })}%`;
 
   return (
     <div className="page">
@@ -144,25 +129,6 @@ export function Journeys() {
                 data.anchor === 'end' && contains ? (i === data.steps - 1 ? t('Goal') : (data.steps - 1 - i === 1 ? t('1 before') : t('{n} before', { n: data.steps - 1 - i }))) : i === 0 && !contains ? t('Entry') : t('Step {n}', { n: i + 1 })
               }
             />
-          </section>
-          <section className="panel">
-            <h2 className="panel-title">{t('Most common journeys')}</h2>
-            <div className="journey-paths">
-              {data.paths.map((p, i) => (
-                <div key={i} className="journey-path">
-                  <div className="journey-steps">
-                    {p.steps.map((s, k) => (
-                      <span key={k} className="journey-step-wrap">
-                        {k > 0 && <span className="arrow">→</span>}
-                        <StepLabel s={s} />
-                      </span>
-                    ))}
-                  </div>
-                  <span className="metric-row-value">{formatLongNumber(p.count)}</span>
-                  <span className="muted journey-pct">{pct(p.count)}</span>
-                </div>
-              ))}
-            </div>
           </section>
         </>
       )}

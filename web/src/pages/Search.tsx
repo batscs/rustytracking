@@ -581,6 +581,7 @@ export function SearchReport() {
         {data.dataUntil && <> · {t('Google data until {date}', { date: fmtDay(data.dataUntil) })}</>}
         <span className="search-meta-note">{t('Google reports with a delay of 2–3 days; the range ends with its last day.')}</span>
       </div>
+      <p className="muted small search-adblock-note">{t('Google counts every search click, while the visitor analytics here miss people who use an ad blocker or decline tracking. Clicks in Google can therefore be higher than the visitors shown on the overview.')}</p>
       {data.error && <div className="error-message">{t('Last sync failed: {error}', { error: data.error })}</div>}
       {waiting ? (
         <section className="panel">

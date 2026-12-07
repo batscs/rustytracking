@@ -133,7 +133,7 @@ export function useApi<T = any>(path: string | null, params?: Params, refreshMs?
   return { data, error, loading, reload: load };
 }
 
-export type Branding = { name: string | null; logo: string | null; hasIcon?: boolean };
+export type Branding = { name: string | null; logo: string | null; hasIcon?: boolean; hideOnShared?: boolean };
 
 /**
  * Square 512 px PNG for the installed app, made from the brand logo. A logo on its own opaque

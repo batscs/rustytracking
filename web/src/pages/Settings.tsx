@@ -1425,9 +1425,11 @@ export function BrandingSettings() {
   const brand = useBranding();
   const [name, setName] = useState<string | null>(null);
   const [logo, setLogo] = useState<string | null>(null);
+  const [hideShared, setHideShared] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
     if (brand && name === null) {
+      setHideShared(!!brand.hideOnShared);
       setName(brand.name ?? '');
       setLogo(brand.logo ?? '');
     }
@@ -1449,7 +1451,7 @@ export function BrandingSettings() {
     try {
       // The installed app icon is rendered from the logo here, in the browser.
       const brandIcon = logo ? await makeAppIcon(logo).catch(() => undefined) : undefined;
-      await post('/settings', { brandName: name, brandLogo: logo, brandIcon });
+      await post('/settings', { brandName: name, brandLogo: logo, brandIcon, brandHideShared: hideShared });
       refreshBranding();
       setMsg({ ok: true, text: t('Saved.') });
     } catch (err) {
@@ -1479,6 +1481,10 @@ export function BrandingSettings() {
           )}
         </div>
       </div>
+      <label className="inline-check">
+        <input type="checkbox" checked={hideShared} onChange={e => setHideShared(e.target.checked)} />
+        {t('Hide the brand on shared dashboards')}
+      </label>
       <div className="brand-preview">
         <span className="muted small">{t('Preview')}</span>
         <div className="brand">
