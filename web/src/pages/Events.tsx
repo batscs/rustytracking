@@ -7,7 +7,7 @@ import { Empty, Loading, Tabs } from '../components/ui';
 import { Flag, countryName, formatNumber } from '../format';
 import { useDashboard } from '../hooks';
 import { locale, t } from '../i18n';
-import { SessionLink } from './Sessions';
+import { SessionDialogHost, SessionLink } from './Sessions';
 
 type EventRow = {
   id: string;
@@ -195,6 +195,7 @@ export function Events() {
 
   return (
     <div className="page">
+      <SessionDialogHost />
       <MetricsBar metrics={metrics} />
       <div className="grid two-one">
         <section className="panel">

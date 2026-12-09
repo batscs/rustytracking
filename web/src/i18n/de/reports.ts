@@ -125,6 +125,11 @@ export default {
   Entry: 'Einstieg',
   'Step {n}': 'Schritt {n}',
   'Most common journeys': 'Häufigste Nutzerwege',
+  Source: 'Herkunft',
+  'All sources': 'Alle Herkünfte',
+  '{n} sources': '{n} Herkünfte',
+  'Entry page': 'Einstiegsseite',
+  'All entry pages': 'Alle Einstiege',
 
   // Sankey
   Other: 'Weitere',

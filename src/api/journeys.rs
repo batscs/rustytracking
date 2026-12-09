@@ -43,9 +43,27 @@ struct Journey {
     /// Visits must go through one of these tokens (alternatives).
     contains: Option<Vec<String>>,
     anchor_end: bool,
+    /// Only visits whose source is one of these referrer domains ("" = direct / none).
+    sources: Option<HashSet<String>>,
+    /// Only visits whose first page view is this path.
+    entry: Option<String>,
+}
+
+/// What is known about a visit besides its steps.
+#[derive(Default)]
+struct VisitInfo {
+    /// First external referrer domain seen in the visit (internal navigation has none).
+    source: Option<String>,
+    /// Path of the first page view.
+    entry: Option<String>,
 }
 
 impl Journey {
+    fn accepts(&self, v: &VisitInfo) -> bool {
+        self.sources.as_ref().is_none_or(|s| s.contains(v.source.as_deref().unwrap_or("")))
+            && self.entry.as_ref().is_none_or(|e| v.entry.as_ref() == Some(e))
+    }
+
     /// Reduces a visit to the part that is shown, or None if it does not qualify.
     fn cut(&self, mut seq: Vec<String>) -> Option<Vec<String>> {
         seq.dedup();
@@ -88,36 +106,48 @@ fn count_journeys(conn: &rusqlite::Connection, wid: i64, f: &Filters, j: &Journe
     let mut visits = 0i64;
     {
         let mut stmt = conn.prepare(
-            "SELECT session_id, visit_id, event_type, url_path, event_name FROM website_event
+            "SELECT session_id, visit_id, event_type, url_path, event_name, referrer_domain FROM website_event
              WHERE website_id = ?1 AND created_at BETWEEN ?2 AND ?3 ORDER BY session_id, visit_id, created_at",
         )?;
         let mut rows = stmt.query(rusqlite::params![wid, f.start, f.end])?;
         let mut current: Option<(i64, i64)> = None;
         let mut seq: Vec<String> = Vec::new();
-        let mut flush = |key: Option<(i64, i64)>, seq: &mut Vec<String>| {
+        let mut info = VisitInfo::default();
+        let mut flush = |key: Option<(i64, i64)>, seq: &mut Vec<String>, info: &mut VisitInfo| {
             if let Some(k) = key
                 && allowed.as_ref().is_none_or(|a| a.contains(&k))
+                && j.accepts(info)
                 && let Some(cut) = j.cut(std::mem::take(seq))
             {
                 visits += 1;
                 *counts.entry(cut).or_default() += 1;
             }
             seq.clear();
+            *info = VisitInfo::default();
         };
         while let Some(r) = rows.next()? {
             let key = (r.get::<_, i64>(0)?, r.get::<_, i64>(1)?);
             if current != Some(key) {
-                flush(current, &mut seq);
+                flush(current, &mut seq, &mut info);
                 current = Some(key);
+            }
+            let event_type: i64 = r.get(2)?;
+            let path: String = r.get(3)?;
+            if info.source.is_none()
+                && let Some(d) = r.get::<_, Option<String>>(5)?.filter(|d| !d.is_empty())
+            {
+                info.source = Some(d);
+            }
+            if info.entry.is_none() && event_type != 2 {
+                info.entry = Some(path.clone());
             }
             // Long visits only need enough steps to find the anchor; cap to bound memory.
             if seq.len() < 500 {
-                let path: String = r.get(3)?;
                 let name: Option<String> = r.get(4)?;
-                seq.push(token(r.get(2)?, &path, name.as_deref()));
+                seq.push(token(event_type, &path, name.as_deref()));
             }
         }
-        flush(current, &mut seq);
+        flush(current, &mut seq, &mut info);
     }
     Ok((visits, counts))
 }
@@ -133,8 +163,13 @@ pub async fn journeys(State(state): State<AppState>, user: AuthUser, Path(id): P
         let (i, tok) = t.split_once('|')?;
         Some((i.parse::<usize>().ok()?, tok.to_string()))
     });
+    // Visit sources (referrer domains, "direct" for none) and the entry page.
+    let sources = q.get("sources").filter(|s| !s.is_empty()).map(|s| {
+        s.split(',').map(str::trim).map(|d| if d == "direct" { String::new() } else { d.to_string() }).collect::<HashSet<_>>()
+    });
+    let entry = q.get("entryPage").map(|e| e.trim()).filter(|e| !e.is_empty()).map(String::from);
     let wid = website.id;
-    let j = Journey { steps, contains: contains.map(|c| vec![c]), anchor_end };
+    let j = Journey { steps, contains: contains.map(|c| vec![c]), anchor_end, sources, entry };
 
     let out = state
         .db
@@ -268,7 +303,7 @@ pub async fn report(State(state): State<AppState>, user: AuthUser, Json(body): J
         (None, Some(e)) => (Some(e), true),
         _ => (None, false),
     };
-    let j = Journey { steps, contains, anchor_end };
+    let j = Journey { steps, contains, anchor_end, sources: None, entry: None };
     let wid = website.id;
     let rows = state
         .db

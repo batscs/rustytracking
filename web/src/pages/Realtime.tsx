@@ -9,7 +9,7 @@ import { Flag, MetricLabel, browserLabel, countryName, deviceLabel, formatLongNu
 import { TIMEZONE } from '../dates';
 import { useDashboard } from '../hooks';
 import { getLang, locale, t } from '../i18n';
-import { SessionLink } from './Sessions';
+import { SessionDialogHost, SessionLink } from './Sessions';
 
 type RealtimeEvent = {
   __type: 'session' | 'pageview' | 'event';
@@ -83,6 +83,7 @@ export function Realtime() {
 
   return (
     <div className="page">
+      <SessionDialogHost />
       <div className="realtime-note muted small">
         <span className="pulse" /> {t('Live · last 30 minutes · refreshes every 5 seconds')}
       </div>

@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Link, useNavigate, useParams, useLocation } from 'react-router-dom';
 import { del, getStoredUser, isShared, useApi } from '../api';
 import { WeeklyTraffic } from '../components/controls';
@@ -378,14 +378,51 @@ function Info({ label, value, title }: { label: string; value: ReactNode; title?
   );
 }
 
+/** Session shown in a dialog over the current page; lives outside the rows that open it. */
+type OpenSession = { websiteId: string; sessionId: string } | null;
+let openSession: OpenSession = null;
+const sessionListeners = new Set<() => void>();
+function setOpenSession(v: OpenSession) {
+  openSession = v;
+  sessionListeners.forEach(l => l());
+}
+function subscribeSession(l: () => void) {
+  sessionListeners.add(l);
+  return () => {
+    sessionListeners.delete(l);
+  };
+}
+
+/** Renders the dialog opened by a `SessionLink`; mount once per page that uses them. */
+export function SessionDialogHost() {
+  const open = useSyncExternalStore(subscribeSession, () => openSession);
+  useEffect(() => () => setOpenSession(null), []);
+  if (!open) return null;
+  return <SessionModal websiteId={open.websiteId} sessionId={open.sessionId} onClose={() => setOpenSession(null)} />;
+}
+
+/**
+ * Opens the session in a dialog on top of the current page (events, realtime, …), so closing
+ * it returns to exactly where the user was. Ctrl/middle click still opens the sessions page.
+ * Needs a `SessionDialogHost` on the page.
+ */
 export function SessionLink({ websiteId, sessionId, children }: { websiteId: string; sessionId: string; children: ReactNode }) {
   const location = useLocation();
   const { shareId } = useParams();
   const shared = isShared();
   const { data: website } = useApi<Website>(shared ? `/websites/${websiteId}` : null);
-  if (shared) {
-    if (!shareId || !(website?.sharePages ?? DEFAULT_SHARE_PAGES).includes('sessions')) return <>{children}</>;
-    return <Link to={`/dashboard/${shareId}/${websiteId}/sessions/${sessionId}${location.search}`}>{children}</Link>;
-  }
-  return <Link to={`/websites/${websiteId}/sessions/${sessionId}${location.search}`}>{children}</Link>;
+  if (shared && (!shareId || !(website?.sharePages ?? DEFAULT_SHARE_PAGES).includes('sessions'))) return <>{children}</>;
+  const to = shared ? `/dashboard/${shareId}/${websiteId}/sessions/${sessionId}${location.search}` : `/websites/${websiteId}/sessions/${sessionId}${location.search}`;
+  return (
+    <Link
+      to={to}
+      onClick={e => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        setOpenSession({ websiteId, sessionId });
+      }}
+    >
+      {children}
+    </Link>
+  );
 }

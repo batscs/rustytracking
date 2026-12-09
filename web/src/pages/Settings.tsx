@@ -238,7 +238,8 @@ export function WebsitesSettings() {
       {!data && loading && <Loading />}
       {data && data.data.length === 0 && <Empty>{t('No websites yet.')}</Empty>}
       {data && data.data.length > 0 && (
-        <table className="table">
+        <div className="table-wrap">
+          <table className="table">
           <thead>
             <tr>
               <th>{t('Name')}</th>
@@ -264,6 +265,7 @@ export function WebsitesSettings() {
             ))}
           </tbody>
         </table>
+        </div>
       )}
       {adding && (
         <Modal onClose={() => setParams({})}>

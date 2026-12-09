@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Sankey, SankeyLink, SankeyNode } from '../components/Sankey';
 import { useParams } from 'react-router-dom';
 import { useApi } from '../api';
-import { Empty, Loading } from '../components/ui';
+import { Dropdown, Empty, Loading } from '../components/ui';
 import { formatLongNumber } from '../format';
 import { useDashboard } from '../hooks';
 import { t } from '../i18n';
@@ -16,6 +16,48 @@ type JourneyData = {
   links: SankeyLink[];
 };
 
+/** Sentinel for visits without an external referrer. */
+const DIRECT = 'direct';
+/** Entry page shown by default; "" means every entry page. */
+const DEFAULT_ENTRY = '/';
+
+function SourcePicker({ options, value, onChange }: { options: string[]; value: string[]; onChange: (v: string[]) => void }) {
+  const label = (s: string) => (s === DIRECT ? t('Direct') : s);
+  const toggle = (s: string) => onChange(value.includes(s) ? value.filter(v => v !== s) : [...value, s]);
+  const all = [DIRECT, ...options.filter(o => o !== DIRECT)];
+  for (const v of value) if (!all.includes(v)) all.push(v);
+  return (
+    <Dropdown
+      button={() => (
+        <button className="button journey-source-button">
+          <span className="journey-source-label">
+            {value.length === 0 ? t('All sources') : value.length === 1 ? label(value[0]) : t('{n} sources', { n: value.length })}
+          </span>{' '}
+          <span className="caret">▾</span>
+        </button>
+      )}
+    >
+      {() => (
+        <ul className="menu scroll journey-source-menu">
+          <li>
+            <button className={value.length === 0 ? 'selected' : ''} onClick={() => onChange([])}>
+              {t('All sources')}
+            </button>
+          </li>
+          {all.map((s, i) => (
+            <li key={s} className={i === 0 ? 'divider-before' : ''}>
+              <label className="journey-source-option">
+                <input type="checkbox" checked={value.includes(s)} onChange={() => toggle(s)} />
+                <span>{label(s)}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Dropdown>
+  );
+}
+
 export function Journeys() {
   const { websiteId = '' } = useParams();
   const { query } = useDashboard(websiteId);
@@ -25,6 +67,8 @@ export function Journeys() {
   const [mode, setMode] = useState<'all' | 'end' | 'start'>('all');
   const anchor = mode === 'start' ? 'start' : 'end';
   const [through, setThrough] = useState<string>('');
+  const [sources, setSources] = useState<string[]>([]);
+  const [entryPage, setEntryPage] = useState(DEFAULT_ENTRY);
   const contains = mode !== 'all' && value.trim() ? `${kind}:${value.trim()}` : '';
 
   const { data, loading } = useApi<JourneyData>(`/websites/${websiteId}/journeys`, {
@@ -33,7 +77,13 @@ export function Journeys() {
     contains,
     anchor: contains ? anchor : undefined,
     through: through || undefined,
+    sources: sources.length ? sources.join(',') : undefined,
+    entryPage: entryPage || undefined,
   });
+  const { data: referrers } = useApi<{ x: string }[]>(`/websites/${websiteId}/metrics`, { ...query, type: 'referrer', limit: 50 });
+  const { data: entries } = useApi<{ x: string }[]>(`/websites/${websiteId}/metrics`, { ...query, type: 'entry', limit: 50 });
+  const entryOptions = (entries ?? []).map(e => e.x).filter(Boolean);
+  if (entryPage && !entryOptions.includes(entryPage)) entryOptions.unshift(entryPage);
   const { data: events } = useApi<{ x: string }[]>(`/websites/${websiteId}/metrics`, { ...query, type: 'event', limit: 50 });
   const { data: pages } = useApi<{ x: string }[]>(`/websites/${websiteId}/metrics`, { ...query, type: 'path', limit: 50 });
 
@@ -87,6 +137,33 @@ export function Journeys() {
               <datalist id="journey-p">{pages?.map(p => <option key={p.x} value={p.x} />)}</datalist>
             </>
           )}
+        </div>
+        <div className="journey-query">
+          <span>{t('Source')}</span>
+          <SourcePicker
+            options={(referrers ?? []).map(r => r.x).filter(Boolean)}
+            value={sources}
+            onChange={v => {
+              setSources(v);
+              setThrough('');
+            }}
+          />
+          <span>{t('Entry page')}</span>
+          <select
+            className="journey-entry"
+            value={entryPage}
+            onChange={e => {
+              setEntryPage(e.target.value);
+              setThrough('');
+            }}
+          >
+            <option value="">{t('All entry pages')}</option>
+            {entryOptions.map(p => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
         </div>
         <p className="muted small">
           {t(

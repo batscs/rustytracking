@@ -3308,6 +3308,43 @@ code.block {
   margin: 4px 0 2px;
 }
 
+.journey-source-button {
+  max-width: 260px;
+}
+
+.journey-source-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.journey-source-menu {
+  min-width: 220px;
+}
+
+.journey-source-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.journey-source-option:hover {
+  background: var(--panel-2);
+}
+
+.journey-source-option input {
+  width: auto;
+  margin: 0;
+}
+
+.journey-query select.journey-entry {
+  max-width: 260px;
+}
+
 .journey-flow {
   display: grid;
   gap: 10px;
@@ -5474,4 +5511,35 @@ button.incident-summary-row:hover {
 
 .search-adblock-note {
   margin: 10px 0 0;
+}
+
+/* Mobile: the page must never scroll sideways. */
+@media (max-width: 860px) {
+  html,
+  body {
+    overflow-x: clip;
+    max-width: 100%;
+  }
+
+  /* Date picker wraps onto its own row when the filter buttons leave too little room. */
+  .header-controls .date-controls {
+    flex: 1 1 190px;
+  }
+
+  .date-controls .dropdown > div,
+  .date-controls .dropdown > div > .button.select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .date-controls .dropdown > div > .button.select {
+    overflow: hidden;
+  }
+
+  .journey-query select,
+  .journey-query input,
+  .journey-source-button {
+    max-width: 100%;
+    min-width: 0;
+  }
 }
