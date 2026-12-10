@@ -60,7 +60,17 @@ import { SearchSettings } from './pages/SearchSettings';
 import { Website, Websites } from './pages/Websites';
 
 /** Navigation for one website; `base` is /websites/:id or a share link. */
-export function WebsiteNav({ websiteId, base, shared }: { websiteId: string; base: string; shared?: boolean }) {
+export function WebsiteNav({
+  websiteId,
+  base,
+  shared,
+  hideSiteHeader,
+}: {
+  websiteId: string;
+  base: string;
+  shared?: boolean;
+  hideSiteHeader?: boolean;
+}) {
   const location = useLocation();
   const keep = location.search;
   const { data: website, reload } = useApi<Website>(`/websites/${websiteId}`);
@@ -73,10 +83,12 @@ export function WebsiteNav({ websiteId, base, shared }: { websiteId: string; bas
   const can = (page: string) => !shared || (website?.sharePages ?? DEFAULT_SHARE_PAGES).includes(page);
   return (
     <nav className="side-group">
-      <div className="side-site">
-        {website && <Favicon websiteId={websiteId} name={website.name} small />}
-        <span className="side-site-name">{website?.name ?? '…'}</span>
-      </div>
+      {!hideSiteHeader && (
+        <div className="side-site">
+          {website && <Favicon websiteId={websiteId} name={website.name} small />}
+          <span className="side-site-name">{website?.name ?? '…'}</span>
+        </div>
+      )}
       <div className="nav-section">{t('Visitors')}</div>
       <NavLink end to={`${base}${keep}`} className="nav-item">
         <IconOverview /> {t('Overview')}

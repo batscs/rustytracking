@@ -7,8 +7,14 @@ import { DEFAULT_SHARE_PAGES, SHARE_PAGES } from './Sharing';
 import type { Website } from './Websites';
 import { Brand } from '../components/Brand';
 import { IconClose, IconMenu } from '../components/Icons';
-import { Loading } from '../components/ui';
+import { Favicon, Loading } from '../components/ui';
 import { WebsiteLayout } from './WebsiteLayout';
+
+function letterFavicon(name: string): string {
+  const letter = (name.replace(/[^\p{L}\p{N}]/gu, '')[0] || '?').toUpperCase();
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1e1915"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#e8ddd4" font-family="system-ui,sans-serif" font-size="34" font-weight="600">${letter}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
 
 /** Public, read-only dashboard behind /dashboard/:shareId. */
 export function SharedShell() {
@@ -19,6 +25,43 @@ export function SharedShell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const surface = useSurfaceScroll();
   const branding = useBranding();
+  const { data: website } = useApi<Website>(resolved ? `/websites/${resolved.websiteId}` : null);
+
+  // When platform branding is hidden on shared dashboards, use the customer's website name and favicon in the browser tab.
+  useEffect(() => {
+    if (!branding?.hideOnShared) return;
+    const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    const touch = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+    if (!website || !resolved) {
+      if (failed) document.title = t('Dashboard');
+      return;
+    }
+    document.title = website.name;
+    const url = `/api/websites/${resolved.websiteId}/favicon`;
+    let live = true;
+    const img = new Image();
+    img.onload = () => {
+      if (!live) return;
+      if (icon) {
+        icon.removeAttribute('type');
+        icon.href = url;
+      }
+      if (touch) touch.href = url;
+    };
+    img.onerror = () => {
+      if (!live) return;
+      const fallback = letterFavicon(website.name);
+      if (icon) {
+        icon.type = 'image/svg+xml';
+        icon.href = fallback;
+      }
+      if (touch) touch.href = fallback;
+    };
+    img.src = url;
+    return () => {
+      live = false;
+    };
+  }, [branding?.hideOnShared, website, resolved, failed]);
 
   useEffect(() => setMenuOpen(false), [location.pathname]);
   useEffect(() => {
@@ -54,9 +97,11 @@ export function SharedShell() {
     return (
       <div className="login-page">
         <div className="login-card">
-          <div className="login-logo">
-            <Brand size={56} large />
-          </div>
+          {!branding?.hideOnShared && (
+            <div className="login-logo">
+              <Brand size={56} large />
+            </div>
+          )}
           <p className="muted" style={{ textAlign: 'center' }}>
             {t('This link is not valid anymore.')}
           </p>
@@ -76,13 +121,24 @@ export function SharedShell() {
         <button className="side-burger" onClick={() => setMenuOpen(o => !o)} aria-label={t('Menu')} aria-expanded={menuOpen}>
           {menuOpen ? <IconClose /> : <IconMenu />}
         </button>
-        {!branding?.hideOnShared && (
-          <div className="brand">
+        <div className="brand">
+          {!branding ? (
+            <span className="brand-placeholder" style={{ height: 28 }} />
+          ) : branding.hideOnShared ? (
+            website ? (
+              <>
+                <Favicon websiteId={websiteId} name={website.name} small />
+                <span className="brand-name">{website.name}</span>
+              </>
+            ) : (
+              <span className="brand-placeholder" style={{ height: 28 }} />
+            )
+          ) : (
             <Brand size={28} />
-          </div>
-        )}
+          )}
+        </div>
         <div className={`side-website${menuOpen ? ' open' : ''}`}>
-          <WebsiteNav websiteId={websiteId} base={base} shared />
+          <WebsiteNav websiteId={websiteId} base={base} shared hideSiteHeader={!!branding?.hideOnShared} />
         </div>
         <div className="side-bottom">
           <VisitorPrefs />

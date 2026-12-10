@@ -35,6 +35,7 @@ export default {
     'Google liefert Daten mit 2–3 Tagen Verzögerung; für diesen Zeitraum liegen noch keine Daten vor (verfügbar bis {d}).',
   'Google Search Console has not finished its first sync yet.':
     'Die erste Synchronisierung der Google Search Console ist noch nicht abgeschlossen.',
+  'Created on {date}.': 'Erstellt am {date}.',
   'Created on {date} with {app}.': 'Erstellt am {date} mit {app}.',
   '{n} visitors.': '{n} Besucher.',
   '{n} visitors, about as many as in the comparison period.': '{n} Besucher, etwa so viele wie im Vergleichszeitraum.',

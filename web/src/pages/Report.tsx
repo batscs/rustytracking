@@ -3,7 +3,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { useApi, useBranding } from '../api';
 import { Brand } from '../components/Brand';
 import { ComparisonChart } from '../components/charts';
-import { Empty, ErrorMessage, Loading } from '../components/ui';
+import { Empty, ErrorMessage, Favicon, Loading } from '../components/ui';
 import { TIMEZONE } from '../dates';
 import { MetricLabel, channelLabel, formatNumber, formatShortTime } from '../format';
 import { useDashboard } from '../hooks';
@@ -314,7 +314,7 @@ function CompareTable({ type, rows, label, metric }: { type: string; rows: ListR
 
 /** Per-website report comparing two periods; printable as PDF. */
 export function Report() {
-  const { websiteId = '' } = useParams();
+  const { websiteId = '', shareId } = useParams();
   const { filters, botsParam } = useDashboard(websiteId);
   const [params, setParams] = useSearchParams();
   const preset = params.get('period') || 'lastMonth';
@@ -351,6 +351,7 @@ export function Report() {
     reportQuery,
   );
   const brand = useBranding();
+  const hideBrand = Boolean(shareId && brand?.hideOnShared);
   const shown = data && data.website.id === websiteId ? data : undefined;
 
   const fileName = shown ? `${t('Report')} ${shown.website.name} ${periods.from} – ${periods.to}` : t('Report');
@@ -453,7 +454,7 @@ export function Report() {
         <article className={`report-doc${loading ? ' loading' : ''}`}>
           <header className="report-head">
             <div className="report-brand">
-              <Brand size={30} />
+              {hideBrand ? <Favicon websiteId={shown.website.id} name={shown.website.name} /> : <Brand size={30} />}
             </div>
             <div>
               <h1 className="report-title">{t('Report for {name}', { name: shown.website.name })}</h1>
@@ -680,10 +681,12 @@ export function Report() {
           )}
 
           <footer className="report-foot muted">
-            {t('Created on {date} with {app}.', {
-              date: fmtDay(day(new Date())),
-              app: brand?.name || 'rustytracking',
-            })}
+            {hideBrand
+              ? t('Created on {date}.', { date: fmtDay(day(new Date())) })
+              : t('Created on {date} with {app}.', {
+                  date: fmtDay(day(new Date())),
+                  app: brand?.name || 'rustytracking',
+                })}
           </footer>
         </article>
       )}
