@@ -32,7 +32,10 @@ export default {
   'Invalid website id': 'Ungültige Website-ID',
   'A website with this id already exists': 'Eine Website mit dieser ID existiert bereits',
   'Use 3–64 letters, digits, - or _ for the link': 'Verwenden Sie für den Link 3–64 Buchstaben, Ziffern, - oder _',
+  'This link name is reserved for the demo dashboard': 'Dieser Linkname ist für das Demo-Dashboard reserviert',
   'This link is already used by another website': 'Dieser Link wird bereits von einer anderen Website verwendet',
+  'Please enter a Bing Webmaster API key.': 'Bitte geben Sie einen Bing-Webmaster-API-Schlüssel ein.',
+  'Enter a valid Bing site URL (http:// or https://)': 'Geben Sie eine gültige Bing-Website-URL ein (http:// oder https://)',
 
   // Goals (src/api/goals.rs)
   'A website can have at most 50 goals': 'Eine Website kann höchstens 50 Ziele haben',

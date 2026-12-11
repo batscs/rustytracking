@@ -65,23 +65,24 @@ fn to_utc_string(dt: DateTime<Utc>) -> String {
     dt.format("%a, %d %b %Y %H:%M:%S GMT").to_string()
 }
 
-/// Session salt following Umami's SALT_ROTATION semantics (default: monthly).
+/// Session salt following Umami's SALT_ROTATION semantics (default: weekly).
 pub fn session_salt(rotation: Option<&str>, created_at: DateTime<Utc>) -> String {
     let start = |dt: DateTime<Utc>| to_utc_string(dt);
     let day = Utc
         .with_ymd_and_hms(created_at.year(), created_at.month(), created_at.day(), 0, 0, 0)
         .single()
         .unwrap_or(created_at);
+    let week_start = || {
+        let back = created_at.weekday().num_days_from_sunday() as i64;
+        hash(&[&start(day - chrono::Duration::days(back))])
+    };
     match rotation.map(|r| r.trim().to_ascii_lowercase()) {
-        None => hash(&[&start(Utc.with_ymd_and_hms(created_at.year(), created_at.month(), 1, 0, 0, 0).unwrap())]),
-        Some(r) if r.is_empty() || r == "month" || r == "monthly" => {
+        None => week_start(),
+        Some(r) if r.is_empty() || r == "week" || r == "weekly" => week_start(),
+        Some(r) if r == "month" || r == "monthly" => {
             hash(&[&start(Utc.with_ymd_and_hms(created_at.year(), created_at.month(), 1, 0, 0, 0).unwrap())])
         }
         Some(r) if r == "day" || r == "daily" => hash(&[&start(day)]),
-        Some(r) if r == "week" || r == "weekly" => {
-            let back = created_at.weekday().num_days_from_sunday() as i64;
-            hash(&[&start(day - chrono::Duration::days(back))])
-        }
         Some(_) => hash(&[rotation.unwrap_or_default()]),
     }
 }

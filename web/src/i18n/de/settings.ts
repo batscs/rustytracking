@@ -146,6 +146,9 @@ export default {
   'Platform default: {value}': 'Plattform-Standard: {value}',
   'URL to check': 'Zu prüfende URL',
   Uptime: 'Verfügbarkeit',
+  'SSL valid': 'SSL gültig',
+  'SSL invalid': 'SSL ungültig',
+  'Checked {time}': 'Geprüft am {time}',
   'Request the URL regularly, record response time and outages':
     'Ruft die URL regelmäßig ab und erfasst Antwortzeit und Ausfälle',
   'Alerts are sent when the site fails two checks in a row, and again when it is back.':

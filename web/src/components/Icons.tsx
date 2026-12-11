@@ -154,3 +154,14 @@ export const IconShield = () => (
     <path d="m9 12.2 2.1 2.1 4.1-4.2" />
   </Svg>
 );
+export const IconLock = () => (
+  <Svg size={14}>
+    <rect x="5" y="11" width="14" height="9.5" rx="2" />
+    <path d="M8 11V7.5a4 4 0 0 1 8 0V11" />
+  </Svg>
+);
+export const IconBing = () => (
+  <Svg>
+    <path d="M6 3v14.2l4.2 3.3L18 15.8v-4.2l-5.6-2.4 1.9 4.5-4.3 2.5V5.4L6 3Z" />
+  </Svg>
+);

@@ -17,9 +17,11 @@ export type Website = {
   uptimeOn?: boolean;
   speedOn?: boolean;
   searchOn?: boolean;
+  bingOn?: boolean;
   shareViewedAt?: string | null;
   shareViews?: number;
   sharePages?: string[] | null;
+  shareSessionPrivacy?: boolean;
   shareTheme?: string | null;
   shareLang?: string | null;
   botFilter?: 'strict' | 'balanced' | 'off';

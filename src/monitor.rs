@@ -177,8 +177,8 @@ pub fn spawn(state: AppState) {
                     tokio::spawn(async move {
                         let _permit = slots.acquire_owned().await;
                         let url = m.url.clone();
-                        let (status, ms) = tokio::task::spawn_blocking(move || check_url(&url)).await.unwrap_or((0, 0));
-                        record_uptime(&st, &sites, &m, status, ms).await;
+                        let (status, ms, ssl_valid) = tokio::task::spawn_blocking(move || check_url(&url)).await.unwrap_or((0, 0, None));
+                        record_uptime(&st, &sites, &m, status, ms, ssl_valid).await;
                     });
                 }
                 if start_speed {
@@ -263,8 +263,9 @@ async fn last_runs(state: &AppState, website: i64) -> (Option<i64>, Option<i64>,
         .unwrap_or((None, None, None))
 }
 
-/// GET the URL without reading the body. Returns (HTTP status or 0 on network error, ms).
-fn check_url(url: &str) -> (u16, i64) {
+/// GET the URL without reading the body. Returns (HTTP status or 0 on network error, ms, ssl_valid).
+fn check_url(url: &str) -> (u16, i64, Option<bool>) {
+    let is_https = url.to_ascii_lowercase().starts_with("https://");
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(UPTIME_TIMEOUT))
         .http_status_as_error(false)
@@ -273,11 +274,12 @@ fn check_url(url: &str) -> (u16, i64) {
         .build()
         .into();
     let started = std::time::Instant::now();
-    let status = match agent.get(url).call() {
-        Ok(resp) => resp.status().as_u16(),
-        Err(_) => 0,
+    let (status, ssl_valid) = match agent.get(url).call() {
+        Ok(resp) => (resp.status().as_u16(), if is_https { Some(true) } else { None }),
+        Err(ureq::Error::Tls(_)) => (0, if is_https { Some(false) } else { None }),
+        Err(_) => (0, None),
     };
-    (status, started.elapsed().as_millis() as i64)
+    (status, started.elapsed().as_millis() as i64, ssl_valid)
 }
 
 fn status_ok(status: u16) -> bool {
@@ -288,10 +290,11 @@ fn describe(status: u16) -> String {
     if status == 0 { "No response (timeout or connection error)".into() } else { format!("HTTP {status}") }
 }
 
-async fn record_uptime(state: &AppState, sites: &Arc<Mutex<HashMap<i64, SiteState>>>, m: &Monitor, status: u16, ms: i64) {
+async fn record_uptime(state: &AppState, sites: &Arc<Mutex<HashMap<i64, SiteState>>>, m: &Monitor, status: u16, ms: i64, ssl_valid: Option<bool>) {
     let now = now_ms();
     let ok = status_ok(status);
     let website = m.website;
+    let is_https = m.url.to_ascii_lowercase().starts_with("https://");
     let res = state
         .db
         .run(move |conn| {
@@ -305,6 +308,17 @@ async fn record_uptime(state: &AppState, sites: &Arc<Mutex<HashMap<i64, SiteStat
                    ms_sum = ms_sum + excluded.ms_sum, ms_max = max(ms_max, excluded.ms_max)",
                 rusqlite::params![website, now / 3_600_000 * 3_600_000, if ok { 0 } else { 1 }, ms],
             )?;
+            if !is_https {
+                conn.execute(
+                    "UPDATE monitor SET ssl_valid = NULL, ssl_checked_at = NULL WHERE website_id = ?1",
+                    rusqlite::params![website],
+                )?;
+            } else if let Some(valid) = ssl_valid {
+                conn.execute(
+                    "UPDATE monitor SET ssl_valid = ?2, ssl_checked_at = ?3 WHERE website_id = ?1",
+                    rusqlite::params![website, i64::from(valid), now],
+                )?;
+            }
             Ok(())
         })
         .await;

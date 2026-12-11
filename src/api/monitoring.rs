@@ -270,20 +270,27 @@ pub async fn uptime(State(state): State<AppState>, user: AuthUser, Path(id): Pat
             let down = conn.query_row("SELECT EXISTS (SELECT 1 FROM incident WHERE website_id = ?1 AND ended_at IS NULL AND manual = 0)", [wid], |r| r.get::<_, bool>(0))?;
             let defaults = mon::load_defaults(conn)?;
             let cfg = conn
-                .query_row("SELECT uptime_on, url, uptime_interval, custom_uptime FROM monitor WHERE website_id = ?1", [wid], |r| {
+                .query_row("SELECT uptime_on, url, uptime_interval, custom_uptime, ssl_valid, ssl_checked_at FROM monitor WHERE website_id = ?1", [wid], |r| {
                     let custom = r.get::<_, i64>(3)? != 0;
                     let interval = if custom {
                         r.get::<_, i64>(2)?.clamp(mon::MIN_UPTIME_INTERVAL, mon::MAX_UPTIME_INTERVAL)
                     } else {
                         defaults.uptime_interval
                     };
-                    Ok((r.get::<_, i64>(0)? != 0, r.get::<_, String>(1)?, interval))
+                    let ssl = r.get::<_, Option<i64>>(4)?.map(|v| {
+                        json!({
+                            "valid": v != 0,
+                            "checkedAt": r.get::<_, Option<i64>>(5).ok().flatten().map(iso),
+                        })
+                    });
+                    Ok((r.get::<_, i64>(0)? != 0, r.get::<_, String>(1)?, interval, ssl))
                 })
                 .optional()?;
             Ok(json!({
                 "enabled": cfg.as_ref().is_some_and(|c| c.0),
                 "url": cfg.as_ref().map(|c| c.1.clone()),
                 "interval": cfg.as_ref().map(|c| c.2),
+                "ssl": cfg.as_ref().and_then(|c| c.3.clone()),
                 "down": down,
                 "checks": checks,
                 "failures": failures,

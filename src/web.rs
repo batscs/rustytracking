@@ -112,6 +112,23 @@ pub async fn static_handler(State(state): State<AppState>, uri: Uri) -> Response
         }
     }
     if let Some(share_id) = shared_share_id(path) {
+        if share_id.eq_ignore_ascii_case("demo") {
+            if let Some(file) = Assets::get("index.html")
+                && let Ok(html) = std::str::from_utf8(file.data.as_ref())
+            {
+                let body = html
+                    .replace(r#"<link rel="manifest" href="/manifest.webmanifest" />"#, "")
+                    .replace("<title>rustytracking</title>", "<title>Nordlicht Kaffee – Demo</title>");
+                return (
+                    [
+                        (header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8")),
+                        (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
+                    ],
+                    body,
+                )
+                    .into_response();
+            }
+        }
         let share_id = share_id.to_string();
         let hidden_site = state
             .db

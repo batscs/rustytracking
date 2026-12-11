@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { canEdit, post, useApi } from '../api';
+import { IconLock } from '../components/Icons';
 import { MetricsBar } from '../components/metrics';
 import { Empty, Loading, Tabs } from '../components/ui';
 import { useDashboard } from '../hooks';
@@ -51,6 +52,7 @@ type UptimeData = {
   enabled: boolean;
   url: string | null;
   interval: number | null;
+  ssl?: { valid: boolean; checkedAt: string | null } | null;
   down: boolean;
   checks: number;
   failures: number;
@@ -153,6 +155,19 @@ export function Uptime() {
         <span className={`status-pill ${!data.enabled ? 'paused' : data.down ? 'down' : 'up'}`}>
           <span className="dot" /> {!data.enabled ? t('Paused') : data.down ? t('Down') : t('Up')}
         </span>
+        {data.ssl && (
+          <span
+            className={`ssl-badge ${data.ssl.valid ? 'valid' : 'invalid'}`}
+            title={
+              data.ssl.checkedAt
+                ? t('Checked {time}', { time: new Date(data.ssl.checkedAt).toLocaleString(locale()) })
+                : undefined
+            }
+          >
+            <IconLock />
+            {data.ssl.valid ? t('SSL valid') : t('SSL invalid')}
+          </span>
+        )}
         {data.url && (
           <span className="muted">
             {data.url} · {t('checked every {interval}', { interval: fmtDuration((data.interval ?? 60) * 1000) })}

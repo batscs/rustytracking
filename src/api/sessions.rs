@@ -15,14 +15,31 @@ use crate::state::AppState;
 
 type Q = Query<HashMap<String, String>>;
 
-fn search_clause(search: &Option<String>, params: &mut Vec<SqlValue>) -> String {
+fn is_privacy(user: &AuthUser, w: &crate::state::WebsiteInfo) -> bool {
+    user.share.is_some() && w.share_session_privacy
+}
+
+/// Rounds a timestamp down to a 6-hour UTC bucket so shared privacy views never expose exact clock times.
+fn coarse_iso(ms: i64) -> String {
+    const SIX_HOURS_MS: i64 = 6 * 3_600_000;
+    iso(ms.div_euclid(SIX_HOURS_MS) * SIX_HOURS_MS)
+}
+
+fn search_clause(search: &Option<String>, privacy: bool, params: &mut Vec<SqlValue>) -> String {
     match search {
         Some(s) => {
             let like = format!("%{s}%");
-            for _ in 0..6 {
-                params.push(SqlValue::Text(like.clone()));
+            if privacy {
+                for _ in 0..3 {
+                    params.push(SqlValue::Text(like.clone()));
+                }
+                " AND (s.city LIKE ? OR s.device LIKE ? OR s.country LIKE ?)".into()
+            } else {
+                for _ in 0..6 {
+                    params.push(SqlValue::Text(like.clone()));
+                }
+                " AND (s.distinct_id LIKE ? OR s.city LIKE ? OR s.browser LIKE ? OR s.os LIKE ? OR s.device LIKE ? OR s.country LIKE ?)".into()
             }
-            " AND (s.distinct_id LIKE ? OR s.city LIKE ? OR s.browser LIKE ? OR s.os LIKE ? OR s.device LIKE ? OR s.country LIKE ?)".into()
         }
         None => String::new(),
     }
@@ -32,12 +49,13 @@ pub async fn list(State(state): State<AppState>, user: AuthUser, Path(id): Path<
     let website = website_for(&state, &user, &id)?;
     let f = Filters::parse(&q, Some(&website), false)?;
     let wid = website.id;
+    let privacy = is_privacy(&user, &website);
     let out = state
         .db
         .run(move |conn| {
             let mut params = Vec::new();
             let from = f.from_where(wid, true, "", &mut params);
-            let search = search_clause(&f.search, &mut params);
+            let search = search_clause(&f.search, privacy, &mut params);
             let count: i64 = conn.query_row(
                 &format!("SELECT count(DISTINCT e.session_id) {from}{search}"),
                 params_from_iter(params.iter()),
@@ -55,21 +73,24 @@ pub async fn list(State(state): State<AppState>, user: AuthUser, Path(id): Path<
             let mut stmt = conn.prepare(&sql)?;
             let data = stmt
                 .query_map(params_from_iter(params.iter()), |r| {
+                    let first_ms: i64 = r.get(10)?;
+                    let last_ms: i64 = r.get(11)?;
+                    let fmt_ts = if privacy { coarse_iso } else { iso };
                     Ok(json!({
                         "id": r.get::<_, String>(0)?,
                         "websiteId": website.uuid,
-                        "browser": r.get::<_, Option<String>>(1)?,
-                        "os": r.get::<_, Option<String>>(2)?,
+                        "browser": if privacy { None } else { r.get::<_, Option<String>>(1)? },
+                        "os": if privacy { None } else { r.get::<_, Option<String>>(2)? },
                         "device": r.get::<_, Option<String>>(3)?,
-                        "screen": r.get::<_, Option<String>>(4)?,
-                        "language": r.get::<_, Option<String>>(5)?,
+                        "screen": if privacy { None } else { r.get::<_, Option<String>>(4)? },
+                        "language": if privacy { None } else { r.get::<_, Option<String>>(5)? },
                         "country": r.get::<_, Option<String>>(6)?,
                         "region": r.get::<_, Option<String>>(7)?,
                         "city": r.get::<_, Option<String>>(8)?,
-                        "distinctId": r.get::<_, Option<String>>(9)?,
-                        "firstAt": iso(r.get(10)?),
-                        "lastAt": iso(r.get(11)?),
-                        "createdAt": iso(r.get(11)?),
+                        "distinctId": if privacy { None } else { r.get::<_, Option<String>>(9)? },
+                        "firstAt": fmt_ts(first_ms),
+                        "lastAt": fmt_ts(last_ms),
+                        "createdAt": fmt_ts(last_ms),
                         "visits": r.get::<_, i64>(12)?,
                         "views": r.get::<_, i64>(13)?,
                         "events": r.get::<_, i64>(14)?,
@@ -77,7 +98,7 @@ pub async fn list(State(state): State<AppState>, user: AuthUser, Path(id): Path<
                     }))
                 })?
                 .collect::<Result<Vec<_>, _>>()?;
-            Ok(json!({ "data": data, "count": count, "page": f.page, "pageSize": f.page_size }))
+            Ok(json!({ "data": data, "count": count, "page": f.page, "pageSize": f.page_size, "privacy": privacy }))
         })
         .await?;
     Ok(Json(out))
@@ -164,10 +185,12 @@ pub async fn delete(State(state): State<AppState>, user: AuthUser, Path((id, sid
 pub async fn detail(State(state): State<AppState>, user: AuthUser, Path((id, sid)): Path<(String, String)>) -> ApiResult<Json<Value>> {
     let website = website_for(&state, &user, &id)?;
     let wid = website.id;
+    let privacy = is_privacy(&user, &website);
     let out = state
         .db
         .run(move |conn| {
             let row = session_row_id(conn, wid, &sid)?;
+            let fmt_ts = if privacy { coarse_iso } else { iso };
             let base = conn.query_row(
                 "SELECT session_id, distinct_id, browser, os, device, screen, language, country, region, city, created_at
                  FROM session WHERE id = ?1",
@@ -176,16 +199,16 @@ pub async fn detail(State(state): State<AppState>, user: AuthUser, Path((id, sid
                     Ok(json!({
                         "id": r.get::<_, String>(0)?,
                         "websiteId": website.uuid,
-                        "distinctId": r.get::<_, Option<String>>(1)?,
-                        "browser": r.get::<_, Option<String>>(2)?,
-                        "os": r.get::<_, Option<String>>(3)?,
+                        "distinctId": if privacy { None } else { r.get::<_, Option<String>>(1)? },
+                        "browser": if privacy { None } else { r.get::<_, Option<String>>(2)? },
+                        "os": if privacy { None } else { r.get::<_, Option<String>>(3)? },
                         "device": r.get::<_, Option<String>>(4)?,
-                        "screen": r.get::<_, Option<String>>(5)?,
-                        "language": r.get::<_, Option<String>>(6)?,
+                        "screen": if privacy { None } else { r.get::<_, Option<String>>(5)? },
+                        "language": if privacy { None } else { r.get::<_, Option<String>>(6)? },
                         "country": r.get::<_, Option<String>>(7)?,
                         "region": r.get::<_, Option<String>>(8)?,
                         "city": r.get::<_, Option<String>>(9)?,
-                        "createdAt": iso(r.get(10)?),
+                        "createdAt": fmt_ts(r.get(10)?),
                     }))
                 },
             )?;
@@ -215,9 +238,10 @@ pub async fn detail(State(state): State<AppState>, user: AuthUser, Path((id, sid
             out["views"] = json!(views);
             out["events"] = json!(events);
             out["totaltime"] = json!(totaltime);
-            out["firstAt"] = json!(first.map(iso));
-            out["lastAt"] = json!(last.map(iso));
+            out["firstAt"] = json!(first.map(fmt_ts));
+            out["lastAt"] = json!(last.map(fmt_ts));
             out["referrerDomain"] = json!(referrer);
+            out["privacy"] = json!(privacy);
             Ok(out)
         })
         .await?;
@@ -233,10 +257,12 @@ pub async fn activity(
     let website = website_for(&state, &user, &id)?;
     let f = Filters::parse(&q, Some(&website), false)?;
     let wid = website.id;
+    let privacy = is_privacy(&user, &website);
     let out = state
         .db
         .run(move |conn| {
             let row = session_row_id(conn, wid, &sid)?;
+            let fmt_ts = if privacy { coarse_iso } else { iso };
             let mut stmt = conn.prepare(
                 "SELECT e.created_at, e.url_path, e.url_query, e.referrer_domain, e.id, e.event_type, e.event_name, e.visit_id,
                         e.hostname, e.page_title, EXISTS (SELECT 1 FROM event_data d WHERE d.event_id = e.id)
@@ -246,7 +272,7 @@ pub async fn activity(
             let data = stmt
                 .query_map(params![row, f.start, f.end], |r| {
                     Ok(json!({
-                        "createdAt": iso(r.get(0)?),
+                        "createdAt": fmt_ts(r.get(0)?),
                         "urlPath": r.get::<_, String>(1)?,
                         "urlQuery": r.get::<_, Option<String>>(2)?,
                         "referrerDomain": r.get::<_, Option<String>>(3)?,
@@ -268,6 +294,9 @@ pub async fn activity(
 
 pub async fn properties(State(state): State<AppState>, user: AuthUser, Path((id, sid)): Path<(String, String)>) -> ApiResult<Json<Value>> {
     let website = website_for(&state, &user, &id)?;
+    if is_privacy(&user, &website) {
+        return Ok(Json(json!([])));
+    }
     let wid = website.id;
     let out = state
         .db

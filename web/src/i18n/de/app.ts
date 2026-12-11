@@ -30,6 +30,9 @@ export default {
 
   // Public dashboard
   'This link is not valid anymore.': 'Dieser Link ist nicht mehr gültig.',
+  Demo: 'Demo',
+  'Interactive sample dashboard with fictional data — explore all reports freely.':
+    'Interaktives Beispiel-Dashboard mit fiktiven Daten – alle Berichte können frei erkundet werden.',
   'Switch to the light theme': 'Zum hellen Design wechseln',
   'Switch to the dark theme': 'Zum dunklen Design wechseln',
   Light: 'Hell',
@@ -74,8 +77,28 @@ export default {
   '{n} of {total} pages': '{n} von {total} Seiten',
   'Public link is on': 'Öffentlicher Link ist aktiv',
   'Public link is off': 'Öffentlicher Link ist deaktiviert',
-  'A public link opens a read-only dashboard of one website without a login. Under “Configure” you choose the link name and which pages the visitor sees. Settings are never shown; visitor sessions, reports and Google Search data are off by default. “Last opened” only counts people who are not logged in here; reloads within 30 minutes count as one visit.':
-    'Ein öffentlicher Link öffnet ohne Anmeldung ein schreibgeschütztes Dashboard einer Website. Unter „Konfigurieren“ legen Sie den Linknamen fest und welche Seiten Besucher sehen. Einstellungen werden nie angezeigt; Sitzungen, Berichte und Google-Suchdaten sind standardmäßig deaktiviert. „Zuletzt geöffnet“ zählt nur Personen, die hier nicht angemeldet sind; erneutes Laden innerhalb von 30 Minuten zählt als ein Besuch.',
+  'A public link opens a read-only dashboard of one website without a login. Under “Configure” you choose the link name and which pages the visitor sees. Settings are never shown; visitor sessions, reports and search engine data are off by default. “Last opened” only counts people who are not logged in here; reloads within 30 minutes count as one visit.':
+    'Ein öffentlicher Link öffnet ohne Anmeldung ein schreibgeschütztes Dashboard einer Website. Unter „Konfigurieren“ legen Sie den Linknamen fest und welche Seiten Besucher sehen. Einstellungen werden nie angezeigt; Sitzungen, Berichte und Suchmaschinen-Daten sind standardmäßig deaktiviert. „Zuletzt geöffnet“ zählt nur Personen, die hier nicht angemeldet sind; erneutes Laden innerhalb von 30 Minuten zählt als ein Besuch.',
+  'Shared dashboards': 'Freigegebene Dashboards',
+  '{n} selected': '{n} ausgewählt',
+  'Configure selected': 'Ausgewählte konfigurieren',
+  Clear: 'Auswahl aufheben',
+  'Select all': 'Alle auswählen',
+  'Select {name}': '{name} auswählen',
+  'Configure {n} websites': '{n} Websites konfigurieren',
+  'Apply to {n} websites': 'Auf {n} Websites anwenden',
+  'Saving…': 'Wird gespeichert …',
+  'No websites are shared yet. Enable a public link below to share a dashboard.':
+    'Noch keine Website freigegeben. Aktivieren Sie unten einen öffentlichen Link, um ein Dashboard zu teilen.',
+  'Sessions privacy': 'Datenschutz für Sitzungen',
+  'Privacy mode for sessions (coarsen times, hide browser/OS/ID)':
+    'Datenschutzmodus für Sitzungen (Uhrzeiten vergröbern, Browser/OS/ID ausblenden)',
+  'Shows only coarse time-of-day instead of exact timestamps and hides browser, OS, screen, language and ID. City and region stay visible.':
+    'Zeigt nur grobe Tageszeiten statt genauer Uhrzeiten und blendet Browser, Betriebssystem, Bildschirm, Sprache und ID aus. Stadt und Region bleiben sichtbar.',
+  Night: 'Nacht',
+  Morning: 'Morgen',
+  Afternoon: 'Nachmittag',
+  Evening: 'Abend',
   'No websites yet.': 'Noch keine Websites.',
 
   // Websites list

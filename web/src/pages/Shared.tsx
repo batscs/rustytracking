@@ -145,6 +145,12 @@ export function SharedShell() {
         </div>
       </aside>
       <main className="surface" ref={surface}>
+        {shareId === 'demo' && (
+          <div className="demo-banner">
+            <span className="demo-pill">{t('Demo')}</span>
+            <span>{t('Interactive sample dashboard with fictional data — explore all reports freely.')}</span>
+          </div>
+        )}
         <SharedPage websiteId={websiteId} base={base} />
       </main>
     </div>
@@ -163,6 +169,7 @@ function SharedPage({ websiteId, base }: { websiteId: string; base: string }) {
     (!(w.sharePages ?? DEFAULT_SHARE_PAGES).includes(page) ||
       (page === 'uptime' && !w.uptimeOn) ||
       (page === 'performance' && !w.speedOn) ||
+      (page === 'bing' && !w.bingOn) ||
       ((page === 'search' || page === 'seo') && !w.searchOn));
   if (hidden) return <Navigate to={`${base}${search}`} replace />;
   return <WebsiteLayout />;

@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 
 use crate::error::AppError;
 
-const SCHEMA_VERSION: i64 = 14;
+const SCHEMA_VERSION: i64 = 15;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS user (
@@ -375,6 +375,68 @@ const SCHEMA_V14: &str = r#"
 ALTER TABLE website ADD COLUMN custom_bot_filter INTEGER NOT NULL DEFAULT 0;
 "#;
 
+/// v15: monitor SSL status, share session privacy mode, and Bing Webmaster Tools tables.
+const SCHEMA_V15: &str = r#"
+ALTER TABLE monitor ADD COLUMN ssl_valid INTEGER;
+ALTER TABLE monitor ADD COLUMN ssl_checked_at INTEGER;
+ALTER TABLE website ADD COLUMN share_session_privacy INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS bing_site (
+  website_id INTEGER PRIMARY KEY,
+  site_url TEXT NOT NULL,
+  synced_at INTEGER,
+  data_until TEXT,
+  error TEXT
+);
+CREATE TABLE IF NOT EXISTS bing_daily (
+  website_id INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  clicks REAL NOT NULL,
+  impressions REAL NOT NULL,
+  PRIMARY KEY (website_id, date)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS bing_query (
+  website_id INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  query TEXT NOT NULL,
+  clicks REAL NOT NULL,
+  impressions REAL NOT NULL,
+  click_pos REAL NOT NULL,
+  imp_pos REAL NOT NULL,
+  PRIMARY KEY (website_id, date, query)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS bing_page (
+  website_id INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  page TEXT NOT NULL,
+  clicks REAL NOT NULL,
+  impressions REAL NOT NULL,
+  click_pos REAL NOT NULL,
+  imp_pos REAL NOT NULL,
+  PRIMARY KEY (website_id, date, page)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS bing_crawl (
+  website_id INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  crawled_pages INTEGER NOT NULL DEFAULT 0,
+  crawl_errors INTEGER NOT NULL DEFAULT 0,
+  in_index INTEGER NOT NULL DEFAULT 0,
+  in_links INTEGER NOT NULL DEFAULT 0,
+  blocked_by_robots INTEGER NOT NULL DEFAULT 0,
+  code_2xx INTEGER NOT NULL DEFAULT 0,
+  code_3xx INTEGER NOT NULL DEFAULT 0,
+  code_4xx INTEGER NOT NULL DEFAULT 0,
+  code_5xx INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (website_id, date)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS bing_backlink (
+  website_id INTEGER NOT NULL,
+  domain TEXT NOT NULL,
+  count INTEGER NOT NULL,
+  PRIMARY KEY (website_id, domain)
+) WITHOUT ROWID;
+"#;
+
 /// Live collection already drops them; Umami stored them, so imported data has them.
 pub const CLEAR_SELF_REFERRERS: &str = r#"
 UPDATE website_event SET referrer_domain = NULL
@@ -433,6 +495,9 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     }
     if version < 14 {
         conn.execute_batch(SCHEMA_V14)?;
+    }
+    if version < 15 {
+        conn.execute_batch(SCHEMA_V15)?;
     }
     if version < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;

@@ -1,5 +1,6 @@
 pub mod analytics;
 pub mod auth;
+pub mod bing;
 pub mod email;
 pub mod events;
 pub mod filters;
@@ -96,6 +97,11 @@ pub fn router() -> Router<AppState> {
         .route("/api/settings/search", get(search::get_settings).post(search::set_settings))
         .route("/api/settings/search/websites/{id}", post(search::set_site))
         .route("/api/settings/search/sync", post(search::sync_now))
+        // Bing Webmaster Tools
+        .route("/api/websites/{id}/bing", get(bing::website_report))
+        .route("/api/settings/bing", get(bing::get_settings).post(bing::set_settings))
+        .route("/api/settings/bing/websites/{id}", post(bing::set_site))
+        .route("/api/settings/bing/sync", post(bing::sync_now))
         // sessions
         .route("/api/websites/{id}/sessions", get(sessions::list))
         .route("/api/websites/{id}/sessions/stats", get(sessions::stats))

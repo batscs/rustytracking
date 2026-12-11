@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
 import { SortHeader, compareBy, useSort } from '../components/Sort';
 import { post, useApi } from '../api';
-import { Empty, Favicon, Loading } from '../components/ui';
+import { Empty, Favicon, Loading, Modal } from '../components/ui';
 import { timeAgo } from '../dates';
 import { LANGS, locale, t } from '../i18n';
 import type { Website } from './Websites';
@@ -16,13 +16,14 @@ export const SHARE_PAGES: [string, string][] = [
   ['reports', 'Reports'],
   ['uptime', 'Uptime'],
   ['performance', 'Performance'],
-  ['search', 'Search traffic'],
+  ['search', 'Google Search'],
+  ['bing', 'Bing Search'],
   ['seo', 'SEO improvements'],
 ];
 
 /** Pages shown when no list is stored. Sessions, search data, SEO to-dos and reports are opt-in. */
 export const DEFAULT_SHARE_PAGES = SHARE_PAGES.map(([k]) => k).filter(
-  k => k !== 'sessions' && k !== 'search' && k !== 'seo' && k !== 'reports',
+  k => k !== 'sessions' && k !== 'search' && k !== 'bing' && k !== 'seo' && k !== 'reports',
 );
 
 function shareUrl(shareId: string) {
@@ -31,118 +32,197 @@ function shareUrl(shareId: string) {
 
 const NAME_RE = /^[A-Za-z0-9_-]{3,64}$/;
 
-function ShareConfig({ w, onChange }: { w: Website; onChange: () => void }) {
-  const [name, setName] = useState(w.shareId ?? '');
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const pages = w.sharePages ?? DEFAULT_SHARE_PAGES;
-
-  const save = async (body: Record<string, unknown>, ok: string) => {
-    setMsg(null);
-    try {
-      await post(`/websites/${w.id}`, body);
-      setMsg({ ok: true, text: ok });
-      onChange();
-    } catch (err) {
-      setMsg({ ok: false, text: t((err as Error).message) });
-    }
-  };
-  const toggle = (page: string, on: boolean) => {
-    const next = SHARE_PAGES.map(([k]) => k).filter(k => (k === page ? on : pages.includes(k)));
-    // The default selection is stored as "all", so pages added later show up too.
-    const isDefault = next.length === DEFAULT_SHARE_PAGES.length && DEFAULT_SHARE_PAGES.every(k => next.includes(k));
-    save({ sharePages: isDefault ? null : next }, t('Saved.'));
-  };
-  const rename = () => {
-    if (name === w.shareId) return;
-    if (!confirm(t('Change the link? The old link stops working.'))) return;
-    save({ shareId: name }, t('Link changed.'));
-  };
-  const monitoringOff = (page: string) =>
-    (page === 'uptime' && !w.uptimeOn) || (page === 'performance' && !w.speedOn) || ((page === 'search' || page === 'seo') && !w.searchOn);
-
+function monitoringOff(w: Website, page: string) {
   return (
-    <div className="share-config">
-      <div className="share-config-block">
-        <div className="share-config-title">{t('Link')}</div>
-        <form
-          className="share-name"
-          onSubmit={e => {
-            e.preventDefault();
-            rename();
-          }}
-        >
-          <span className="share-prefix">{location.origin}/dashboard/</span>
-          <input value={name} onChange={e => setName(e.target.value.trim())} spellCheck={false} />
-          <button className="button small primary" type="submit" disabled={name === w.shareId || !NAME_RE.test(name)}>
-            {t('Save')}
-          </button>
-        </form>
-        <p className="muted small">{t('Letters, digits, - and _ (3–64). Changing the link makes the old one stop working.')}</p>
-      </div>
-      <div className="share-config-block">
-        <div className="share-config-title">{t('Pages the visitor can see')}</div>
-        <div className="share-pages">
-          <label className="share-page">
-            <input type="checkbox" checked disabled /> {t('Overview')}
-          </label>
-          {SHARE_PAGES.map(([k, label]) => (
-            <label
-              key={k}
-              className="share-page"
-              title={
-                !monitoringOff(k)
-                  ? undefined
-                  : k === 'search' || k === 'seo'
-                    ? t('This website is not connected to Google Search Console, so the page is hidden anyway')
-                    : t('Monitoring is off for this website, so the page is hidden anyway')
-              }
-            >
-              <input type="checkbox" checked={pages.includes(k)} onChange={e => toggle(k, e.target.checked)} /> {t(label)}
-              {monitoringOff(k) && <span className="muted small"> {k === 'search' || k === 'seo' ? t('(not connected)') : t('(monitoring off)')}</span>}
-            </label>
-          ))}
-        </div>
-        <p className="muted small">{t('Hidden pages are also blocked for the link on the server, not just left out of the menu.')}</p>
-      </div>
-      <div className="share-config-block">
-        <div className="share-config-title">{t('Defaults for visitors')}</div>
-        <div className="share-defaults">
-          <label>
-            {t('Theme')}
-            <select value={w.shareTheme ?? 'dark'} onChange={e => save({ shareTheme: e.target.value }, t('Saved.'))}>
-              <option value="dark">{t('Dark')}</option>
-              <option value="light">{t('Light')}</option>
-            </select>
-          </label>
-          <label>
-            {t('Language')}
-            <select value={w.shareLang ?? ''} onChange={e => save({ shareLang: e.target.value || null }, t('Saved.'))}>
-              <option value="">{t('Visitor’s browser')}</option>
-              {LANGS.map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <p className="muted small">{t('Visitors can switch both on the dashboard; their choice is remembered in their browser.')}</p>
-      </div>
-      {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
-    </div>
+    (page === 'uptime' && !w.uptimeOn) ||
+    (page === 'performance' && !w.speedOn) ||
+    (page === 'bing' && !w.bingOn) ||
+    ((page === 'search' || page === 'seo') && !w.searchOn)
   );
 }
 
-function ShareRow({ w, onChange }: { w: Website; onChange: () => void }) {
+function offHint(page: string) {
+  if (page === 'search' || page === 'seo') return t('This website is not connected to Google Search Console, so the page is hidden anyway');
+  if (page === 'bing') return t('This website is not connected to Bing Webmaster Tools, so the page is hidden anyway');
+  return t('Monitoring is off for this website, so the page is hidden anyway');
+}
+
+function ShareConfigModal({
+  targets,
+  onClose,
+  onSaved,
+}: {
+  targets: Website[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const single = targets.length === 1 ? targets[0] : null;
+  const first = targets[0];
+  const [name, setName] = useState(single?.shareId ?? '');
+  const [pages, setPages] = useState<string[]>(() => first.sharePages ?? DEFAULT_SHARE_PAGES);
+  const [privacy, setPrivacy] = useState<boolean>(() => !!first.shareSessionPrivacy);
+  const [theme, setTheme] = useState<string>(() => first.shareTheme ?? 'dark');
+  const [lang, setLang] = useState<string>(() => first.shareLang ?? '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const togglePage = (page: string, on: boolean) => {
+    setPages(prev => SHARE_PAGES.map(([k]) => k).filter(k => (k === page ? on : prev.includes(k))));
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setErr('');
+    if (single && name !== single.shareId) {
+      if (!NAME_RE.test(name) || name.toLowerCase() === 'demo') {
+        setErr(t('Use 3–64 letters, digits, - or _ for the link'));
+        return;
+      }
+      if (!confirm(t('Change the link? The old link stops working.'))) return;
+    }
+    const isDefault = pages.length === DEFAULT_SHARE_PAGES.length && DEFAULT_SHARE_PAGES.every(k => pages.includes(k));
+    const commonBody: Record<string, unknown> = {
+      sharePages: isDefault ? null : pages,
+      shareSessionPrivacy: privacy,
+      shareTheme: theme,
+      shareLang: lang || null,
+    };
+    setBusy(true);
+    try {
+      for (const w of targets) {
+        const body = single && name !== single.shareId ? { ...commonBody, shareId: name } : commonBody;
+        await post(`/websites/${w.id}`, body);
+      }
+      onSaved();
+      onClose();
+    } catch (error) {
+      setErr(t((error as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal onClose={onClose}>
+      <form className="share-modal-form" onSubmit={submit}>
+        <div className="share-modal-head">
+          {single ? (
+            <div className="share-site">
+              <Favicon websiteId={single.id} name={single.name} small />
+              <div>
+                <h2>{single.name}</h2>
+                <div className="muted small">{single.domain}</div>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <h2>{t('Configure {n} websites', { n: targets.length })}</h2>
+              <p className="muted small">{targets.map(w => w.name).join(', ')}</p>
+            </div>
+          )}
+        </div>
+
+        {single && (
+          <div className="share-config-block">
+            <div className="share-config-title">{t('Link')}</div>
+            <div className="share-name">
+              <span className="share-prefix">{location.origin}/dashboard/</span>
+              <input value={name} onChange={e => setName(e.target.value.trim())} spellCheck={false} />
+            </div>
+            <p className="muted small">{t('Letters, digits, - and _ (3–64). Changing the link makes the old one stop working.')}</p>
+          </div>
+        )}
+
+        <div className="share-config-block">
+          <div className="share-config-title">{t('Pages the visitor can see')}</div>
+          <div className="share-pages-vertical">
+            <label className="share-page">
+              <input type="checkbox" checked disabled /> {t('Overview')}
+            </label>
+            {SHARE_PAGES.map(([k, label]) => {
+              const off = single ? monitoringOff(single, k) : false;
+              return (
+                <label key={k} className="share-page" title={off ? offHint(k) : undefined}>
+                  <input type="checkbox" checked={pages.includes(k)} onChange={e => togglePage(k, e.target.checked)} />
+                  <span>{t(label)}</span>
+                  {off && <span className="muted small">{k === 'search' || k === 'seo' || k === 'bing' ? t('(not connected)') : t('(monitoring off)')}</span>}
+                </label>
+              );
+            })}
+          </div>
+          <p className="muted small">{t('Hidden pages are also blocked for the link on the server, not just left out of the menu.')}</p>
+        </div>
+
+        <div className="share-config-block">
+          <div className="share-config-title">{t('Sessions privacy')}</div>
+          <label className="share-page">
+            <input type="checkbox" checked={privacy} onChange={e => setPrivacy(e.target.checked)} />
+            <span>{t('Privacy mode for sessions (coarsen times, hide browser/OS/ID)')}</span>
+          </label>
+          <p className="muted small">
+            {t('Shows only coarse time-of-day instead of exact timestamps and hides browser, OS, screen, language and ID. City and region stay visible.')}
+          </p>
+        </div>
+
+        <div className="share-config-block">
+          <div className="share-config-title">{t('Defaults for visitors')}</div>
+          <div className="share-defaults">
+            <label>
+              {t('Theme')}
+              <select value={theme} onChange={e => setTheme(e.target.value)}>
+                <option value="dark">{t('Dark')}</option>
+                <option value="light">{t('Light')}</option>
+              </select>
+            </label>
+            <label>
+              {t('Language')}
+              <select value={lang} onChange={e => setLang(e.target.value)}>
+                <option value="">{t('Visitor’s browser')}</option>
+                {LANGS.map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <p className="muted small">{t('Visitors can switch both on the dashboard; their choice is remembered in their browser.')}</p>
+        </div>
+
+        {err && <div className="error-message">{err}</div>}
+        <div className="modal-actions">
+          <button type="button" className="button" onClick={onClose} disabled={busy}>
+            {t('Cancel')}
+          </button>
+          <button type="submit" className="button primary" disabled={busy || (!!single && (!NAME_RE.test(name) || name.toLowerCase() === 'demo'))}>
+            {busy ? t('Saving…') : single ? t('Save') : t('Apply to {n} websites', { n: targets.length })}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ShareRow({
+  w,
+  selected,
+  onSelect,
+  onConfigure,
+  onChange,
+}: {
+  w: Website;
+  selected?: boolean;
+  onSelect?: (on: boolean) => void;
+  onConfigure?: () => void;
+  onChange: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [open, setOpen] = useState(false);
   const update = async (shareId: boolean) => {
     if (!shareId && !confirm(t('Turn off the public link for {name}? People with the link lose access.', { name: w.name }))) return;
     setBusy(true);
     try {
       await post(`/websites/${w.id}`, { shareId });
-      if (!shareId) setOpen(false);
       onChange();
     } finally {
       setBusy(false);
@@ -165,8 +245,17 @@ function ShareRow({ w, onChange }: { w: Website; onChange: () => void }) {
   const shown = (w.sharePages ?? DEFAULT_SHARE_PAGES).length + 1;
 
   return (
-    <div className="share-item">
-      <div className="share-row">
+    <div className={`share-item${selected ? ' selected' : ''}`}>
+      <div className={`share-row${onSelect ? ' with-check' : ''}`}>
+        {onSelect && (
+          <input
+            type="checkbox"
+            className="share-select-check"
+            checked={!!selected}
+            onChange={e => onSelect(e.target.checked)}
+            aria-label={t('Select {name}', { name: w.name })}
+          />
+        )}
         <div className="share-site">
           <Favicon websiteId={w.id} name={w.name} small />
           <div>
@@ -184,7 +273,7 @@ function ShareRow({ w, onChange }: { w: Website; onChange: () => void }) {
               <a className="button small" href={shareUrl(w.shareId)} target="_blank" rel="noreferrer">
                 {t('Open')}
               </a>
-              <button className={`button small${open ? ' active' : ''}`} onClick={() => setOpen(!open)}>
+              <button className="button small" onClick={onConfigure}>
                 {t('Configure')}
               </button>
               <button className="button small" onClick={regenerate} disabled={busy} title={t('Create a new random link; the old one stops working')}>
@@ -217,7 +306,6 @@ function ShareRow({ w, onChange }: { w: Website; onChange: () => void }) {
           <span className="slider" />
         </label>
       </div>
-      {open && w.shareId && <ShareConfig key={w.shareId} w={w} onChange={onChange} />}
     </div>
   );
 }
@@ -228,18 +316,33 @@ type ShareSortKey = (typeof SHARE_SORT_KEYS)[number];
 export function Sharing() {
   const { data, reload } = useApi<{ data: Website[] }>('/websites', { pageSize: 500 });
   const { sort, toggle } = useSort<ShareSortKey>('rt.sort.sharing', { key: 'name', dir: 'asc' }, SHARE_SORT_KEYS);
-  const list = useMemo(
-    () =>
-      [...(data?.data ?? [])].sort(
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [modalTargets, setModalTargets] = useState<Website[] | null>(null);
+
+  const { sharedList, unsharedList } = useMemo(() => {
+    const all = data?.data ?? [];
+    const shared = all
+      .filter(w => !!w.shareId)
+      .sort(
         (a, b) =>
           (sort.key === 'name'
             ? compareBy(a.name, b.name, sort.dir)
-            : // Sites that are not shared or never opened go last either way.
-              compareBy(a.shareId ? a.shareViewedAt : null, b.shareId ? b.shareViewedAt : null, sort.dir)) ||
-          a.name.localeCompare(b.name),
-      ),
-    [data, sort],
+            : compareBy(a.shareViewedAt, b.shareViewedAt, sort.dir)) || a.name.localeCompare(b.name),
+      );
+    const unshared = all.filter(w => !w.shareId).sort((a, b) => compareBy(a.name, b.name, 'asc'));
+    return { sharedList: shared, unsharedList: unshared };
+  }, [data, sort]);
+
+  const selectedShared = useMemo(
+    () => sharedList.filter(w => selectedIds.includes(w.id)),
+    [sharedList, selectedIds],
   );
+  const allSharedSelected = sharedList.length > 0 && selectedShared.length === sharedList.length;
+
+  const toggleOne = (id: string, on: boolean) => {
+    setSelectedIds(prev => (on ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter(x => x !== id)));
+  };
+
   return (
     <div className="page sharing">
       <div className="page-header">
@@ -247,23 +350,89 @@ export function Sharing() {
       </div>
       <p className="muted page-intro">
         {t(
-          'A public link opens a read-only dashboard of one website without a login. Under “Configure” you choose the link name and which pages the visitor sees. Settings are never shown; visitor sessions, reports and Google Search data are off by default. “Last opened” only counts people who are not logged in here; reloads within 30 minutes count as one visit.',
+          'A public link opens a read-only dashboard of one website without a login. Under “Configure” you choose the link name and which pages the visitor sees. Settings are never shown; visitor sessions, reports and search engine data are off by default. “Last opened” only counts people who are not logged in here; reloads within 30 minutes count as one visit.',
         )}
       </p>
       {!data && <Loading />}
       {data && data.data.length === 0 && <Empty>{t('No websites yet.')}</Empty>}
+
       {data && data.data.length > 0 && (
-        <div className="share-list">
-          <div className="share-row share-head">
-            <SortHeader label={t('Website')} k="name" sort={sort} onSort={toggle} />
-            <span />
-            <SortHeader label={t('Last opened')} k="opened" sort={sort} onSort={toggle} numeric />
-            <span />
-          </div>
-          {list.map(w => (
-            <ShareRow key={w.id} w={w} onChange={reload} />
-          ))}
-        </div>
+        <>
+          <section className="share-section">
+            <div className="share-section-head">
+              <h2>
+                {t('Shared dashboards')} <span className="muted small">({sharedList.length})</span>
+              </h2>
+              {selectedShared.length > 0 && (
+                <div className="share-bulk-bar">
+                  <span className="small">{t('{n} selected', { n: selectedShared.length })}</span>
+                  <button className="button small primary" onClick={() => setModalTargets(selectedShared)}>
+                    {t('Configure selected')}
+                  </button>
+                  <button className="button small" onClick={() => setSelectedIds([])}>
+                    {t('Clear')}
+                  </button>
+                </div>
+              )}
+            </div>
+            {sharedList.length === 0 ? (
+              <Empty>{t('No websites are shared yet. Enable a public link below to share a dashboard.')}</Empty>
+            ) : (
+              <div className="share-list">
+                <div className="share-row share-head with-check">
+                  <input
+                    type="checkbox"
+                    className="share-select-check"
+                    checked={allSharedSelected}
+                    onChange={e => setSelectedIds(e.target.checked ? sharedList.map(w => w.id) : [])}
+                    aria-label={t('Select all')}
+                  />
+                  <SortHeader label={t('Website')} k="name" sort={sort} onSort={toggle} />
+                  <span />
+                  <SortHeader label={t('Last opened')} k="opened" sort={sort} onSort={toggle} numeric />
+                  <span />
+                </div>
+                {sharedList.map(w => (
+                  <ShareRow
+                    key={w.id}
+                    w={w}
+                    selected={selectedIds.includes(w.id)}
+                    onSelect={on => toggleOne(w.id, on)}
+                    onConfigure={() => setModalTargets([w])}
+                    onChange={() => {
+                      reload();
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          {unsharedList.length > 0 && (
+            <section className="share-section share-section-unshared">
+              <div className="share-section-head">
+                <h2>
+                  {t('Not shared')} <span className="muted small">({unsharedList.length})</span>
+                </h2>
+              </div>
+              <div className="share-list">
+                {unsharedList.map(w => (
+                  <ShareRow key={w.id} w={w} onChange={reload} />
+                ))}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
+      {modalTargets && (
+        <ShareConfigModal
+          targets={modalTargets}
+          onClose={() => setModalTargets(null)}
+          onSaved={() => {
+            reload();
+          }}
+        />
       )}
     </div>
   );

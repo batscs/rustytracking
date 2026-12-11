@@ -39,6 +39,22 @@ type SessionRow = {
   events: number;
 };
 
+/** Formats a coarse UTC-bucket ISO timestamp as date + broad time of day (for privacy mode). */
+function formatCoarseTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const h = d.getUTCHours();
+  const part = h < 6 ? t('Night') : h < 12 ? t('Morning') : h < 18 ? t('Afternoon') : t('Evening');
+  return `${d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' })} · ${part}`;
+}
+
+function coarseDayPart(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const h = d.getUTCHours();
+  return h < 6 ? t('Night') : h < 12 ? t('Morning') : h < 18 ? t('Afternoon') : t('Evening');
+}
+
 export function Sessions() {
   const { websiteId = '', sessionId, shareId } = useParams();
   const sessionsBase = shareId ? `/dashboard/${shareId}/${websiteId}/sessions` : `/websites/${websiteId}/sessions`;
@@ -59,7 +75,7 @@ export function Sessions() {
   }, [search]);
 
   const { data: stats, reload: reloadStats } = useApi(`/websites/${websiteId}/sessions/stats`, query);
-  const { data, loading, error, reload } = useApi<{ data: SessionRow[]; count: number; pageSize: number }>(
+  const { data, loading, error, reload } = useApi<{ data: SessionRow[]; count: number; pageSize: number; privacy?: boolean }>(
     `/websites/${websiteId}/sessions`,
     { ...query, page, pageSize: 25, search: debounced },
   );
@@ -111,7 +127,7 @@ export function Sessions() {
                       <td>
                         <span className="session-cell">
                           <Avatar seed={s.id} size={28} />
-                          <span className="mono small">{s.distinctId || s.id.slice(0, 8)}</span>
+                          <span className="mono small">{(!data.privacy && s.distinctId) || s.id.slice(0, 8)}</span>
                         </span>
                       </td>
                       <td className="num">{formatNumber(s.visits)}</td>
@@ -125,12 +141,12 @@ export function Sessions() {
                       </td>
                       <td>
                         <span className="env-icons">
-                          <img src={`/images/browser/${s.browser || 'unknown'}.png`} alt="" title={browserLabel(s.browser)} />
-                          <img src={`/images/os/${osIcon(s.os || 'unknown')}.png`} alt="" title={osLabel(s.os)} />
+                          {!data.privacy && <img src={`/images/browser/${s.browser || 'unknown'}.png`} alt="" title={browserLabel(s.browser)} />}
+                          {!data.privacy && <img src={`/images/os/${osIcon(s.os || 'unknown')}.png`} alt="" title={osLabel(s.os)} />}
                           <img src={`/images/device/${s.device || 'unknown'}.png`} alt="" title={deviceLabel(s.device)} />
                         </span>
                       </td>
-                      <td className="muted nowrap">{timeAgo(s.lastAt)}</td>
+                      <td className="muted nowrap">{data.privacy ? formatCoarseTime(s.lastAt) : timeAgo(s.lastAt)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -203,7 +219,7 @@ function EventDataView({ websiteId, eventId }: { websiteId: string; eventId: str
   );
 }
 
-function ActivityList({ websiteId, sessionId }: { websiteId: string; sessionId: string }) {
+function ActivityList({ websiteId, sessionId, privacy }: { websiteId: string; sessionId: string; privacy?: boolean }) {
   // Fixed once per mount; a fresh Date.now() on every render would refetch endlessly.
   const [endAt] = useState(() => Date.now());
   const { data, loading } = useApi<Activity[]>(`/websites/${websiteId}/sessions/${sessionId}/activity`, {
@@ -231,7 +247,7 @@ function ActivityList({ websiteId, sessionId }: { websiteId: string; sessionId: 
             {newVisit && !showDay && <div className="activity-visit-sep" />}
             <div className="activity-row">
               <span className={`activity-dot ${a.eventType === 2 ? 'event' : ''}`} />
-              <span className="activity-time">{d.toLocaleTimeString(locale())}</span>
+              <span className="activity-time">{privacy ? coarseDayPart(a.createdAt) : d.toLocaleTimeString(locale())}</span>
               {a.eventType === 2 ? (
                 <span>
                   <span className="muted">{t('Triggered event')}</span> <b>{a.eventName}</b>
@@ -341,28 +357,41 @@ export function SessionModal({
             </div>
           </div>
           <div className="session-info">
-            <Info label={t('Distinct ID')} value={s.distinctId || '—'} />
-            <Info label={t('Last seen')} value={s.lastAt ? timeAgo(s.lastAt) : '—'} title={s.lastAt} />
-            <Info label={t('First seen')} value={s.firstAt ? timeAgo(s.firstAt) : '—'} title={s.firstAt} />
+            {!s.privacy && <Info label={t('Distinct ID')} value={s.distinctId || '—'} />}
+            <Info label={t('Last seen')} value={s.lastAt ? (s.privacy ? formatCoarseTime(s.lastAt) : timeAgo(s.lastAt)) : '—'} title={s.privacy ? undefined : s.lastAt} />
+            <Info label={t('First seen')} value={s.firstAt ? (s.privacy ? formatCoarseTime(s.firstAt) : timeAgo(s.firstAt)) : '—'} title={s.privacy ? undefined : s.firstAt} />
             <Info label={t('Country')} value={<span className="metric-label"><Flag code={s.country} />{s.country ? countryName(s.country) : '—'}</span>} />
             <Info label={t('Region')} value={s.region ? regionName(s.region) : '—'} />
             <Info label={t('City')} value={s.city || '—'} />
-            <Info label={t('Browser')} value={<span className="metric-label"><img className="metric-icon" src={`/images/browser/${s.browser || 'unknown'}.png`} alt="" />{browserLabel(s.browser)}</span>} />
-            <Info label={t('OS')} value={<span className="metric-label"><img className="metric-icon" src={`/images/os/${osIcon(s.os || 'unknown')}.png`} alt="" />{osLabel(s.os)}</span>} />
+            {!s.privacy && (
+              <Info label={t('Browser')} value={<span className="metric-label"><img className="metric-icon" src={`/images/browser/${s.browser || 'unknown'}.png`} alt="" />{browserLabel(s.browser)}</span>} />
+            )}
+            {!s.privacy && (
+              <Info label={t('OS')} value={<span className="metric-label"><img className="metric-icon" src={`/images/os/${osIcon(s.os || 'unknown')}.png`} alt="" />{osLabel(s.os)}</span>} />
+            )}
             <Info label={t('Device')} value={<span className="metric-label"><img className="metric-icon" src={`/images/device/${s.device || 'unknown'}.png`} alt="" />{deviceLabel(s.device)}</span>} />
-            <Info label={t('Screen')} value={s.screen || '—'} />
-            <Info label={t('Language')} value={s.language ? languageName(s.language) : '—'} />
+            {!s.privacy && <Info label={t('Screen')} value={s.screen || '—'} />}
+            {!s.privacy && <Info label={t('Language')} value={s.language ? languageName(s.language) : '—'} />}
             <Info label={t('Referrer')} value={s.referrerDomain || t('Direct')} />
           </div>
-          <Tabs
-            tabs={[
-              { id: 'activity', label: t('Activity') },
-              { id: 'properties', label: t('Properties') },
-            ]}
-            value={tab}
-            onChange={setTab}
-          />
-          {tab === 'activity' ? <ActivityList websiteId={websiteId} sessionId={sessionId} /> : <Properties websiteId={websiteId} sessionId={sessionId} />}
+          {s.privacy ? (
+            <>
+              <h3 className="panel-title" style={{ marginTop: 14 }}>{t('Activity')}</h3>
+              <ActivityList websiteId={websiteId} sessionId={sessionId} privacy />
+            </>
+          ) : (
+            <>
+              <Tabs
+                tabs={[
+                  { id: 'activity', label: t('Activity') },
+                  { id: 'properties', label: t('Properties') },
+                ]}
+                value={tab}
+                onChange={setTab}
+              />
+              {tab === 'activity' ? <ActivityList websiteId={websiteId} sessionId={sessionId} /> : <Properties websiteId={websiteId} sessionId={sessionId} />}
+            </>
+          )}
         </div>
       )}
     </Modal>

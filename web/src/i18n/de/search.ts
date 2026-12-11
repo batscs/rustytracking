@@ -1,6 +1,10 @@
 // Google Search Console: search page, overview and settings.
 export default {
+  'Search engines': 'Suchmaschinen',
   'Google Search': 'Google-Suche',
+  'Google Search Console': 'Google Search Console',
+  'Bing Search': 'Bing-Suche',
+  'Bing Webmaster Tools': 'Bing Webmaster Tools',
   'Search traffic': 'Suchverkehr',
   'SEO improvements': 'SEO-Potenziale',
   Google: 'Google',
@@ -223,4 +227,46 @@ export default {
   'A search term or page is required': 'Ein Suchbegriff oder eine Seite ist erforderlich',
   'Invalid date': 'Ungültiges Datum',
   'Unknown Search Console property': 'Unbekannte Search-Console-Property',
+
+  // Bing Webmaster Tools
+  Backlinks: 'Backlinks',
+  'Crawl & Index': 'Crawl & Index',
+  'Referring domain': 'Verweisende Domain',
+  'Inbound links': 'Eingehende Links',
+  'Visitors from Bing': 'Besucher über Bing',
+  'Pages in index': 'Seiten im Index',
+  'Crawled pages': 'Gecrawlte Seiten',
+  'Crawl errors': 'Crawl-Fehler',
+  'Blocked by robots.txt': 'Durch robots.txt blockiert',
+  'Backlink counts and referring domains reported by Bing Webmaster Tools.':
+    'Von Bing Webmaster Tools gemeldete Backlink-Anzahl und verweisende Domains.',
+  'No crawl statistics available yet.': 'Noch keine Crawl-Statistiken verfügbar.',
+  'This website is not connected to Bing Webmaster Tools yet.':
+    'Diese Website ist noch nicht mit den Bing Webmaster Tools verbunden.',
+  'Once connected you see Bing search queries, top pages, crawl statistics and referring backlinks.':
+    'Danach sehen Sie Bing-Suchanfragen, Top-Seiten, Crawl-Statistiken und verweisende Backlinks.',
+  'Set up Bing Webmaster Tools': 'Bing Webmaster Tools einrichten',
+  'Bing data until {date}': 'Bing-Daten bis {date}',
+  'The first sync with Bing is running. This usually takes only a moment.':
+    'Der erste Abgleich mit Bing läuft. Das dauert meist nur einen Moment.',
+  'Clicks and impressions from Bing search': 'Klicks und Impressionen aus der Bing-Suche',
+  'This website is not connected to Bing Webmaster Tools, so the page is hidden anyway':
+    'Diese Website ist nicht mit den Bing Webmaster Tools verbunden, die Seite bleibt also ohnehin verborgen',
+  'rustytracking copies your Bing Webmaster Tools numbers every night: search terms, clicks, pages, crawl statistics and referring backlinks. It only reads; nothing is changed at Bing.':
+    'rustytracking kopiert jede Nacht die Zahlen aus den Bing Webmaster Tools: Suchbegriffe, Klicks, Seiten, Crawl-Statistiken und verweisende Backlinks. Es wird nur gelesen, bei Bing wird nichts verändert.',
+  '1. Bing Webmaster API key': '1. Bing-Webmaster-API-Schlüssel',
+  'API key saved': 'API-Schlüssel gespeichert',
+  'Sign in to Bing Webmaster Tools and verify your websites.':
+    'Melden Sie sich bei den Bing Webmaster Tools an und bestätigen Sie Ihre Websites.',
+  'Open Settings → API Access → Generate API Key and paste it below.':
+    'Öffnen Sie Einstellungen → API-Zugriff → API-Schlüssel generieren und fügen Sie ihn unten ein.',
+  'Bing Webmaster API key': 'Bing-Webmaster-API-Schlüssel',
+  '2. Connect websites': '2. Websites verbinden',
+  'No verified website found in this Bing Webmaster account.':
+    'Keine bestätigte Website in diesem Bing-Webmaster-Konto gefunden.',
+  '1 website found in Bing.': '1 Website in Bing gefunden.',
+  '{n} websites found in Bing.': '{n} Websites in Bing gefunden.',
+  'Bing Webmaster site': 'Bing-Webmaster-Website',
+  'Switch the Bing site? The copied Bing data of this website is deleted and fetched again.':
+    'Bing-Website wechseln? Die kopierten Bing-Daten dieser Website werden gelöscht und neu geholt.',
 };

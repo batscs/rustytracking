@@ -1,4 +1,5 @@
 mod api;
+mod bing;
 mod config;
 mod crypto;
 mod db;
@@ -104,6 +105,7 @@ async fn main() {
         import_status: Mutex::new(import::ImportStatus { state: "idle".into(), ..Default::default() }),
         monitor: Default::default(),
         search: Default::default(),
+        bing: Default::default(),
         login_guard: Default::default(),
     });
     state.reload_websites().await.expect("load websites");
@@ -131,6 +133,8 @@ async fn main() {
     monitor::spawn(state.clone());
     // Google Search Console sync (only does something once a key is stored).
     search::spawn(state.clone());
+    // Bing Webmaster Tools sync (only does something once an API key is stored).
+    bing::spawn(state.clone());
 
     // Optional data retention, checked every 6 hours.
     if let Some(days) = config.retention_days {

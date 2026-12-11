@@ -3,6 +3,7 @@ import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useMatch, 
 import { User, canEdit, get, getStoredUser, getToken, makeAppIcon, post, refreshBranding, setAuth, useApi, useBranding } from './api';
 import { Brand } from './components/Brand';
 import {
+  IconBing,
   IconChevron,
   IconClose,
   IconMenu,
@@ -42,6 +43,7 @@ import { Overview } from './pages/Overview';
 import { Realtime } from './pages/Realtime';
 import { Report } from './pages/Report';
 import { SearchOverview, SearchReport, SeoImprovements } from './pages/Search';
+import { BingReport } from './pages/Bing';
 import { Sessions } from './pages/Sessions';
 import {
   AlertsSettings,
@@ -123,12 +125,18 @@ export function WebsiteNav({
           <IconReport /> {t('Reports')}
         </NavLink>
       )}
-      {(website?.searchOn ? can('search') || can('seo') : !shared && canEdit()) && (
+      {((website?.searchOn ? can('search') || can('seo') : !shared && canEdit()) ||
+        (website?.bingOn ? can('bing') : !shared && canEdit())) && (
         <>
-          <div className="nav-section">{t('Google Search')}</div>
+          <div className="nav-section">{t('Search engines')}</div>
           {(website?.searchOn ? can('search') : !shared && canEdit()) && (
             <NavLink to={`${base}/search${keep}`} className="nav-item">
-              <IconSearch /> {t('Search traffic')}
+              <IconSearch /> {t('Google Search')}
+            </NavLink>
+          )}
+          {(website?.bingOn ? can('bing') : !shared && canEdit()) && (
+            <NavLink to={`${base}/bing${keep}`} className="nav-item">
+              <IconBing /> {t('Bing Search')}
             </NavLink>
           )}
           {(website?.searchOn ? can('seo') : !shared && canEdit()) && (
@@ -394,6 +402,7 @@ export function App() {
         <Route path="uptime" element={<Uptime />} />
         <Route path="performance" element={<Performance />} />
         <Route path="search" element={<SearchReport />} />
+        <Route path="bing" element={<BingReport />} />
         <Route path="seo" element={<SeoImprovements />} />
       </Route>
       <Route element={<Shell />}>
@@ -424,6 +433,7 @@ export function App() {
           <Route path="realtime" element={<Realtime />} />
           <Route path="reports" element={<Report />} />
           <Route path="search" element={<SearchReport />} />
+          <Route path="bing" element={<BingReport />} />
           <Route path="seo" element={<SeoImprovements />} />
         </Route>
         <Route path="/settings" element={<SettingsLayout />}>

@@ -50,6 +50,8 @@ pub struct WebsiteInfo {
     pub share_id: Option<String>,
     /// Pages a share link may open besides the overview; None = all.
     pub share_pages: Option<Vec<String>>,
+    /// Privacy mode for shared sessions (coarsens timestamps, hides browser/OS/screen/language/id).
+    pub share_session_privacy: bool,
     /// Default bot filter mode (`strict`, `balanced` or `off`).
     pub bot_filter: BotFilter,
     /// Discovered via "discover website IDs" mode and not yet approved.
@@ -59,8 +61,8 @@ pub struct WebsiteInfo {
 }
 
 /// Pages of a website dashboard that can be hidden from a share link (overview always shows).
-/// `sessions`, `search`, `seo` and `reports` are opt-in: a link without an explicit page list does not show them.
-pub const SHARE_PAGES: [&str; 10] = [
+/// `sessions`, `search`, `bing`, `seo` and `reports` are opt-in: a link without an explicit page list does not show them.
+pub const SHARE_PAGES: [&str; 11] = [
     "events",
     "conversions",
     "journeys",
@@ -70,6 +72,7 @@ pub const SHARE_PAGES: [&str; 10] = [
     "uptime",
     "performance",
     "search",
+    "bing",
     "seo",
 ];
 
@@ -81,7 +84,7 @@ impl WebsiteInfo {
     /// Whether a share link of this website may open `page`.
     pub fn shares_page(&self, page: &str) -> bool {
         match &self.share_pages {
-            None => page != "sessions" && page != "search" && page != "seo" && page != "reports",
+            None => page != "sessions" && page != "search" && page != "bing" && page != "seo" && page != "reports",
             Some(p) => p.iter().any(|x| x == page),
         }
     }
@@ -132,6 +135,7 @@ pub struct AppStateInner {
     pub import_status: Mutex<crate::import::ImportStatus>,
     pub monitor: crate::monitor::MonitorControl,
     pub search: crate::search::SearchControl,
+    pub bing: crate::bing::BingControl,
     pub login_guard: crate::login_guard::LoginGuard,
 }
 
@@ -156,7 +160,7 @@ impl AppStateInner {
             .run(|conn| {
                 let default_bf = crate::api::settings::load_default_bot_filter(conn)?;
                 let mut stmt = conn.prepare(
-                    "SELECT id, website_id, user_id, allowed_domains, reset_at, pending, share_id, share_pages, bot_filter, custom_bot_filter FROM website WHERE deleted_at IS NULL",
+                    "SELECT id, website_id, user_id, allowed_domains, reset_at, pending, share_id, share_pages, bot_filter, custom_bot_filter, share_session_privacy FROM website WHERE deleted_at IS NULL",
                 )?;
                 let rows = stmt
                     .query_map([], |r| {
@@ -177,6 +181,7 @@ impl AppStateInner {
                             pending: r.get::<_, i64>(5)? != 0,
                             share_id: r.get(6)?,
                             share_pages: r.get::<_, Option<String>>(7)?.map(|s| parse_share_pages(&s)),
+                            share_session_privacy: r.get::<_, i64>(10)? != 0,
                             bot_filter,
                             viewers: Vec::new(),
                         })

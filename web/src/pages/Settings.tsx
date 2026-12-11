@@ -37,7 +37,7 @@ export function SettingsLayout() {
                 {t('Monitoring')}
               </NavLink>
               <NavLink to="/settings/search" className="nav-item">
-                {t('Google Search')}
+                {t('Search engines')}
               </NavLink>
               <NavLink to="/settings/alerts" className="nav-item">
                 {t('Alerts')}

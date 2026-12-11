@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { handleDemoApi, isDemoRequest } from './demo';
 
 const TOKEN_KEY = 'rt.token';
 const USER_KEY = 'rt.user';
@@ -67,6 +68,9 @@ export function buildQuery(params?: Params) {
 }
 
 export async function api<T = any>(method: string, path: string, body?: unknown, params?: Params): Promise<T> {
+  if (method === 'GET' && isDemoRequest(path, shareToken)) {
+    return handleDemoApi(path, params) as T;
+  }
   const headers: Record<string, string> = { Accept: 'application/json' };
   const token = getToken();
   if (shareToken) headers['x-umami-share-token'] = shareToken;

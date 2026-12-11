@@ -38,7 +38,9 @@ const COLUMNS: &str = "website_id, name, domain, share_id, reset_at, user_id, cr
     (SELECT last_at FROM share_view v WHERE v.website_id = website.id),
     coalesce((SELECT views FROM share_view v WHERE v.website_id = website.id), 0), share_pages, share_theme, share_lang,
     EXISTS (SELECT 1 FROM gsc_site g WHERE g.website_id = website.id),
-    bot_filter, custom_bot_filter, (SELECT value FROM setting WHERE key = 'default_bot_filter')";
+    bot_filter, custom_bot_filter, (SELECT value FROM setting WHERE key = 'default_bot_filter'),
+    EXISTS (SELECT 1 FROM bing_site b WHERE b.website_id = website.id),
+    share_session_privacy";
 
 fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     let allowed: Option<String> = r.get(8)?;
@@ -65,6 +67,8 @@ fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "shareTheme": r.get::<_, Option<String>>(15)?,
         "shareLang": r.get::<_, Option<String>>(16)?,
         "searchOn": r.get::<_, i64>(17)? != 0,
+        "bingOn": r.get::<_, i64>(21)? != 0,
+        "shareSessionPrivacy": r.get::<_, i64>(22)? != 0,
         "botFilter": effective_bf.as_str(),
         "customBotFilter": custom_bf,
         "defaultBotFilter": default_bf.as_str(),
@@ -115,6 +119,9 @@ pub struct WebsiteBody {
     /// Default language of the public dashboard: "en", "de" or null (visitor's browser).
     #[serde(rename = "shareLang", default, deserialize_with = "some_value")]
     share_lang: Option<Value>,
+    /// Coarsen timestamps and hide fingerprinting details on shared session views.
+    #[serde(rename = "shareSessionPrivacy")]
+    share_session_privacy: Option<bool>,
     /// Default bot filter mode for dashboards of this website: "strict", "balanced" or "off".
     #[serde(rename = "botFilter")]
     bot_filter: Option<String>,
@@ -235,6 +242,9 @@ pub async fn update(
             if !(3..=64).contains(&s.len()) || !s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
                 return Err(AppError::bad_request("Use 3–64 letters, digits, - or _ for the link"));
             }
+            if s.eq_ignore_ascii_case("demo") {
+                return Err(AppError::bad_request("This link name is reserved for the demo dashboard"));
+            }
             let taken = state.websites.read().unwrap().values().any(|o| o.id != w.id && o.share_id.as_deref() == Some(s));
             if taken {
                 return Err(AppError::bad_request("This link is already used by another website"));
@@ -263,6 +273,7 @@ pub async fn update(
     let theme = pick(&body.share_theme, &["light", "dark"]);
     let lang = pick(&body.share_lang, &["en", "de"]);
     let custom_bf = body.custom_bot_filter;
+    let session_privacy = body.share_session_privacy;
     let bot_filter = match body.bot_filter.as_deref() {
         Some(raw) => Some(BotFilter::parse(raw).ok_or_else(|| AppError::bad_request("Invalid bot filter mode"))?),
         None => None,
@@ -284,6 +295,9 @@ pub async fn update(
             }
             if let Some(p) = pages {
                 conn.execute("UPDATE website SET share_pages = ?2 WHERE id = ?1", params![w.id, p])?;
+            }
+            if let Some(sp) = session_privacy {
+                conn.execute("UPDATE website SET share_session_privacy = ?2 WHERE id = ?1", params![w.id, i64::from(sp)])?;
             }
             if let Some(n) = name {
                 conn.execute("UPDATE website SET name = ?2 WHERE id = ?1", params![w.id, n])?;
