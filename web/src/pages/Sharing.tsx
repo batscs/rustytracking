@@ -109,7 +109,7 @@ function ShareConfigModal({
   };
 
   return (
-    <Modal onClose={onClose}>
+    <Modal onClose={onClose} wide>
       <form className="share-modal-form" onSubmit={submit}>
         <div className="share-modal-head">
           {single ? (
@@ -130,101 +130,105 @@ function ShareConfigModal({
           )}
         </div>
 
-        {single && (
+        <div className="share-modal-grid">
           <div className="share-config-block">
-            <div className="share-config-title">{t('Link')}</div>
-            {isDemo ? (
-              <div className="share-name">
-                <span className="share-prefix">{shareUrl('demo')}</span>
+            <div className="share-pages-head">
+              <div className="share-config-title">{t('Pages the visitor can see')}</div>
+              <div className="share-pages-actions">
+                <button
+                  type="button"
+                  className="link-button small"
+                  onClick={() => setPages(SHARE_PAGES.map(([k]) => k))}
+                >
+                  {t('All')}
+                </button>
+                <span className="muted small">·</span>
+                <button
+                  type="button"
+                  className="link-button small"
+                  onClick={() => setPages(DEFAULT_SHARE_PAGES)}
+                >
+                  {t('Select default')}
+                </button>
               </div>
-            ) : (
-              <>
-                <div className="share-name">
-                  <span className="share-prefix">{location.origin}/dashboard/</span>
-                  <input value={name} onChange={e => setName(e.target.value.trim())} spellCheck={false} />
-                </div>
-                <p className="muted small">{t('Letters, digits, - and _ (3–64). Changing the link makes the old one stop working.')}</p>
-              </>
-            )}
+            </div>
+            <div className="share-pages-vertical">
+              <label className="share-page disabled">
+                <input type="checkbox" checked disabled />
+                <span>{t('Overview')}</span>
+              </label>
+              {SHARE_PAGES.map(([k, label]) => {
+                const off = single ? monitoringOff(single, k) : false;
+                return (
+                  <label key={k} className="share-page" title={off ? offHint(k) : undefined}>
+                    <input type="checkbox" checked={pages.includes(k)} onChange={e => togglePage(k, e.target.checked)} />
+                    <span>{t(label)}</span>
+                    {off && <span className="share-page-hint muted small">{k === 'search' || k === 'seo' || k === 'bing' ? t('(not connected)') : t('(monitoring off)')}</span>}
+                  </label>
+                );
+              })}
+            </div>
+            <p className="muted small">{t('Hidden pages are also blocked for the link on the server, not just left out of the menu.')}</p>
           </div>
-        )}
 
-        <div className="share-config-block">
-          <div className="share-pages-head">
-            <div className="share-config-title">{t('Pages the visitor can see')}</div>
-            <div className="share-pages-actions">
-              <button
-                type="button"
-                className="link-button small"
-                onClick={() => setPages(SHARE_PAGES.map(([k]) => k))}
-              >
-                {t('All')}
-              </button>
-              <span className="muted small">·</span>
-              <button
-                type="button"
-                className="link-button small"
-                onClick={() => setPages(DEFAULT_SHARE_PAGES)}
-              >
-                {t('Select default')}
-              </button>
+          <div className="share-modal-side">
+            {single && (
+              <div className="share-config-block">
+                <div className="share-config-title">{t('Link')}</div>
+                {isDemo ? (
+                  <div className="share-name">
+                    <span className="share-prefix">{shareUrl('demo')}</span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="share-name">
+                      <span className="share-prefix">{location.origin}/dashboard/</span>
+                      <input value={name} onChange={e => setName(e.target.value.trim())} spellCheck={false} />
+                    </div>
+                    <p className="muted small">{t('Letters, digits, - and _ (3–64). Changing the link makes the old one stop working.')}</p>
+                  </>
+                )}
+              </div>
+            )}
+
+            <div className="share-config-block">
+              <div className="share-config-title">{t('Sessions privacy')}</div>
+              <div className="share-privacy-card">
+                <label className="share-page">
+                  <input type="checkbox" checked={privacy} onChange={e => setPrivacy(e.target.checked)} />
+                  <span>{t('Privacy mode for sessions (coarsen times, hide browser/OS/ID)')}</span>
+                </label>
+                <p className="muted small">
+                  {t('Shows only coarse time-of-day instead of exact timestamps and hides browser, OS, screen, language and ID. City and region stay visible.')}
+                </p>
+              </div>
+            </div>
+
+            <div className="share-config-block">
+              <div className="share-config-title">{t('Defaults for visitors')}</div>
+              <div className="share-defaults">
+                <label>
+                  {t('Theme')}
+                  <select value={theme} onChange={e => setTheme(e.target.value)}>
+                    <option value="dark">{t('Dark')}</option>
+                    <option value="light">{t('Light')}</option>
+                  </select>
+                </label>
+                <label>
+                  {t('Language')}
+                  <select value={lang} onChange={e => setLang(e.target.value)}>
+                    <option value="">{t('Visitor’s browser')}</option>
+                    {LANGS.map(([k, label]) => (
+                      <option key={k} value={k}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <p className="muted small">{t('Visitors can switch both on the dashboard; their choice is remembered in their browser.')}</p>
             </div>
           </div>
-          <div className="share-pages-vertical">
-            <label className="share-page disabled">
-              <input type="checkbox" checked disabled />
-              <span>{t('Overview')}</span>
-            </label>
-            {SHARE_PAGES.map(([k, label]) => {
-              const off = single ? monitoringOff(single, k) : false;
-              return (
-                <label key={k} className="share-page" title={off ? offHint(k) : undefined}>
-                  <input type="checkbox" checked={pages.includes(k)} onChange={e => togglePage(k, e.target.checked)} />
-                  <span>{t(label)}</span>
-                  {off && <span className="share-page-hint muted small">{k === 'search' || k === 'seo' || k === 'bing' ? t('(not connected)') : t('(monitoring off)')}</span>}
-                </label>
-              );
-            })}
-          </div>
-          <p className="muted small">{t('Hidden pages are also blocked for the link on the server, not just left out of the menu.')}</p>
-        </div>
-
-        <div className="share-config-block">
-          <div className="share-config-title">{t('Sessions privacy')}</div>
-          <div className="share-privacy-card">
-            <label className="share-page">
-              <input type="checkbox" checked={privacy} onChange={e => setPrivacy(e.target.checked)} />
-              <span>{t('Privacy mode for sessions (coarsen times, hide browser/OS/ID)')}</span>
-            </label>
-            <p className="muted small">
-              {t('Shows only coarse time-of-day instead of exact timestamps and hides browser, OS, screen, language and ID. City and region stay visible.')}
-            </p>
-          </div>
-        </div>
-
-        <div className="share-config-block">
-          <div className="share-config-title">{t('Defaults for visitors')}</div>
-          <div className="share-defaults">
-            <label>
-              {t('Theme')}
-              <select value={theme} onChange={e => setTheme(e.target.value)}>
-                <option value="dark">{t('Dark')}</option>
-                <option value="light">{t('Light')}</option>
-              </select>
-            </label>
-            <label>
-              {t('Language')}
-              <select value={lang} onChange={e => setLang(e.target.value)}>
-                <option value="">{t('Visitor’s browser')}</option>
-                {LANGS.map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <p className="muted small">{t('Visitors can switch both on the dashboard; their choice is remembered in their browser.')}</p>
         </div>
 
         {err && <div className="error-message">{err}</div>}
@@ -289,7 +293,7 @@ function ShareRow({
 
   return (
     <div className={`share-item${selected ? ' selected' : ''}`}>
-      <div className={`share-row${onSelect ? ' with-check' : ''}`}>
+      <div className={`share-row${onSelect ? ' with-check' : ''}${!w.shareId ? ' unshared' : ''}`}>
         {onSelect && (
           <input
             type="checkbox"
@@ -461,9 +465,9 @@ export function Sharing() {
                     aria-label={t('Select all')}
                   />
                   <SortHeader label={t('Website')} k="name" sort={sort} onSort={toggle} />
-                  <span />
+                  <span className="share-spacer" />
                   <SortHeader label={t('Last opened')} k="opened" sort={sort} onSort={toggle} numeric />
-                  <span />
+                  <span className="share-spacer" />
                 </div>
                 {sharedList.map(w => (
                   <ShareRow
