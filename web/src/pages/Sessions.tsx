@@ -39,13 +39,18 @@ type SessionRow = {
   events: number;
 };
 
-/** Formats a coarse UTC-bucket ISO timestamp as date + broad time of day (for privacy mode). */
-function formatCoarseTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  const h = d.getUTCHours();
-  const part = h < 6 ? t('Night') : h < 12 ? t('Morning') : h < 18 ? t('Afternoon') : t('Evening');
-  return `${d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' })} · ${part}`;
+function sameDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+function coarseDayLabel(d: Date, long = false): string {
+  const now = new Date();
+  if (sameDay(d, now)) return t('Today');
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (sameDay(d, yesterday)) return t('Yesterday');
+  return long
+    ? d.toLocaleDateString(locale(), { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+    : d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
 }
 
 function coarseDayPart(iso: string): string {
@@ -53,6 +58,13 @@ function coarseDayPart(iso: string): string {
   if (Number.isNaN(d.getTime())) return '';
   const h = d.getUTCHours();
   return h < 6 ? t('Night') : h < 12 ? t('Morning') : h < 18 ? t('Afternoon') : t('Evening');
+}
+
+/** Formats a coarse UTC-bucket ISO timestamp as Today/Yesterday/date + broad time of day (for privacy mode). */
+function formatCoarseTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return `${coarseDayLabel(d)}, ${coarseDayPart(iso).toLowerCase()}`;
 }
 
 export function Sessions() {
@@ -236,7 +248,9 @@ function ActivityList({ websiteId, sessionId, privacy }: { websiteId: string; se
     <div className="activity">
       {data.map(a => {
         const d = new Date(a.createdAt);
-        const day = d.toLocaleDateString(locale(), { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+        const day = privacy
+          ? coarseDayLabel(d, true)
+          : d.toLocaleDateString(locale(), { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
         const showDay = day !== lastDay;
         const newVisit = a.visitId !== lastVisit && lastVisit !== '';
         lastDay = day;

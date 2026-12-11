@@ -89,6 +89,8 @@ export default {
   'Configure {n} websites': '{n} Websites konfigurieren',
   'Apply to {n} websites': 'Auf {n} Websites anwenden',
   'Saving…': 'Wird gespeichert …',
+  All: 'Alle',
+  'Select default': 'Standard',
   'No websites are shared yet. Enable a public link below to share a dashboard.':
     'Noch keine Website freigegeben. Aktivieren Sie unten einen öffentlichen Link, um ein Dashboard zu teilen.',
   'Sessions privacy': 'Datenschutz für Sitzungen',
@@ -96,10 +98,11 @@ export default {
     'Datenschutzmodus für Sitzungen (Uhrzeiten vergröbern, Browser/OS/ID ausblenden)',
   'Shows only coarse time-of-day instead of exact timestamps and hides browser, OS, screen, language and ID. City and region stay visible.':
     'Zeigt nur grobe Tageszeiten statt genauer Uhrzeiten und blendet Browser, Betriebssystem, Bildschirm, Sprache und ID aus. Stadt und Region bleiben sichtbar.',
-  Night: 'Nacht',
-  Morning: 'Morgen',
-  Afternoon: 'Nachmittag',
-  Evening: 'Abend',
+  Yesterday: 'Gestern',
+  Night: 'Nachts',
+  Morning: 'Morgens',
+  Afternoon: 'Nachmittags',
+  Evening: 'Abends',
   'No websites yet.': 'Noch keine Websites.',
 
   // Websites list

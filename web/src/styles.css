@@ -2881,22 +2881,112 @@ code.block {
 .share-modal-form {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
 .share-modal-head h2 {
   margin: 0;
   font-size: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .share-modal-head p {
   margin: 4px 0 0;
 }
 
+.share-modal-form .share-config-block {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.share-modal-form .share-config-block > p {
+  margin: 2px 0 0;
+  line-height: 1.45;
+}
+
+.share-pages-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.share-pages-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .share-pages-vertical {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+}
+
+.modal label.share-page {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  font-weight: 400;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.12s ease;
+}
+
+.modal label.share-page:hover:not(.disabled) {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+[data-theme='light'] .modal label.share-page:hover:not(.disabled) {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.modal label.share-page.disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.modal label.share-page input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--primary);
+  cursor: inherit;
+}
+
+.share-page-hint {
+  margin-left: auto;
+}
+
+.share-privacy-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+}
+
+.share-privacy-card .share-page {
+  padding: 2px 0;
+  font-weight: 500;
+}
+
+.share-privacy-card p {
+  margin: 0 0 0 25px;
+  line-height: 1.45;
 }
 
 .share-row {
@@ -3823,19 +3913,23 @@ code.block {
 }
 
 .share-defaults {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 14px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .share-defaults label {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-muted);
 }
 
 .share-defaults select {
-  width: auto;
+  width: 100%;
 }
 
 /* Global overview */

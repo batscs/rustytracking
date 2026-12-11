@@ -150,10 +150,30 @@ function ShareConfigModal({
         )}
 
         <div className="share-config-block">
-          <div className="share-config-title">{t('Pages the visitor can see')}</div>
+          <div className="share-pages-head">
+            <div className="share-config-title">{t('Pages the visitor can see')}</div>
+            <div className="share-pages-actions">
+              <button
+                type="button"
+                className="link-button small"
+                onClick={() => setPages(SHARE_PAGES.map(([k]) => k))}
+              >
+                {t('All')}
+              </button>
+              <span className="muted small">·</span>
+              <button
+                type="button"
+                className="link-button small"
+                onClick={() => setPages(DEFAULT_SHARE_PAGES)}
+              >
+                {t('Select default')}
+              </button>
+            </div>
+          </div>
           <div className="share-pages-vertical">
-            <label className="share-page">
-              <input type="checkbox" checked disabled /> {t('Overview')}
+            <label className="share-page disabled">
+              <input type="checkbox" checked disabled />
+              <span>{t('Overview')}</span>
             </label>
             {SHARE_PAGES.map(([k, label]) => {
               const off = single ? monitoringOff(single, k) : false;
@@ -161,7 +181,7 @@ function ShareConfigModal({
                 <label key={k} className="share-page" title={off ? offHint(k) : undefined}>
                   <input type="checkbox" checked={pages.includes(k)} onChange={e => togglePage(k, e.target.checked)} />
                   <span>{t(label)}</span>
-                  {off && <span className="muted small">{k === 'search' || k === 'seo' || k === 'bing' ? t('(not connected)') : t('(monitoring off)')}</span>}
+                  {off && <span className="share-page-hint muted small">{k === 'search' || k === 'seo' || k === 'bing' ? t('(not connected)') : t('(monitoring off)')}</span>}
                 </label>
               );
             })}
@@ -171,13 +191,15 @@ function ShareConfigModal({
 
         <div className="share-config-block">
           <div className="share-config-title">{t('Sessions privacy')}</div>
-          <label className="share-page">
-            <input type="checkbox" checked={privacy} onChange={e => setPrivacy(e.target.checked)} />
-            <span>{t('Privacy mode for sessions (coarsen times, hide browser/OS/ID)')}</span>
-          </label>
-          <p className="muted small">
-            {t('Shows only coarse time-of-day instead of exact timestamps and hides browser, OS, screen, language and ID. City and region stay visible.')}
-          </p>
+          <div className="share-privacy-card">
+            <label className="share-page">
+              <input type="checkbox" checked={privacy} onChange={e => setPrivacy(e.target.checked)} />
+              <span>{t('Privacy mode for sessions (coarsen times, hide browser/OS/ID)')}</span>
+            </label>
+            <p className="muted small">
+              {t('Shows only coarse time-of-day instead of exact timestamps and hides browser, OS, screen, language and ID. City and region stay visible.')}
+            </p>
+          </div>
         </div>
 
         <div className="share-config-block">
