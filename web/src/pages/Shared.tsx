@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { WebsiteNav, useSurfaceScroll } from '../App';
+import { setDemoConfig, type DemoShareConfig } from '../demo';
 import { get, setShareToken, useApi, useBranding } from '../api';
 import { LANGS, Lang, Theme, applyDefaultLang, applyDefaultTheme, getLang, getTheme, setLang, setTheme, t } from '../i18n';
 import { DEFAULT_SHARE_PAGES, SHARE_PAGES } from './Sharing';
@@ -77,9 +78,18 @@ export function SharedShell() {
 
   useEffect(() => {
     let live = true;
-    get<{ websiteId: string; token: string; theme: string | null; lang: string | null }>(`/share/${shareId}`)
+    get<{ websiteId: string; token: string; theme: string | null; lang: string | null } & Partial<DemoShareConfig>>(`/share/${shareId}`)
       .then(r => {
         if (!live) return;
+        if (r.websiteId === 'demo') {
+          setDemoConfig({
+            enabled: true,
+            sharePages: r.sharePages,
+            shareSessionPrivacy: r.shareSessionPrivacy,
+            shareTheme: r.theme,
+            shareLang: r.lang,
+          });
+        }
         setShareToken(r.token);
         // The dashboard's defaults, unless the visitor picked their own.
         applyDefaultLang(r.lang);

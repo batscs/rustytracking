@@ -292,6 +292,38 @@ pub async fn login(
     Ok(Json(json!({ "token": token, "user": user.to_json() })))
 }
 
+pub const KEY_DEMO_SHARE: &str = "demo_share_config";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DemoShareConfig {
+    pub enabled: bool,
+    #[serde(rename = "sharePages")]
+    pub share_pages: Option<Vec<String>>,
+    #[serde(rename = "shareSessionPrivacy")]
+    pub share_session_privacy: bool,
+    #[serde(rename = "shareTheme")]
+    pub share_theme: Option<String>,
+    #[serde(rename = "shareLang")]
+    pub share_lang: Option<String>,
+}
+
+impl Default for DemoShareConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            share_pages: Some(crate::state::SHARE_PAGES.iter().map(|s| (*s).to_string()).collect()),
+            share_session_privacy: false,
+            share_theme: Some("dark".into()),
+            share_lang: None,
+        }
+    }
+}
+
+fn load_demo_config(conn: &rusqlite::Connection) -> rusqlite::Result<DemoShareConfig> {
+    let raw = crate::db::get_kv(conn, "setting", KEY_DEMO_SHARE)?;
+    Ok(raw.and_then(|s| serde_json::from_str::<DemoShareConfig>(&s).ok()).unwrap_or_default())
+}
+
 /// Resolves a public share id to its website and a short-lived read-only token
 /// (same shape as Umami's `GET /api/share/:shareId`). Opening a link counts as a view,
 /// unless the request comes from a logged-in user (e.g. an admin checking the link).
@@ -301,6 +333,20 @@ pub async fn share(
     headers: axum::http::HeaderMap,
     axum::extract::Path(share_id): axum::extract::Path<String>,
 ) -> ApiResult<Json<Value>> {
+    if share_id.eq_ignore_ascii_case("demo") {
+        let cfg = state.db.run(|conn| Ok(load_demo_config(conn)?)).await?;
+        if !cfg.enabled {
+            return Err(AppError::not_found());
+        }
+        return Ok(Json(json!({
+            "websiteId": "demo",
+            "token": "demo",
+            "theme": cfg.share_theme,
+            "lang": cfg.share_lang,
+            "sharePages": cfg.share_pages,
+            "shareSessionPrivacy": cfg.share_session_privacy,
+        })));
+    }
     let w = {
         let sites = state.websites.read().unwrap();
         sites.values().find(|w| !w.pending && w.share_id.as_deref() == Some(share_id.as_str())).cloned()
@@ -345,6 +391,75 @@ pub async fn verify(user: AuthUser) -> Json<Value> {
 
 pub async fn me(user: AuthUser) -> Json<Value> {
     Json(user.to_json())
+}
+
+fn some_val<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
+}
+
+#[derive(Deserialize)]
+pub struct DemoShareBody {
+    enabled: Option<bool>,
+    #[serde(rename = "sharePages", default, deserialize_with = "some_val")]
+    share_pages: Option<Value>,
+    #[serde(rename = "shareSessionPrivacy")]
+    share_session_privacy: Option<bool>,
+    #[serde(rename = "shareTheme", default, deserialize_with = "some_val")]
+    share_theme: Option<Value>,
+    #[serde(rename = "shareLang", default, deserialize_with = "some_val")]
+    share_lang: Option<Value>,
+}
+
+pub async fn get_demo_share(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<DemoShareConfig>> {
+    if user.share.is_some() || !user.is_admin() {
+        return Err(AppError::unauthorized());
+    }
+    let cfg = state.db.run(|conn| Ok(load_demo_config(conn)?)).await?;
+    Ok(Json(cfg))
+}
+
+pub async fn set_demo_share(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<DemoShareBody>,
+) -> ApiResult<Json<DemoShareConfig>> {
+    if user.share.is_some() || !user.is_admin() {
+        return Err(AppError::unauthorized());
+    }
+    let out = state
+        .db
+        .run(move |conn| {
+            let mut cfg = load_demo_config(conn)?;
+            if let Some(enabled) = body.enabled {
+                cfg.enabled = enabled;
+            }
+            if let Some(v) = &body.share_pages {
+                cfg.share_pages = match v {
+                    Value::Array(a) => Some(
+                        crate::state::SHARE_PAGES
+                            .iter()
+                            .filter(|p| a.iter().any(|item| item.as_str() == Some(*p)))
+                            .map(|p| (*p).to_string())
+                            .collect(),
+                    ),
+                    _ => None,
+                };
+            }
+            if let Some(sp) = body.share_session_privacy {
+                cfg.share_session_privacy = sp;
+            }
+            if let Some(v) = &body.share_theme {
+                cfg.share_theme = v.as_str().filter(|s| ["light", "dark"].contains(s)).map(String::from);
+            }
+            if let Some(v) = &body.share_lang {
+                cfg.share_lang = v.as_str().filter(|s| ["en", "de"].contains(s)).map(String::from);
+            }
+            let json_str = serde_json::to_string(&cfg).unwrap_or_default();
+            crate::db::set_kv(conn, "setting", KEY_DEMO_SHARE, &json_str)?;
+            Ok(cfg)
+        })
+        .await?;
+    Ok(Json(out))
 }
 
 #[derive(Deserialize)]

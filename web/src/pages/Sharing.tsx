@@ -2,6 +2,7 @@ import { FormEvent, useMemo, useState } from 'react';
 import { SortHeader, compareBy, useSort } from '../components/Sort';
 import { post, useApi } from '../api';
 import { Empty, Favicon, Loading, Modal } from '../components/ui';
+import type { DemoShareConfig } from '../demo';
 import { timeAgo } from '../dates';
 import { LANGS, locale, t } from '../i18n';
 import type { Website } from './Websites';
@@ -57,6 +58,7 @@ function ShareConfigModal({
   onSaved: () => void;
 }) {
   const single = targets.length === 1 ? targets[0] : null;
+  const isDemo = single?.id === 'demo';
   const first = targets[0];
   const [name, setName] = useState(single?.shareId ?? '');
   const [pages, setPages] = useState<string[]>(() => first.sharePages ?? DEFAULT_SHARE_PAGES);
@@ -73,7 +75,7 @@ function ShareConfigModal({
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setErr('');
-    if (single && name !== single.shareId) {
+    if (single && !isDemo && name !== single.shareId) {
       if (!NAME_RE.test(name) || name.toLowerCase() === 'demo') {
         setErr(t('Use 3–64 letters, digits, - or _ for the link'));
         return;
@@ -90,8 +92,12 @@ function ShareConfigModal({
     setBusy(true);
     try {
       for (const w of targets) {
-        const body = single && name !== single.shareId ? { ...commonBody, shareId: name } : commonBody;
-        await post(`/websites/${w.id}`, body);
+        if (w.id === 'demo') {
+          await post('/settings/demo', commonBody);
+        } else {
+          const body = single && name !== single.shareId ? { ...commonBody, shareId: name } : commonBody;
+          await post(`/websites/${w.id}`, body);
+        }
       }
       onSaved();
       onClose();
@@ -110,7 +116,9 @@ function ShareConfigModal({
             <div className="share-site">
               <Favicon websiteId={single.id} name={single.name} small />
               <div>
-                <h2>{single.name}</h2>
+                <h2>
+                  {single.name} {isDemo && <span className="demo-pill">{t('Demo')}</span>}
+                </h2>
                 <div className="muted small">{single.domain}</div>
               </div>
             </div>
@@ -125,11 +133,19 @@ function ShareConfigModal({
         {single && (
           <div className="share-config-block">
             <div className="share-config-title">{t('Link')}</div>
-            <div className="share-name">
-              <span className="share-prefix">{location.origin}/dashboard/</span>
-              <input value={name} onChange={e => setName(e.target.value.trim())} spellCheck={false} />
-            </div>
-            <p className="muted small">{t('Letters, digits, - and _ (3–64). Changing the link makes the old one stop working.')}</p>
+            {isDemo ? (
+              <div className="share-name">
+                <span className="share-prefix">{shareUrl('demo')}</span>
+              </div>
+            ) : (
+              <>
+                <div className="share-name">
+                  <span className="share-prefix">{location.origin}/dashboard/</span>
+                  <input value={name} onChange={e => setName(e.target.value.trim())} spellCheck={false} />
+                </div>
+                <p className="muted small">{t('Letters, digits, - and _ (3–64). Changing the link makes the old one stop working.')}</p>
+              </>
+            )}
           </div>
         )}
 
@@ -194,7 +210,7 @@ function ShareConfigModal({
           <button type="button" className="button" onClick={onClose} disabled={busy}>
             {t('Cancel')}
           </button>
-          <button type="submit" className="button primary" disabled={busy || (!!single && (!NAME_RE.test(name) || name.toLowerCase() === 'demo'))}>
+          <button type="submit" className="button primary" disabled={busy || (!!single && !isDemo && (!NAME_RE.test(name) || name.toLowerCase() === 'demo'))}>
             {busy ? t('Saving…') : single ? t('Save') : t('Apply to {n} websites', { n: targets.length })}
           </button>
         </div>
@@ -218,11 +234,16 @@ function ShareRow({
 }) {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const isDemo = w.id === 'demo';
   const update = async (shareId: boolean) => {
     if (!shareId && !confirm(t('Turn off the public link for {name}? People with the link lose access.', { name: w.name }))) return;
     setBusy(true);
     try {
-      await post(`/websites/${w.id}`, { shareId });
+      if (isDemo) {
+        await post('/settings/demo', { enabled: shareId });
+      } else {
+        await post(`/websites/${w.id}`, { shareId });
+      }
       onChange();
     } finally {
       setBusy(false);
@@ -259,7 +280,9 @@ function ShareRow({
         <div className="share-site">
           <Favicon websiteId={w.id} name={w.name} small />
           <div>
-            <b>{w.name}</b>
+            <b>
+              {w.name} {isDemo && <span className="demo-pill">{t('Demo')}</span>}
+            </b>
             <div className="muted small">{w.domain}</div>
           </div>
         </div>
@@ -276,9 +299,11 @@ function ShareRow({
               <button className="button small" onClick={onConfigure}>
                 {t('Configure')}
               </button>
-              <button className="button small" onClick={regenerate} disabled={busy} title={t('Create a new random link; the old one stops working')}>
-                {t('New link')}
-              </button>
+              {!isDemo && (
+                <button className="button small" onClick={regenerate} disabled={busy} title={t('Create a new random link; the old one stops working')}>
+                  {t('New link')}
+                </button>
+              )}
             </>
           ) : (
             <span className="muted small">{t('Not shared')}</span>
@@ -287,7 +312,9 @@ function ShareRow({
         <div className="share-seen small" title={w.shareViewedAt ? new Date(w.shareViewedAt).toLocaleString(locale()) : undefined}>
           {w.shareId && (
             <>
-              {w.shareViewedAt ? (
+              {isDemo ? (
+                <span className="muted">{t('Demo dashboard')}</span>
+              ) : w.shareViewedAt ? (
                 <>
                   <span className="muted">{t('Last opened')}</span> {timeAgo(w.shareViewedAt)} ·{' '}
                   {w.shareViews === 1 ? t('1 visit') : t('{n} visits', { n: w.shareViews ?? 0 })}
@@ -315,12 +342,36 @@ type ShareSortKey = (typeof SHARE_SORT_KEYS)[number];
 
 export function Sharing() {
   const { data, reload } = useApi<{ data: Website[] }>('/websites', { pageSize: 500 });
+  const { data: demoCfg, reload: reloadDemo } = useApi<DemoShareConfig>('/settings/demo');
   const { sort, toggle } = useSort<ShareSortKey>('rt.sort.sharing', { key: 'name', dir: 'asc' }, SHARE_SORT_KEYS);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [modalTargets, setModalTargets] = useState<Website[] | null>(null);
 
+  const reloadAll = () => {
+    reload();
+    reloadDemo();
+  };
+
   const { sharedList, unsharedList } = useMemo(() => {
-    const all = data?.data ?? [];
+    const demoSite: Website | null = demoCfg
+      ? {
+          id: 'demo',
+          name: 'Muster GmbH',
+          domain: 'muster-gmbh.de',
+          allowedDomains: [],
+          shareId: demoCfg.enabled ? 'demo' : null,
+          createdAt: '',
+          uptimeOn: true,
+          speedOn: true,
+          searchOn: true,
+          bingOn: true,
+          sharePages: demoCfg.sharePages,
+          shareSessionPrivacy: demoCfg.shareSessionPrivacy,
+          shareTheme: demoCfg.shareTheme,
+          shareLang: demoCfg.shareLang,
+        }
+      : null;
+    const all = [...(data?.data ?? []), ...(demoSite ? [demoSite] : [])];
     const shared = all
       .filter(w => !!w.shareId)
       .sort(
@@ -331,7 +382,7 @@ export function Sharing() {
       );
     const unshared = all.filter(w => !w.shareId).sort((a, b) => compareBy(a.name, b.name, 'asc'));
     return { sharedList: shared, unsharedList: unshared };
-  }, [data, sort]);
+  }, [data, demoCfg, sort]);
 
   const selectedShared = useMemo(
     () => sharedList.filter(w => selectedIds.includes(w.id)),
@@ -399,9 +450,7 @@ export function Sharing() {
                     selected={selectedIds.includes(w.id)}
                     onSelect={on => toggleOne(w.id, on)}
                     onConfigure={() => setModalTargets([w])}
-                    onChange={() => {
-                      reload();
-                    }}
+                    onChange={reloadAll}
                   />
                 ))}
               </div>
@@ -417,7 +466,7 @@ export function Sharing() {
               </div>
               <div className="share-list">
                 {unsharedList.map(w => (
-                  <ShareRow key={w.id} w={w} onChange={reload} />
+                  <ShareRow key={w.id} w={w} onChange={reloadAll} />
                 ))}
               </div>
             </section>
@@ -429,9 +478,7 @@ export function Sharing() {
         <ShareConfigModal
           targets={modalTargets}
           onClose={() => setModalTargets(null)}
-          onSaved={() => {
-            reload();
-          }}
+          onSaved={reloadAll}
         />
       )}
     </div>

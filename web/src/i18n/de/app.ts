@@ -31,6 +31,7 @@ export default {
   // Public dashboard
   'This link is not valid anymore.': 'Dieser Link ist nicht mehr gültig.',
   Demo: 'Demo',
+  'Demo dashboard': 'Demo-Dashboard',
   'Interactive sample dashboard with fictional data — explore all reports freely.':
     'Interaktives Beispiel-Dashboard mit fiktiven Daten – alle Berichte können frei erkundet werden.',
   'Switch to the light theme': 'Zum hellen Design wechseln',

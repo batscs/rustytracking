@@ -118,7 +118,7 @@ pub async fn static_handler(State(state): State<AppState>, uri: Uri) -> Response
             {
                 let body = html
                     .replace(r#"<link rel="manifest" href="/manifest.webmanifest" />"#, "")
-                    .replace("<title>rustytracking</title>", "<title>Nordlicht Kaffee – Demo</title>");
+                    .replace("<title>rustytracking</title>", "<title>Muster GmbH – Demo</title>");
                 return (
                     [
                         (header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8")),

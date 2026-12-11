@@ -50,6 +50,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/branding", get(settings::branding))
         .route("/api/reports/journey", post(journeys::report))
         .route("/api/settings", get(settings::get).post(settings::update))
+        .route("/api/settings/demo", get(auth::get_demo_share).post(auth::set_demo_share))
         .route("/api/import/status", get(settings::import_status))
         // analytics
         .route("/api/websites/{id}/active", get(analytics::active))
