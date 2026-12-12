@@ -311,9 +311,23 @@ pub async fn update(
             if let Some(s) = share
                 && s != w.share_id
             {
+                if let Some(old) = &w.share_id {
+                    conn.execute(
+                        "DELETE FROM share_link_history WHERE website_id = ?1 AND share_id = ?2",
+                        params![w.id, old],
+                    )?;
+                    conn.execute(
+                        "INSERT INTO share_link_history (website_id, share_id, replaced_at) VALUES (?1, ?2, ?3)",
+                        params![w.id, old, now_ms()],
+                    )?;
+                }
                 // Deleted websites keep their share id; free it for reuse.
                 if let Some(id) = &s {
                     conn.execute("UPDATE website SET share_id = NULL WHERE share_id = ?1 AND deleted_at IS NOT NULL", [id])?;
+                    conn.execute(
+                        "DELETE FROM share_link_history WHERE website_id = ?1 AND share_id = ?2",
+                        params![w.id, id],
+                    )?;
                 }
                 conn.execute("UPDATE website SET share_id = ?2 WHERE id = ?1", params![w.id, s])?;
                 // A new (or no) link starts a new audience.
@@ -499,4 +513,32 @@ pub async fn set_site_users(
         .await?;
     state.reload_websites().await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn share_history(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let w = website_admin(&state, &user, &id)?;
+    let wid = w.id;
+    let out = state
+        .db
+        .run(move |conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, share_id, replaced_at FROM share_link_history WHERE website_id = ?1 ORDER BY replaced_at DESC LIMIT 20",
+            )?;
+            let rows = stmt
+                .query_map([wid], |r| {
+                    Ok(json!({
+                        "id": r.get::<_, i64>(0)?,
+                        "shareId": r.get::<_, String>(1)?,
+                        "replacedAt": iso(r.get(2)?),
+                    }))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Value::Array(rows))
+        })
+        .await?;
+    Ok(Json(out))
 }

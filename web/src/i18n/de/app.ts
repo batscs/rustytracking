@@ -83,6 +83,15 @@ export default {
   'Public link is off': 'Öffentlicher Link ist deaktiviert',
   'Public link': 'Öffentlicher Link',
   Actions: 'Aktionen',
+  'New random link': 'Neuen Zufallslink erzeugen',
+  'Replace current link?': 'Aktuellen Link ersetzen?',
+  'The current link will immediately stop working for everyone who has it. It will be saved in the link history below so you can restore it anytime.':
+    'Der aktuelle Link funktioniert sofort nicht mehr für alle, die ihn gespeichert haben. Er wird unten im Link-Verlauf gesichert und kann jederzeit wiederhergestellt werden.',
+  'Yes, generate new link': 'Ja, neuen Link erzeugen',
+  'New link created.': 'Neuer Link erstellt.',
+  Undo: 'Rückgängig',
+  'Previous links': 'Frühere Links',
+  'Link restored.': 'Link wiederhergestellt.',
   'A public link opens a read-only dashboard of one website without a login. Under “Configure” you choose the link name and which pages the visitor sees. Settings are never shown; visitor sessions, reports and search engine data are off by default. “Last opened” only counts people who are not logged in here; reloads within 30 minutes count as one visit.':
     'Ein öffentlicher Link öffnet ohne Anmeldung ein schreibgeschütztes Dashboard einer Website. Unter „Konfigurieren“ legen Sie den Linknamen fest und welche Seiten Besucher sehen. Einstellungen werden nie angezeigt; Sitzungen, Berichte und Suchmaschinen-Daten sind standardmäßig deaktiviert. „Zuletzt geöffnet“ zählt nur Personen, die hier nicht angemeldet sind; erneutes Laden innerhalb von 30 Minuten zählt als ein Besuch.',
   'Shared dashboards': 'Freigegebene Dashboards',

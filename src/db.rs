@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 
 use crate::error::AppError;
 
-const SCHEMA_VERSION: i64 = 15;
+const SCHEMA_VERSION: i64 = 16;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS user (
@@ -437,6 +437,17 @@ CREATE TABLE IF NOT EXISTS bing_backlink (
 ) WITHOUT ROWID;
 "#;
 
+/// v16: history of replaced/disabled public share links so admins can undo/restore them.
+const SCHEMA_V16: &str = r#"
+CREATE TABLE IF NOT EXISTS share_link_history (
+  id INTEGER PRIMARY KEY,
+  website_id INTEGER NOT NULL,
+  share_id TEXT NOT NULL,
+  replaced_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS share_link_history_website ON share_link_history(website_id, replaced_at DESC);
+"#;
+
 /// Live collection already drops them; Umami stored them, so imported data has them.
 pub const CLEAR_SELF_REFERRERS: &str = r#"
 UPDATE website_event SET referrer_domain = NULL
@@ -498,6 +509,9 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     }
     if version < 15 {
         conn.execute_batch(SCHEMA_V15)?;
+    }
+    if version < 16 {
+        conn.execute_batch(SCHEMA_V16)?;
     }
     if version < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;

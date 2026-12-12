@@ -3037,14 +3037,14 @@ code.block {
 
 .share-row {
   display: grid;
-  grid-template-columns: minmax(175px, 1.1fr) minmax(220px, 1.5fr) 175px 205px 44px;
+  grid-template-columns: minmax(175px, 1.1fr) minmax(220px, 1.5fr) 175px 120px 44px;
   align-items: center;
   gap: 14px;
   padding: 11px 6px;
 }
 
 .share-row.with-check {
-  grid-template-columns: 20px minmax(175px, 1.1fr) minmax(220px, 1.5fr) 175px 205px 44px;
+  grid-template-columns: 20px minmax(175px, 1.1fr) minmax(220px, 1.5fr) 175px 120px 44px;
 }
 
 .share-row.unshared {
@@ -3164,8 +3164,83 @@ code.block {
   gap: 6px;
 }
 
-.share-regen-btn {
-  gap: 5px;
+.share-link-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--patina) 40%, var(--border));
+  background: var(--patina-faint);
+  font-size: 12.5px;
+}
+
+.share-danger-row {
+  margin-top: 10px;
+}
+
+.share-danger-confirm {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--danger) 50%, var(--border));
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+.share-danger-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--danger);
+  margin-bottom: 4px;
+}
+
+.share-danger-confirm p {
+  margin: 0 0 10px;
+  line-height: 1.45;
+}
+
+.share-danger-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.share-history {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.share-history-title {
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+
+.share-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+.share-history-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 8px;
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+
+.share-history-slug {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (max-width: 1040px) {

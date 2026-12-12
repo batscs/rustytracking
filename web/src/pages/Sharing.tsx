@@ -61,6 +61,7 @@ function ShareConfigModal({
   const single = targets.length === 1 ? targets[0] : null;
   const isDemo = single?.id === 'demo';
   const first = targets[0];
+  const [currentShareId, setCurrentShareId] = useState(single?.shareId ?? '');
   const [name, setName] = useState(single?.shareId ?? '');
   const [pages, setPages] = useState<string[]>(() => first.sharePages ?? DEFAULT_SHARE_PAGES);
   const [privacy, setPrivacy] = useState<boolean>(() => !!first.shareSessionPrivacy);
@@ -68,15 +69,66 @@ function ShareConfigModal({
   const [lang, setLang] = useState<string>(() => first.shareLang ?? '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [confirmRegen, setConfirmRegen] = useState(false);
+  const [undoShareId, setUndoShareId] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+
+  const { data: history, reload: reloadHistory } = useApi<{ id: number; shareId: string; replacedAt: string }[]>(
+    single && !isDemo ? `/websites/${single.id}/share-history` : null,
+  );
 
   const togglePage = (page: string, on: boolean) => {
     setPages(prev => SHARE_PAGES.map(([k]) => k).filter(k => (k === page ? on : prev.includes(k))));
   };
 
+  const regenerateNow = async () => {
+    if (!single || isDemo) return;
+    setErr('');
+    setNotice('');
+    setBusy(true);
+    try {
+      const prevId = currentShareId;
+      const updated = await post<Website>(`/websites/${single.id}`, { shareId: true });
+      const nextId = updated.shareId ?? '';
+      setCurrentShareId(nextId);
+      setName(nextId);
+      setUndoShareId(prevId || null);
+      setConfirmRegen(false);
+      setNotice(t('New link created.'));
+      reloadHistory();
+      onSaved();
+    } catch (error) {
+      setErr(t((error as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const restoreLink = async (targetShareId: string) => {
+    if (!single || isDemo) return;
+    setErr('');
+    setNotice('');
+    setBusy(true);
+    try {
+      await post(`/websites/${single.id}`, { shareId: targetShareId });
+      setCurrentShareId(targetShareId);
+      setName(targetShareId);
+      setUndoShareId(null);
+      setConfirmRegen(false);
+      setNotice(t('Link restored.'));
+      reloadHistory();
+      onSaved();
+    } catch (error) {
+      setErr(t((error as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setErr('');
-    if (single && !isDemo && name !== single.shareId) {
+    if (single && !isDemo && name !== currentShareId) {
       if (!NAME_RE.test(name) || name.toLowerCase() === 'demo') {
         setErr(t('Use 3–64 letters, digits, - or _ for the link'));
         return;
@@ -96,7 +148,7 @@ function ShareConfigModal({
         if (w.id === 'demo') {
           await post('/settings/demo', commonBody);
         } else {
-          const body = single && name !== single.shareId ? { ...commonBody, shareId: name } : commonBody;
+          const body = single && name !== currentShareId ? { ...commonBody, shareId: name } : commonBody;
           await post(`/websites/${w.id}`, body);
         }
       }
@@ -187,6 +239,61 @@ function ShareConfigModal({
                       <input value={name} onChange={e => setName(e.target.value.trim())} spellCheck={false} />
                     </div>
                     <p className="muted small">{t('Letters, digits, - and _ (3–64). Changing the link makes the old one stop working.')}</p>
+                    {notice && (
+                      <div className="share-link-notice">
+                        <span>{notice}</span>
+                        {undoShareId && (
+                          <button type="button" className="button small" onClick={() => restoreLink(undoShareId)} disabled={busy}>
+                            {t('Undo')}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {!confirmRegen ? (
+                      <div className="share-danger-row">
+                        <button type="button" className="button small danger" onClick={() => setConfirmRegen(true)} disabled={busy}>
+                          <IconRefresh />
+                          <span>{t('New random link')}</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="share-danger-confirm" role="alert">
+                        <div className="share-danger-title">{t('Replace current link?')}</div>
+                        <p className="muted small">
+                          {t(
+                            'The current link will immediately stop working for everyone who has it. It will be saved in the link history below so you can restore it anytime.',
+                          )}
+                        </p>
+                        <div className="share-danger-actions">
+                          <button type="button" className="button small" onClick={() => setConfirmRegen(false)} disabled={busy}>
+                            {t('Cancel')}
+                          </button>
+                          <button type="button" className="button small danger" onClick={regenerateNow} disabled={busy}>
+                            {t('Yes, generate new link')}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {history && history.length > 0 && (
+                      <div className="share-history">
+                        <div className="share-history-title muted small">{t('Previous links')}</div>
+                        <div className="share-history-list">
+                          {history.map(h => (
+                            <div key={h.id} className="share-history-row">
+                              <span className="mono small share-history-slug" title={shareUrl(h.shareId)}>
+                                {h.shareId}
+                              </span>
+                              <span className="muted small" title={new Date(h.replacedAt).toLocaleString(locale())}>
+                                {timeAgo(h.replacedAt)}
+                              </span>
+                              <button type="button" className="button small" onClick={() => restoreLink(h.shareId)} disabled={busy}>
+                                {t('Restore')}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </>
                 )}
               </div>
@@ -276,10 +383,6 @@ function ShareRow({
       setBusy(false);
     }
   };
-  const regenerate = async () => {
-    if (!confirm(t('Create a new random link? The old link stops working.'))) return;
-    await update(true);
-  };
   const copy = async () => {
     if (!w.shareId) return;
     try {
@@ -357,18 +460,6 @@ function ShareRow({
               <button className="button small" onClick={onConfigure}>
                 {t('Configure')}
               </button>
-              {!isDemo && (
-                <button
-                  className="button small share-regen-btn"
-                  onClick={regenerate}
-                  disabled={busy}
-                  title={t('Create a new random link; the old one stops working')}
-                  aria-label={t('New link')}
-                >
-                  <IconRefresh />
-                  <span>{t('New link')}</span>
-                </button>
-              )}
             </div>
           </>
         )}
