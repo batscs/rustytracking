@@ -252,6 +252,175 @@ pub async fn website_report(State(state): State<AppState>, user: AuthUser, Path(
     Ok(Json(out))
 }
 
+pub async fn overview(State(state): State<AppState>, user: AuthUser, Query(q): Q) -> ApiResult<Json<Value>> {
+    if user.share.is_some() {
+        return Err(AppError::unauthorized());
+    }
+    let visible: Vec<(i64, String)> = state
+        .websites
+        .read()
+        .unwrap()
+        .values()
+        .filter(|w| !w.pending && (user.is_admin() || w.user_id.as_deref() == Some(user.id.as_str()) || w.viewers.iter().any(|v| *v == user.id)))
+        .map(|w| (w.id, w.uuid.clone()))
+        .collect();
+
+    let (start, end) = date_range(&q);
+    let days = (end - start).num_days().max(0) as u64 + 1;
+    let prev_end = start - Days::new(1);
+    let prev_start = prev_end - Days::new(days.saturating_sub(1));
+    let (s_str, e_str) = (start.to_string(), end.to_string());
+    let (ps_str, pe_str) = (prev_start.to_string(), prev_end.to_string());
+
+    let out = state
+        .db
+        .run(move |conn| {
+            let configured = bing::load_api_key(conn)?.is_some();
+            let mut sites = Vec::new();
+            let mut unmapped = Vec::new();
+            let (mut tot_clicks, mut tot_impr, mut tot_pos_sum, mut tot_pos_w) = (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
+            let (mut prev_tot_clicks, mut prev_tot_impr, mut prev_pos_sum, mut prev_pos_w) = (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
+            let mut tot_backlinks: i64 = 0;
+            let mut tot_crawl_errors: i64 = 0;
+
+            for (wid, uuid) in visible {
+                let (name, domain): (String, Option<String>) =
+                    conn.query_row("SELECT name, domain FROM website WHERE id = ?1", [wid], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                let site = conn
+                    .query_row("SELECT site_url, data_until, error FROM bing_site WHERE website_id = ?1", [wid], |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?))
+                    })
+                    .optional()?;
+                let Some((site_url, data_until, error)) = site else {
+                    unmapped.push(json!({ "id": uuid, "name": name, "domain": domain }));
+                    continue;
+                };
+
+                let (mut clicks, mut impressions) = query_totals(conn, wid, &s_str, &e_str)?;
+                if clicks == 0.0 && impressions == 0.0 {
+                    (clicks, impressions) = conn.query_row(
+                        "SELECT coalesce(sum(clicks), 0), coalesce(sum(impressions), 0) FROM bing_query WHERE website_id = ?1 AND date BETWEEN ?2 AND ?3",
+                        params![wid, &s_str, &e_str],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )?;
+                }
+                let (mut prev_clicks, mut prev_impressions) = query_totals(conn, wid, &ps_str, &pe_str)?;
+                if prev_clicks == 0.0 && prev_impressions == 0.0 {
+                    (prev_clicks, prev_impressions) = conn.query_row(
+                        "SELECT coalesce(sum(clicks), 0), coalesce(sum(impressions), 0) FROM bing_query WHERE website_id = ?1 AND date BETWEEN ?2 AND ?3",
+                        params![wid, &ps_str, &pe_str],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )?;
+                }
+
+                let (pos_sum, pos_w): (f64, f64) = conn.query_row(
+                    "SELECT coalesce(sum(imp_pos * impressions), 0), coalesce(sum(impressions), 0) FROM bing_query WHERE website_id = ?1 AND date BETWEEN ?2 AND ?3",
+                    params![wid, &s_str, &e_str],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?;
+                let (p_pos_sum, p_pos_w): (f64, f64) = conn.query_row(
+                    "SELECT coalesce(sum(imp_pos * impressions), 0), coalesce(sum(impressions), 0) FROM bing_query WHERE website_id = ?1 AND date BETWEEN ?2 AND ?3",
+                    params![wid, &ps_str, &pe_str],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?;
+
+                let avg_pos = if pos_w > 0.0 { pos_sum / pos_w } else { 0.0 };
+                let prev_pos = if p_pos_w > 0.0 { p_pos_sum / p_pos_w } else { 0.0 };
+
+                let top_query: Option<String> = conn
+                    .query_row(
+                        "SELECT query FROM bing_query WHERE website_id = ?1 AND date BETWEEN ?2 AND ?3 GROUP BY query ORDER BY sum(clicks) DESC, sum(impressions) DESC LIMIT 1",
+                        params![wid, &s_str, &e_str],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+
+                let backlinks: i64 = conn.query_row(
+                    "SELECT coalesce(sum(count), 0) FROM bing_backlink WHERE website_id = ?1",
+                    [wid],
+                    |r| r.get(0),
+                )?;
+
+                let (in_index, crawl_errors): (i64, i64) = conn
+                    .query_row(
+                        "SELECT in_index, crawl_errors FROM bing_crawl WHERE website_id = ?1 ORDER BY date DESC LIMIT 1",
+                        [wid],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?
+                    .unwrap_or((0, 0));
+
+                tot_clicks += clicks;
+                tot_impr += impressions;
+                tot_pos_sum += pos_sum;
+                tot_pos_w += pos_w;
+                prev_tot_clicks += prev_clicks;
+                prev_tot_impr += prev_impressions;
+                prev_pos_sum += p_pos_sum;
+                prev_pos_w += p_pos_w;
+                tot_backlinks += backlinks;
+                tot_crawl_errors += crawl_errors;
+
+                sites.push(json!({
+                    "id": uuid,
+                    "name": name,
+                    "domain": domain,
+                    "siteUrl": site_url,
+                    "dataUntil": data_until,
+                    "error": error,
+                    "totals": {
+                        "clicks": clicks,
+                        "impressions": impressions,
+                        "ctr": if impressions > 0.0 { clicks / impressions } else { 0.0 },
+                        "position": avg_pos,
+                    },
+                    "prev": {
+                        "clicks": prev_clicks,
+                        "impressions": prev_impressions,
+                        "ctr": if prev_impressions > 0.0 { prev_clicks / prev_impressions } else { 0.0 },
+                        "position": prev_pos,
+                    },
+                    "topQuery": top_query,
+                    "backlinks": backlinks,
+                    "inIndex": in_index,
+                    "crawlErrors": crawl_errors,
+                }));
+            }
+
+            sites.sort_by(|a, b| {
+                let ac = a["totals"]["clicks"].as_f64().unwrap_or(0.0);
+                let bc = b["totals"]["clicks"].as_f64().unwrap_or(0.0);
+                let ai = a["totals"]["impressions"].as_f64().unwrap_or(0.0);
+                let bi = b["totals"]["impressions"].as_f64().unwrap_or(0.0);
+                bc.partial_cmp(&ac)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| bi.partial_cmp(&ai).unwrap_or(std::cmp::Ordering::Equal))
+            });
+
+            Ok(json!({
+                "configured": configured,
+                "totals": {
+                    "clicks": tot_clicks,
+                    "impressions": tot_impr,
+                    "ctr": if tot_impr > 0.0 { tot_clicks / tot_impr } else { 0.0 },
+                    "position": if tot_pos_w > 0.0 { tot_pos_sum / tot_pos_w } else { 0.0 },
+                },
+                "prev": {
+                    "clicks": prev_tot_clicks,
+                    "impressions": prev_tot_impr,
+                    "ctr": if prev_tot_impr > 0.0 { prev_tot_clicks / prev_tot_impr } else { 0.0 },
+                    "position": if prev_pos_w > 0.0 { prev_pos_sum / prev_pos_w } else { 0.0 },
+                },
+                "backlinks": tot_backlinks,
+                "crawlErrors": tot_crawl_errors,
+                "sites": sites,
+                "unmapped": unmapped,
+            }))
+        })
+        .await?;
+    Ok(Json(out))
+}
+
 pub async fn get_settings(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     require_admin(&user)?;
     let (api_key, websites) = state

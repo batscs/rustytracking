@@ -33,6 +33,7 @@ export default {
   '{n} visits': '{n} Besuche',
 
   // Events
+  'Search events': 'Events suchen',
   'Search events or pages': 'Events oder Seiten suchen',
   'Unique events': 'Eindeutige Events',
   'No event properties. Send data with {code}.': 'Keine Event-Eigenschaften. Senden Sie Daten mit {code}.',

@@ -1,6 +1,9 @@
 /** App shell, login, websites list, sharing, overview, shared components and formatting. */
 export default {
   // Navigation and shell
+  General: 'Allgemein',
+  Management: 'Verwaltung',
+  'Main menu': 'Hauptmenü',
   Overview: 'Übersicht',
   Events: 'Events',
   Conversions: 'Conversions',
@@ -78,6 +81,8 @@ export default {
   '{n} of {total} pages': '{n} von {total} Seiten',
   'Public link is on': 'Öffentlicher Link ist aktiv',
   'Public link is off': 'Öffentlicher Link ist deaktiviert',
+  'Public link': 'Öffentlicher Link',
+  Actions: 'Aktionen',
   'A public link opens a read-only dashboard of one website without a login. Under “Configure” you choose the link name and which pages the visitor sees. Settings are never shown; visitor sessions, reports and search engine data are off by default. “Last opened” only counts people who are not logged in here; reloads within 30 minutes count as one visit.':
     'Ein öffentlicher Link öffnet ohne Anmeldung ein schreibgeschütztes Dashboard einer Website. Unter „Konfigurieren“ legen Sie den Linknamen fest und welche Seiten Besucher sehen. Einstellungen werden nie angezeigt; Sitzungen, Berichte und Suchmaschinen-Daten sind standardmäßig deaktiviert. „Zuletzt geöffnet“ zählt nur Personen, die hier nicht angemeldet sind; erneutes Laden innerhalb von 30 Minuten zählt als ein Besuch.',
   'Shared dashboards': 'Freigegebene Dashboards',

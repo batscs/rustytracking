@@ -43,7 +43,7 @@ import { Overview } from './pages/Overview';
 import { Realtime } from './pages/Realtime';
 import { Report } from './pages/Report';
 import { SearchOverview, SearchReport, SeoImprovements } from './pages/Search';
-import { BingReport } from './pages/Bing';
+import { BingOverview, BingReport } from './pages/Bing';
 import { Sessions } from './pages/Sessions';
 import {
   AlertsSettings,
@@ -168,61 +168,121 @@ export function WebsiteNav({
   );
 }
 
+function MainNav({ user }: { user: User | null }) {
+  return (
+    <nav className="side-group main-nav">
+      <div className="nav-section">{t('General')}</div>
+      <NavLink to="/overview" className="nav-item">
+        <IconDashboard /> {t('Overview')}
+      </NavLink>
+      <NavLink end to="/websites" className="nav-item">
+        <IconGlobe /> {t('Websites')}
+      </NavLink>
+
+      <div className="nav-section">{t('Search engines')}</div>
+      <NavLink to="/search" className="nav-item">
+        <IconSearch /> {t('Google Search')}
+      </NavLink>
+      <NavLink to="/bing" className="nav-item">
+        <IconBing /> {t('Bing Search')}
+      </NavLink>
+
+      <div className="nav-section">{t('Management')}</div>
+      <NavLink to="/incidents" className="nav-item">
+        <IconIncident /> {t('Incidents')}
+      </NavLink>
+      {user?.isAdmin && (
+        <NavLink to="/sharing" className="nav-item">
+          <IconShare /> {t('Sharing')}
+        </NavLink>
+      )}
+      <NavLink to="/settings" className="nav-item">
+        <IconSettings /> {t('Settings')}
+      </NavLink>
+    </nav>
+  );
+}
+
 function Sidebar({ user }: { user: User | null }) {
   const navigate = useNavigate();
   const match = useMatch('/websites/:websiteId/*');
   const websiteId = match?.params.websiteId;
-  // Phones: a website's pages live in a full-screen menu behind a burger button.
   const [menuOpen, setMenuOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<'website' | 'main'>('website');
   const { pathname } = useLocation();
-  useEffect(() => setMenuOpen(false), [pathname]);
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+  useEffect(() => {
+    setDrawerTab(websiteId ? 'website' : 'main');
+  }, [websiteId]);
   useEffect(() => {
     document.body.classList.toggle('menu-open', menuOpen);
     return () => document.body.classList.remove('menu-open');
   }, [menuOpen]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
+
+  const toggleMenu = () => {
+    setMenuOpen(open => {
+      const next = !open;
+      if (next && websiteId) setDrawerTab('website');
+      return next;
+    });
+  };
 
   return (
     <aside className="sidebar">
-      {websiteId && (
-        <button className="side-burger" onClick={() => setMenuOpen(o => !o)} aria-label={t('Menu')} aria-expanded={menuOpen}>
-          {menuOpen ? <IconClose /> : <IconMenu />}
-        </button>
-      )}
+      <button className="side-burger" onClick={toggleMenu} aria-label={t('Menu')} aria-expanded={menuOpen}>
+        {menuOpen ? <IconClose /> : <IconMenu />}
+      </button>
       <Link to="/overview" className="brand">
         <Brand size={28} />
       </Link>
 
-      {websiteId ? (
-        <div className={`side-website${menuOpen ? ' open' : ''}`}>
-          <Link to="/websites" className="side-back">
-            <IconChevron /> {t('All websites')}
-          </Link>
-          <WebsiteNav websiteId={websiteId} base={`/websites/${websiteId}`} />
-        </div>
-      ) : (
-        <nav className="side-group main-nav">
-          <NavLink to="/overview" className="nav-item">
-            <IconDashboard /> {t('Overview')}
-          </NavLink>
-          <NavLink end to="/websites" className="nav-item">
-            <IconGlobe /> {t('Websites')}
-          </NavLink>
-          <NavLink to="/search" className="nav-item">
-            <IconSearch /> {t('Google Search')}
-          </NavLink>
-          <NavLink to="/incidents" className="nav-item">
-            <IconIncident /> {t('Incidents')}
-          </NavLink>
-          {user?.isAdmin && (
-            <NavLink to="/sharing" className="nav-item">
-              <IconShare /> {t('Sharing')}
-            </NavLink>
-          )}
-          <NavLink to="/settings" className="nav-item">
-            <IconSettings /> {t('Settings')}
-          </NavLink>
-        </nav>
-      )}
+      <div className={`side-backdrop${menuOpen ? ' open' : ''}`} onClick={() => setMenuOpen(false)} />
+
+      <div className={`side-drawer${menuOpen ? ' open' : ''}`}>
+        {websiteId && (
+          <div className="mobile-drawer-switch" role="tablist" aria-label={t('Menu')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={drawerTab === 'website'}
+              className={drawerTab === 'website' ? 'active' : ''}
+              onClick={() => setDrawerTab('website')}
+            >
+              {t('Website')}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={drawerTab === 'main'}
+              className={drawerTab === 'main' ? 'active' : ''}
+              onClick={() => setDrawerTab('main')}
+            >
+              {t('Main menu')}
+            </button>
+          </div>
+        )}
+
+        {websiteId && drawerTab === 'website' ? (
+          <div className="side-website">
+            <Link to="/websites" className="side-back">
+              <IconChevron /> {t('All websites')}
+            </Link>
+            <WebsiteNav websiteId={websiteId} base={`/websites/${websiteId}`} />
+          </div>
+        ) : (
+          <MainNav user={user} />
+        )}
+      </div>
 
       <div className="side-bottom">
         <Dropdown
@@ -318,43 +378,7 @@ function Shell() {
       <main className="surface" ref={surface}>
         <Outlet />
       </main>
-      <MobileTabs user={user} />
     </div>
-  );
-}
-
-/** Bottom tab bar on phones (hidden on larger screens, where the sidebar has these links). */
-function MobileTabs({ user }: { user: User | null }) {
-  const inSite = !!useMatch('/websites/:websiteId/*');
-  return (
-    <nav className="mobile-tabs">
-      <NavLink to="/overview" className="mobile-tab">
-        <IconDashboard />
-        <span>{t('Overview')}</span>
-      </NavLink>
-      <NavLink to="/websites" className={({ isActive }) => `mobile-tab${isActive || inSite ? ' active' : ''}`}>
-        <IconGlobe />
-        <span>{t('Websites')}</span>
-      </NavLink>
-      <NavLink to="/incidents" className="mobile-tab">
-        <IconIncident />
-        <span>{t('Incidents')}</span>
-      </NavLink>
-      <NavLink to="/search" className="mobile-tab">
-        <IconSearch />
-        <span>{t('Google')}</span>
-      </NavLink>
-      {user?.isAdmin && (
-        <NavLink to="/sharing" className="mobile-tab">
-          <IconShare />
-          <span>{t('Sharing')}</span>
-        </NavLink>
-      )}
-      <NavLink to="/settings" className="mobile-tab">
-        <IconSettings />
-        <span>{t('Settings')}</span>
-      </NavLink>
-    </nav>
   );
 }
 
@@ -410,6 +434,7 @@ export function App() {
         <Route path="/websites" element={<Websites />} />
         <Route path="/overview" element={<GlobalOverview />} />
         <Route path="/search" element={<SearchOverview />} />
+        <Route path="/bing" element={<BingOverview />} />
         <Route path="/incidents" element={<Incidents />} />
         <Route path="/sharing" element={<Sharing />} />
         <Route path="/reports" element={<OldReports />} />

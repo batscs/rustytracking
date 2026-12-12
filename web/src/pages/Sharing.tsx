@@ -1,4 +1,5 @@
 import { FormEvent, useMemo, useState } from 'react';
+import { IconCheck, IconCopy, IconExternalLink, IconRefresh } from '../components/Icons';
 import { SortHeader, compareBy, useSort } from '../components/Sort';
 import { post, useApi } from '../api';
 import { Empty, Favicon, Loading, Modal } from '../components/ui';
@@ -305,55 +306,72 @@ function ShareRow({
         )}
         <div className="share-site">
           <Favicon websiteId={w.id} name={w.name} small />
-          <div>
+          <div className="share-site-meta">
             <b>
               {w.name} {isDemo && <span className="demo-pill">{t('Demo')}</span>}
             </b>
             <div className="muted small">{w.domain}</div>
           </div>
         </div>
-        <div className="share-link">
-          {w.shareId ? (
-            <>
-              <input readOnly value={shareUrl(w.shareId)} onFocus={e => e.target.select()} />
-              <button className="button small" onClick={copy}>
-                {copied ? t('Copied') : t('Copy')}
-              </button>
-              <a className="button small" href={shareUrl(w.shareId)} target="_blank" rel="noreferrer">
-                {t('Open')}
-              </a>
-              <button className="button small" onClick={onConfigure}>
-                {t('Configure')}
-              </button>
-              {!isDemo && (
-                <button className="button small" onClick={regenerate} disabled={busy} title={t('Create a new random link; the old one stops working')}>
-                  {t('New link')}
+        {w.shareId && (
+          <>
+            <div className="share-link">
+              <div className="share-url-group">
+                <input readOnly value={shareUrl(w.shareId)} onFocus={e => e.target.select()} />
+                <button
+                  type="button"
+                  className={`share-url-btn${copied ? ' copied' : ''}`}
+                  onClick={copy}
+                  title={copied ? t('Copied') : t('Copy')}
+                  aria-label={copied ? t('Copied') : t('Copy')}
+                >
+                  {copied ? <IconCheck /> : <IconCopy />}
                 </button>
-              )}
-            </>
-          ) : (
-            <span className="muted small">{t('Not shared')}</span>
-          )}
-        </div>
-        <div className="share-seen small" title={w.shareViewedAt ? new Date(w.shareViewedAt).toLocaleString(locale()) : undefined}>
-          {w.shareId && (
-            <>
+                <a
+                  className="share-url-btn"
+                  href={shareUrl(w.shareId)}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={t('Open')}
+                  aria-label={t('Open')}
+                >
+                  <IconExternalLink />
+                </a>
+              </div>
+            </div>
+            <div className="share-seen small" title={w.shareViewedAt ? new Date(w.shareViewedAt).toLocaleString(locale()) : undefined}>
               {isDemo ? (
-                <span className="muted">{t('Demo dashboard')}</span>
+                <div className="muted">{t('Demo dashboard')}</div>
               ) : w.shareViewedAt ? (
-                <>
-                  <span className="muted">{t('Last opened')}</span> {timeAgo(w.shareViewedAt)} ·{' '}
-                  {w.shareViews === 1 ? t('1 visit') : t('{n} visits', { n: w.shareViews ?? 0 })}
-                </>
+                <div>
+                  {timeAgo(w.shareViewedAt)} · {w.shareViews === 1 ? t('1 visit') : t('{n} visits', { n: w.shareViews ?? 0 })}
+                </div>
               ) : (
-                <span className="muted">{t('Not opened yet')}</span>
+                <div className="muted">{t('Not opened yet')}</div>
               )}
               <div className="muted">
                 {shown === SHARE_PAGES.length + 1 ? t('All pages') : t('{n} of {total} pages', { n: shown, total: SHARE_PAGES.length + 1 })}
               </div>
-            </>
-          )}
-        </div>
+            </div>
+            <div className="share-actions">
+              <button className="button small" onClick={onConfigure}>
+                {t('Configure')}
+              </button>
+              {!isDemo && (
+                <button
+                  className="button small share-regen-btn"
+                  onClick={regenerate}
+                  disabled={busy}
+                  title={t('Create a new random link; the old one stops working')}
+                  aria-label={t('New link')}
+                >
+                  <IconRefresh />
+                  <span>{t('New link')}</span>
+                </button>
+              )}
+            </div>
+          </>
+        )}
         <label className="switch" title={w.shareId ? t('Public link is on') : t('Public link is off')}>
           <input type="checkbox" checked={!!w.shareId} disabled={busy} onChange={e => update(e.target.checked)} />
           <span className="slider" />
@@ -381,21 +399,21 @@ export function Sharing() {
   const { sharedList, unsharedList } = useMemo(() => {
     const demoSite: Website | null = demoCfg
       ? {
-          id: 'demo',
-          name: 'Muster GmbH',
-          domain: 'muster-gmbh.de',
-          allowedDomains: [],
-          shareId: demoCfg.enabled ? 'demo' : null,
-          createdAt: '',
-          uptimeOn: true,
-          speedOn: true,
-          searchOn: true,
-          bingOn: true,
-          sharePages: demoCfg.sharePages,
-          shareSessionPrivacy: demoCfg.shareSessionPrivacy,
-          shareTheme: demoCfg.shareTheme,
-          shareLang: demoCfg.shareLang,
-        }
+        id: 'demo',
+        name: 'Muster GmbH',
+        domain: 'muster-gmbh.de',
+        allowedDomains: [],
+        shareId: demoCfg.enabled ? 'demo' : null,
+        createdAt: '',
+        uptimeOn: true,
+        speedOn: true,
+        searchOn: true,
+        bingOn: true,
+        sharePages: demoCfg.sharePages,
+        shareSessionPrivacy: demoCfg.shareSessionPrivacy,
+        shareTheme: demoCfg.shareTheme,
+        shareLang: demoCfg.shareLang,
+      }
       : null;
     const all = [...(data?.data ?? []), ...(demoSite ? [demoSite] : [])];
     const shared = all
@@ -465,9 +483,10 @@ export function Sharing() {
                     aria-label={t('Select all')}
                   />
                   <SortHeader label={t('Website')} k="name" sort={sort} onSort={toggle} />
-                  <span className="share-spacer" />
-                  <SortHeader label={t('Last opened')} k="opened" sort={sort} onSort={toggle} numeric />
-                  <span className="share-spacer" />
+                  <span className="share-head-link">{t('Public link')}</span>
+                  <SortHeader label={t('Last opened')} k="opened" sort={sort} onSort={toggle} />
+                  <span className="share-head-actions">{t('Actions')}</span>
+                  <span />
                 </div>
                 {sharedList.map(w => (
                   <ShareRow

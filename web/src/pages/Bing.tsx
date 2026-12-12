@@ -1,12 +1,13 @@
 import { ReactNode, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { canEdit, isShared, useApi } from '../api';
 import { SearchChart } from '../components/charts';
+import { DateRangePicker } from '../components/controls';
 import { Metric, MetricsBar } from '../components/metrics';
 import { SortHeader, compareBy } from '../components/Sort';
 import { Empty, ErrorMessage, Loading, Tabs } from '../components/ui';
 import { formatNumber } from '../format';
-import { useDashboard } from '../hooks';
+import { ALL_WEBSITES, useDashboard } from '../hooks';
 import { locale, t } from '../i18n';
 
 type BingTotals = { clicks: number; impressions: number; ctr: number; position: number };
@@ -272,6 +273,166 @@ export function BingReport() {
             {chart && <SearchChart days={chart.days} clicks={chart.clicks} impressions={chart.impressions} />}
           </section>
           <BingTables data={data} />
+        </>
+      )}
+    </div>
+  );
+}
+
+type BingOverviewData = {
+  configured: boolean;
+  totals: BingTotals;
+  prev: BingTotals;
+  backlinks: number;
+  crawlErrors: number;
+  sites: {
+    id: string;
+    name: string;
+    domain: string | null;
+    siteUrl: string;
+    dataUntil: string | null;
+    error: string | null;
+    totals: BingTotals;
+    prev: BingTotals;
+    topQuery: string | null;
+    backlinks: number;
+    inIndex: number;
+    crawlErrors: number;
+  }[];
+  unmapped: { id: string; name: string; domain: string | null }[];
+};
+
+export function BingOverview() {
+  const { query } = useDashboard(ALL_WEBSITES);
+  const { data, error } = useApi<BingOverviewData>('/bing/overview', {
+    startAt: query.startAt,
+    endAt: query.endAt,
+    timezone: query.timezone,
+  });
+  const { search } = useLocation();
+  const max = Math.max(1, ...(data?.sites ?? []).map(s => s.totals.clicks));
+
+  return (
+    <div className="page search-page">
+      <div className="page-header">
+        <h1>{t('Bing Search')}</h1>
+        <span className="muted">
+          {data && data.sites.length > 0 && (data.sites.length === 1 ? t('1 website') : t('{n} websites', { n: data.sites.length }))}
+        </span>
+        <div className="header-controls">
+          <DateRangePicker websiteId={ALL_WEBSITES} />
+        </div>
+      </div>
+      <ErrorMessage error={error} />
+      {!data ? (
+        <Loading />
+      ) : data.sites.length === 0 ? (
+        <section className="panel">
+          <Empty>
+            <p>{t('No website is connected to Bing Webmaster Tools yet.')}</p>
+            <p className="muted small">
+              {t('Once connected you see Bing search queries, top pages, crawl statistics and referring backlinks.')}
+            </p>
+            {canEdit() && (
+              <Link className="button primary" to="/settings/search?tab=bing">
+                {data.configured ? t('Connect website') : t('Set up Bing Webmaster Tools')}
+              </Link>
+            )}
+          </Empty>
+        </section>
+      ) : (
+        <>
+          <MetricsBar
+            metrics={[
+              { label: t('Clicks'), value: data.totals.clicks, prev: data.prev.clicks },
+              { label: t('Impressions'), value: data.totals.impressions, prev: data.prev.impressions },
+              {
+                label: t('Click rate'),
+                value: data.totals.ctr * 100,
+                prev: data.prev.impressions ? data.prev.ctr * 100 : undefined,
+                format: n => `${dec(n)} %`,
+              },
+              {
+                label: t('Ø position'),
+                value: data.totals.position,
+                prev: data.prev.impressions ? data.prev.position : undefined,
+                format: n => (data.totals.impressions ? dec(n) : '–'),
+                reverseColors: true,
+              },
+              { label: t('Inbound links'), value: data.backlinks },
+              { label: t('Crawl errors'), value: data.crawlErrors },
+            ]}
+          />
+          <section className="panel">
+            <h2 className="panel-title">{t('Websites in Bing search')}</h2>
+            <div className="table-wrap">
+              <table className="table search-table">
+                <thead>
+                  <tr>
+                    <th>{t('Website')}</th>
+                    <th className="num">{t('Clicks')}</th>
+                    <th className="num">{t('Change')}</th>
+                    <th className="num">{t('Impressions')}</th>
+                    <th className="num">{t('Position')}</th>
+                    <th>{t('Top search term')}</th>
+                    <th className="num">{t('Backlinks')}</th>
+                    <th className="num">{t('Crawl errors')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.sites.map(s => {
+                    const ch = s.prev.clicks ? Math.round((s.totals.clicks / s.prev.clicks - 1) * 100) : null;
+                    return (
+                      <tr key={s.id}>
+                        <td className="fill-cell">
+                          <i style={{ width: `${(s.totals.clicks / max) * 100}%` }} />
+                          <span>
+                            <Link to={`/websites/${s.id}/bing${search}`}>
+                              <b>{s.name}</b>
+                            </Link>
+                            <div className="muted small">{s.error ? <span className="text-danger">{t('Sync failed')}</span> : s.domain}</div>
+                          </span>
+                        </td>
+                        <td className="num">{formatNumber(s.totals.clicks)}</td>
+                        <td className="num">
+                          {ch === null ? (
+                            '–'
+                          ) : (
+                            <span className={`metric-change ${ch >= 0 ? 'up' : 'down'}`}>
+                              {ch >= 0 ? '+' : '−'}
+                              {Math.abs(ch)} %
+                            </span>
+                          )}
+                        </td>
+                        <td className="num">{formatNumber(s.totals.impressions)}</td>
+                        <td className="num">{s.totals.impressions ? <Pos value={s.totals.position} /> : '–'}</td>
+                        <td>{s.topQuery ?? <span className="muted">–</span>}</td>
+                        <td className="num">{formatNumber(s.backlinks)}</td>
+                        <td className={`num${s.crawlErrors ? ' text-danger' : ''}`}>{s.crawlErrors ? formatNumber(s.crawlErrors) : '–'}</td>
+                      </tr>
+                    );
+                  })}
+                  {data.unmapped.map(w => (
+                    <tr key={w.id} className="muted">
+                      <td>
+                        <b>{w.name}</b>
+                        <div className="small">{w.domain}</div>
+                      </td>
+                      <td colSpan={7}>
+                        {t('Not connected to Bing Webmaster Tools')}
+                        {canEdit() && (
+                          <>
+                            {' · '}
+                            <Link to="/settings/search?tab=bing">{t('Connect')}</Link>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </>
       )}
     </div>

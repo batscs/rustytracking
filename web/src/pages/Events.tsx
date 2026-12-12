@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { useApi } from '../api';
 import { EventsChart } from '../components/charts';
 import { MetricsBar, MetricsTable } from '../components/metrics';
-import { Empty, Loading, Tabs } from '../components/ui';
+import { Avatar, Empty, Loading, Tabs } from '../components/ui';
 import { Flag, countryName, formatNumber } from '../format';
 import { useDashboard } from '../hooks';
 import { locale, t } from '../i18n';
@@ -27,6 +27,7 @@ function ActivityLog({ websiteId }: { websiteId: string }) {
   const [search, setSearch] = useState('');
   const { data, loading } = useApi<{ data: EventRow[]; count: number; pageSize: number }>(`/websites/${websiteId}/events`, {
     ...query,
+    eventType: 2,
     page,
     pageSize: 30,
     search,
@@ -38,7 +39,7 @@ function ActivityLog({ websiteId }: { websiteId: string }) {
         <span />
         <input
           className="search-input"
-          placeholder={t('Search events or pages')}
+          placeholder={t('Search events')}
           value={search}
           onChange={e => {
             setSearch(e.target.value);
@@ -50,42 +51,36 @@ function ActivityLog({ websiteId }: { websiteId: string }) {
       {data && data.data.length === 0 && <Empty />}
       {data && data.data.length > 0 && (
         <div className="table-wrap">
-          <table className="table">
+          <table className="table events-activity-table">
             <thead>
               <tr>
-                <th>{t('Time')}</th>
+                <th>{t('Session')}</th>
                 <th>{t('Activity')}</th>
                 <th>{t('Location')}</th>
-                <th>{t('Session')}</th>
+                <th className="num">{t('Time')}</th>
               </tr>
             </thead>
             <tbody>
               {data.data.map(e => (
                 <tr key={e.id}>
-                  <td className="nowrap muted">{new Date(e.createdAt).toLocaleString(locale())}</td>
-                  <td>
-                    {e.eventType === 2 ? (
-                      <>
-                        <span className="badge event">{t('Event')}</span> <b>{e.eventName}</b>{' '}
-                        <span className="muted small">{t('on {path}', { path: e.urlPath })}</span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="badge">{t('View')}</span> {e.urlPath}
-                      </>
-                    )}
+                  <td className="events-session-col">
+                    <SessionLink websiteId={websiteId} sessionId={e.sessionId}>
+                      <span className="session-cell">
+                        <Avatar seed={e.sessionId} size={24} />
+                        <span className="mono small">{e.sessionId.slice(0, 8)}</span>
+                      </span>
+                    </SessionLink>
                   </td>
                   <td>
+                    <b>{e.eventName}</b> <span className="muted small">{t('on {path}', { path: e.urlPath })}</span>
+                  </td>
+                  <td className="nowrap">
                     <span className="metric-label">
                       <Flag code={e.country} />
                       {e.city || countryName(e.country)}
                     </span>
                   </td>
-                  <td>
-                    <SessionLink websiteId={websiteId} sessionId={e.sessionId}>
-                      <span className="mono small">{e.sessionId.slice(0, 8)}</span>
-                    </SessionLink>
-                  </td>
+                  <td className="num nowrap muted">{new Date(e.createdAt).toLocaleString(locale())}</td>
                 </tr>
               ))}
             </tbody>

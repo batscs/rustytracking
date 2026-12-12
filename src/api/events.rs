@@ -19,17 +19,27 @@ type Q = Query<HashMap<String, String>>;
 pub async fn list(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
     let website = website_for(&state, &user, &id)?;
     let f = Filters::parse(&q, Some(&website), false)?;
+    let event_type = q.get("eventType").and_then(|v| v.parse::<i64>().ok());
     let wid = website.id;
     let out = state
         .db
         .run(move |conn| {
             let mut params = Vec::new();
-            let from = f.from_where(wid, true, "", &mut params);
+            let extra = match event_type {
+                Some(1) => " AND e.event_type = 1",
+                Some(2) => " AND e.event_type = 2",
+                _ => "",
+            };
+            let from = f.from_where(wid, true, extra, &mut params);
             let search = match &f.search {
                 Some(s) => {
                     params.push(SqlValue::Text(format!("%{s}%")));
                     params.push(SqlValue::Text(format!("%{s}%")));
-                    " AND ((e.event_name LIKE ? AND e.event_type = 2) OR (e.url_path LIKE ? AND e.event_type = 1))"
+                    if event_type == Some(2) {
+                        " AND (e.event_name LIKE ? OR e.url_path LIKE ?)"
+                    } else {
+                        " AND ((e.event_name LIKE ? AND e.event_type = 2) OR (e.url_path LIKE ? AND e.event_type = 1))"
+                    }
                 }
                 None => "",
             };

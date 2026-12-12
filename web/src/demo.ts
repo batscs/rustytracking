@@ -368,7 +368,7 @@ export function handleDemoApi(path: string, params?: Params): any {
   }
 
   if (path === '/websites/demo/events') {
-    const rows = [
+    const allRows = [
       { id: '901', sessionId: 'demo-s1-a8f4c12e', createdAt: new Date(now - 18 * 60_000).toISOString(), urlPath: '/kontakt', eventType: 2, eventName: 'contact-submit', country: 'DE', city: 'München', hasData: true },
       { id: '902', sessionId: 'demo-s1-a8f4c12e', createdAt: new Date(now - 21 * 60_000).toISOString(), urlPath: '/leistungen', eventType: 1, eventName: null, country: 'DE', city: 'München', hasData: false },
       { id: '903', sessionId: 'demo-s2-7b91e20a', createdAt: new Date(now - 45 * 60_000).toISOString(), urlPath: '/projekte', eventType: 2, eventName: 'brochure-download', country: 'DE', city: 'Frankfurt am Main', hasData: true },
@@ -376,6 +376,12 @@ export function handleDemoApi(path: string, params?: Params): any {
       { id: '905', sessionId: 'demo-s3-44c0d981', createdAt: new Date(now - 9 * 3600_000).toISOString(), urlPath: '/kontakt', eventType: 2, eventName: 'call-click', country: 'AT', city: 'Wien', hasData: false },
       { id: '906', sessionId: 'demo-s4-19e7b53f', createdAt: new Date(now - 22 * 3600_000).toISOString(), urlPath: '/blog', eventType: 2, eventName: 'newsletter-signup', country: 'CH', city: 'Zürich', hasData: true },
     ];
+    const q = String(params?.search ?? '').trim().toLowerCase();
+    const rows = allRows.filter(r => {
+      if (Number(params?.eventType) === 2 && r.eventType !== 2) return false;
+      if (q && !(r.eventName ?? '').toLowerCase().includes(q) && !r.urlPath.toLowerCase().includes(q)) return false;
+      return true;
+    });
     return { data: rows, count: rows.length, page: 1, pageSize: 30 };
   }
 

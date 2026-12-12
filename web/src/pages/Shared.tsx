@@ -147,8 +147,11 @@ export function SharedShell() {
             <Brand size={28} />
           )}
         </div>
-        <div className={`side-website${menuOpen ? ' open' : ''}`}>
-          <WebsiteNav websiteId={websiteId} base={base} shared hideSiteHeader={!!branding?.hideOnShared} />
+        <div className={`side-backdrop${menuOpen ? ' open' : ''}`} onClick={() => setMenuOpen(false)} />
+        <div className={`side-drawer${menuOpen ? ' open' : ''}`}>
+          <div className="side-website">
+            <WebsiteNav websiteId={websiteId} base={base} shared hideSiteHeader={!!branding?.hideOnShared} />
+          </div>
         </div>
         <div className="side-bottom">
           <VisitorPrefs />

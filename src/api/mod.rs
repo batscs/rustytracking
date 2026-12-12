@@ -100,6 +100,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/settings/search/sync", post(search::sync_now))
         // Bing Webmaster Tools
         .route("/api/websites/{id}/bing", get(bing::website_report))
+        .route("/api/bing/overview", get(bing::overview))
         .route("/api/settings/bing", get(bing::get_settings).post(bing::set_settings))
         .route("/api/settings/bing/websites/{id}", post(bing::set_site))
         .route("/api/settings/bing/sync", post(bing::sync_now))

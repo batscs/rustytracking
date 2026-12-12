@@ -153,7 +153,10 @@ export default {
 
   // Overview
   'Websites in Google search': 'Websites in der Google-Suche',
+  'Websites in Bing search': 'Websites in der Bing-Suche',
   'Not connected to Search Console': 'Nicht mit der Search Console verbunden',
+  'Not connected to Bing Webmaster Tools': 'Nicht mit Bing Webmaster Tools verbunden',
+  'No website is connected to Bing Webmaster Tools yet.': 'Noch keine Website ist mit den Bing Webmaster Tools verbunden.',
   Connect: 'Verbinden',
   '“+” after the opportunities: estimated extra clicks per month if they are fixed.':
     '„+“ hinter den Chancen: geschätzte zusätzliche Klicks pro Monat, wenn sie umgesetzt werden.',

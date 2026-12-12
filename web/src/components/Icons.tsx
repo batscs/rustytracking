@@ -165,3 +165,26 @@ export const IconBing = () => (
     <path d="M6 3v14.2l4.2 3.3L18 15.8v-4.2l-5.6-2.4 1.9 4.5-4.3 2.5V5.4L6 3Z" />
   </Svg>
 );
+export const IconCopy = () => (
+  <Svg size={15}>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </Svg>
+);
+export const IconCheck = () => (
+  <Svg size={15}>
+    <path d="M5 12.5 9.5 17 19 7" />
+  </Svg>
+);
+export const IconExternalLink = () => (
+  <Svg size={15}>
+    <path d="M14 4h6v6M10 14 20 4" />
+    <path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" />
+  </Svg>
+);
+export const IconRefresh = () => (
+  <Svg size={15}>
+    <path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4" />
+    <path d="M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4" />
+  </Svg>
+);
