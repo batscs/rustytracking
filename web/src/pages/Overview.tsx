@@ -83,18 +83,6 @@ export function Overview() {
           <WeeklyTraffic websiteId={websiteId} />
         </section>
       </div>
-
-      <div className="grid two">
-        <TabbedMetrics websiteId={websiteId} heading={t('Events')} tabs={[{ id: 'event', label: t('Events'), metricLabel: t('Count') }]} />
-        <TabbedMetrics
-          websiteId={websiteId}
-          heading={t('Hosts')}
-          tabs={[
-            { id: 'hostname', label: t('Hostnames') },
-            { id: 'tag', label: t('Tags') },
-          ]}
-        />
-      </div>
     </div>
   );
 }
