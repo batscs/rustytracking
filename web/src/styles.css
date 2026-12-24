@@ -6147,6 +6147,37 @@ button.incident-summary-row:hover {
   width: 1%;
 }
 
+.rp-bars .rp-sign {
+  width: 23px;
+  padding-right: 8px;
+}
+
+.rp .rp-icon {
+  display: block;
+  width: 15px;
+  height: 15px;
+  object-fit: contain;
+}
+
+.rp svg.rp-icon {
+  fill: none;
+  stroke: #555;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rp .rp-site {
+  border-radius: 3px;
+}
+
+/* A hairline keeps white flags (Japan) visible on paper. */
+.rp .rp-country {
+  height: auto;
+  outline: 1px solid rgba(0, 0, 0, 0.14);
+  outline-offset: -1px;
+}
+
 .rp-label span,
 .rp-term span {
   display: block;

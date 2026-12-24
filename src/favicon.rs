@@ -331,9 +331,10 @@ pub async fn referrer_favicon(State(state): State<AppState>, Path(domain): Path<
     if fresh(&bin, FRESH_MISSING) && std::fs::metadata(&bin).map(|m| m.len() == 0).unwrap_or(false) {
         return StatusCode::NOT_FOUND.into_response();
     }
+    // Reports group by site: facebook.com may only be known as m.facebook.com.
     let known = state
         .db
-        .run(move |conn| Ok(conn.query_row("SELECT EXISTS (SELECT 1 FROM website_event WHERE referrer_domain = ?1)", [raw], |r| r.get::<_, bool>(0))?))
+        .run(move |conn| Ok(conn.query_row("SELECT EXISTS (SELECT 1 FROM website_event WHERE referrer_domain = ?1 OR referrer_domain LIKE '%.' || ?1)", [raw], |r| r.get::<_, bool>(0))?))
         .await
         .unwrap_or(false);
     if !known {

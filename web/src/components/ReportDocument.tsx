@@ -321,13 +321,68 @@ const Figures = localized(function Figures({ items, compare }: { items: Figure[]
   );
 });
 
-const Bars = localized(function Bars({ rows, max, colour, compare }: { rows: { label: string; y: number; prev: number }[]; max?: number; colour?: string; compare: boolean }) {
+/** What stands in front of a row's name. */
+type RowIcon = { type: 'site' | 'country' | 'device'; value: string };
+type Row = { label: string; y: number; prev: number; icon?: RowIcon };
+
+/** Line drawings in the text colour: the dashboard's coloured ones would fight with the accent. */
+const DEVICE_SHAPES: Record<string, ReactNode> = {
+  mobile: (
+    <>
+      <rect x="4.5" y="1.5" width="7" height="13" rx="1.5" />
+      <path d="M7.2 12.5h1.6" />
+    </>
+  ),
+  tablet: (
+    <>
+      <rect x="2.75" y="1.5" width="10.5" height="13" rx="1.5" />
+      <path d="M7 12.5h2" />
+    </>
+  ),
+  laptop: (
+    <>
+      <rect x="3" y="3" width="10" height="7.5" rx="1" />
+      <path d="M1 13h14" />
+    </>
+  ),
+  desktop: (
+    <>
+      <rect x="1.5" y="2" width="13" height="9" rx="1" />
+      <path d="M8 11v3M5 14h6" />
+    </>
+  ),
+};
+const GLOBE = (
+  <>
+    <circle cx="8" cy="8" r="6.25" />
+    <path d="M1.75 8h12.5M8 1.75c4.2 4 4.2 8.5 0 12.5M8 1.75c-4.2 4-4.2 8.5 0 12.5" />
+  </>
+);
+
+/** Not lazy: sheets out of sight must have their icons when printed. */
+function RowSign({ type, value }: RowIcon) {
+  const [failed, setFailed] = useState(false);
+  if (type === 'device' || failed) {
+    const shape = type === 'device' ? (DEVICE_SHAPES[value] ?? DEVICE_SHAPES.desktop) : GLOBE;
+    return (
+      <svg className="rp-icon" viewBox="0 0 16 16" aria-hidden="true">
+        {shape}
+      </svg>
+    );
+  }
+  const src = type === 'country' ? `/images/country/${(value || 'xx').toLowerCase()}.png` : `/api/favicon/${encodeURIComponent(value)}`;
+  return <img className={`rp-icon rp-${type}`} src={src} alt="" onError={() => setFailed(true)} />;
+}
+
+const Bars = localized(function Bars({ rows, max, colour, compare }: { rows: Row[]; max?: number; colour?: string; compare: boolean }) {
   const top = max ?? Math.max(1, ...rows.map(r => r.y));
+  const icons = rows.some(r => r.icon);
   return (
     <table className="rp-bars">
       <tbody>
         {rows.map((r, i) => (
           <tr key={i}>
+            {icons && <td className="rp-sign">{r.icon && <RowSign key={r.icon.value} {...r.icon} />}</td>}
             <td className="rp-label">
               <span>{r.label}</span>
             </td>
@@ -432,7 +487,7 @@ const Sources = localized(function Sources({ data, accent, compare }: { data: Re
     .map((c, i) => {
       const own = data.sources.filter(s => s.channel === c.x);
       const rest = own.slice(4);
-      const rows = own.slice(0, rest.length > 1 ? 4 : 5).map(s => ({ label: s.x, y: s.y, prev: s.prev }));
+      const rows: Row[] = own.slice(0, rest.length > 1 ? 4 : 5).map(s => ({ label: s.x, y: s.y, prev: s.prev, icon: { type: 'site', value: s.x } }));
       if (rest.length > 1) {
         rows.push({ label: t('{n} more', { n: rest.length }), y: rest.reduce((s, r) => s + r.y, 0), prev: rest.reduce((s, r) => s + r.prev, 0) });
       }
@@ -608,13 +663,13 @@ function buildBlocks({ data: d, modules, compare: range }: Props, accent: string
     });
   }
 
-  const halves: { key: ReportModule; rows: { label: string; y: number; prev: number }[] }[] = [];
-  if (has('devices')) halves.push({ key: 'devices', rows: d.lists.device.map(r => ({ ...r, label: DEVICE[r.x] ? t(DEVICE[r.x]) : deviceLabel(r.x) })) });
+  const halves: { key: ReportModule; rows: Row[] }[] = [];
+  if (has('devices')) halves.push({ key: 'devices', rows: d.lists.device.map(r => ({ ...r, icon: { type: 'device', value: r.x }, label: DEVICE[r.x] ? t(DEVICE[r.x]) : deviceLabel(r.x) })) });
   if (has('goals')) {
     const goals = d.conversions!.goals.filter(g => g.converted > 0 || (compare && g.prev > 0));
     halves.push({ key: 'goals', rows: goals.sort((a, b) => b.converted - a.converted).map(g => ({ label: g.name, y: g.converted, prev: g.prev })) });
   }
-  if (has('countries')) halves.push({ key: 'countries', rows: d.lists.country.map(r => ({ ...r, label: countryName(r.x) })) });
+  if (has('countries')) halves.push({ key: 'countries', rows: d.lists.country.map(r => ({ ...r, icon: { type: 'country', value: r.x }, label: countryName(r.x) })) });
   if (has('events')) halves.push({ key: 'events', rows: d.lists.event.map(r => ({ ...r, label: r.x })) });
   for (let i = 0; i < halves.length; i += 2) {
     const pair = halves.slice(i, i + 2);
