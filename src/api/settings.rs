@@ -17,7 +17,8 @@ pub const BRAND_HIDE_SHARED_KEY: &str = "brand_hide_shared";
 /// Square PNG made from the logo in the browser, used as the installed app icon.
 pub const BRAND_ICON_KEY: &str = "brand_icon";
 /// Contact shown on the last page of client reports; each part is optional.
-const CONTACT_KEYS: [(&str, &str); 3] = [("email", "contact_email"), ("name", "contact_name"), ("company", "contact_company")];
+const CONTACT_KEYS: [(&str, &str); 4] =
+    [("email", "contact_email"), ("name", "contact_name"), ("company", "contact_company"), ("website", "contact_website")];
 const MAX_ICON_BYTES: usize = 600_000;
 const MAX_LOGO_BYTES: usize = 400_000;
 
@@ -28,13 +29,24 @@ pub fn load_default_bot_filter(conn: &rusqlite::Connection) -> rusqlite::Result<
         .unwrap_or_default())
 }
 
-/// `{ email, name, company }`, empty parts as "".
+/// `{ email, name, company, website }`, empty parts as "".
 pub fn load_contact(conn: &rusqlite::Connection) -> rusqlite::Result<Value> {
     let mut out = json!({});
     for (field, key) in CONTACT_KEYS {
         out[field] = json!(db::get_kv(conn, "setting", key)?.unwrap_or_default());
     }
     Ok(out)
+}
+
+/// `example.com`, `www.example.com/page` or the same with http(s) in front.
+fn is_web_address(s: &str) -> bool {
+    let rest = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://")).unwrap_or(s);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    !s.contains(char::is_whitespace)
+        && host.contains('.')
+        && !host.starts_with('.')
+        && !host.ends_with('.')
+        && host.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '-'))
 }
 
 pub fn brand_hidden_on_shares(conn: &rusqlite::Connection) -> rusqlite::Result<bool> {
@@ -79,6 +91,8 @@ struct ContactBody {
     email: String,
     name: String,
     company: String,
+    #[serde(default)]
+    website: String,
 }
 
 #[derive(Deserialize)]
@@ -138,7 +152,11 @@ pub async fn update(State(state): State<AppState>, user: AuthUser, Json(body): J
         if !email.is_empty() && (!valid || email.contains(char::is_whitespace)) {
             return Err(AppError::bad_request("Invalid email address"));
         }
-        let values = [email, clean(&c.name), clean(&c.company)];
+        let website = clean(&c.website);
+        if !website.is_empty() && !is_web_address(&website) {
+            return Err(AppError::bad_request("Invalid website address"));
+        }
+        let values = [email, clean(&c.name), clean(&c.company), website];
         state
             .db
             .run(move |conn| {
@@ -185,4 +203,19 @@ pub async fn import_status(State(state): State<AppState>, user: AuthUser) -> Api
     }
     let status = state.import_status.lock().unwrap().clone();
     Ok(Json(serde_json::to_value(status).unwrap_or(Value::Null)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_web_address;
+
+    #[test]
+    fn web_addresses() {
+        for ok in ["example.com", "www.example.com", "https://example.com/", "http://example.com/kontakt?a=1", "müller-example.com"] {
+            assert!(is_web_address(ok), "{ok}");
+        }
+        for bad in ["example", "https://", "me@example.com", "exa mple.com", "javascript:alert(1.0)", "ftp://example.com", ".com"] {
+            assert!(!is_web_address(bad), "{bad}");
+        }
+    }
 }

@@ -80,7 +80,7 @@ export type ReportData = {
   company?: string | null;
 };
 type Unit = 'day' | 'week' | 'month';
-export type Contact = { email: string; name: string; company: string };
+export type Contact = { email: string; name: string; company: string; website: string };
 
 export const REPORT_MODULES = [
   'sources',
@@ -988,8 +988,12 @@ const Checklist = localized(function Checklist() {
 
 /** The last page. Whatever is known of the contact stands there; an e-mail address alone is enough. */
 const ThanksSheet = localized(function ThanksSheet({ contact, logo }: { contact: Contact | null; logo?: string | null }) {
-  const [first, ...rest] = contact ? [contact.company, contact.name, contact.email].filter(Boolean) : [];
-  const line = (x: string) => (x === contact?.email ? <a href={`mailto:${x}`}>{x}</a> : x);
+  const [first, ...rest] = contact ? [contact.company, contact.name, contact.email, contact.website].filter(Boolean) : [];
+  const line = (x: string) => {
+    if (x === contact?.email) return <a href={`mailto:${x}`}>{x}</a>;
+    if (x === contact?.website) return <a href={/^https?:\/\//.test(x) ? x : `https://${x}`}>{x.replace(/^https?:\/\//, '').replace(/\/$/, '')}</a>;
+    return x;
+  };
   return (
     <section className="rp-sheet rp-cover">
       <div className="rp-thanks">

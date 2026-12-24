@@ -966,7 +966,7 @@ export function handleDemoApi(path: string, params?: Params): any {
         ],
       },
       declaredBots: false,
-      contact: { email: 'kontakt@example.com', name: '', company: '' },
+      contact: { email: 'kontakt@example.com', name: '', company: '', website: 'www.example.com' },
     };
   }
 

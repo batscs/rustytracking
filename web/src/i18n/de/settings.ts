@@ -212,6 +212,8 @@ export default {
   'E-mail address': 'E-Mail-Adresse',
   'Your name (optional)': 'Ihr Name (optional)',
   'Company (optional)': 'Firma (optional)',
+  'Website (optional)': 'Website (optional)',
+  'Invalid website address': 'Ungültige Website-Adresse',
   'Please use an image under 300 KB (SVG or PNG work best).':
     'Bitte verwenden Sie ein Bild unter 300 KB (SVG oder PNG eignen sich am besten).',
   'Replace the name and logo in the sidebar, on the login page and on public share links. Leave both empty to use the default.':

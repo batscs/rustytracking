@@ -360,7 +360,7 @@ function ReportPage({ websiteId }: { websiteId: string }) {
 
   const [panel, room] = usePanelRoom();
   const contact = data?.contact;
-  const contactLine = contact && [contact.company, contact.name, contact.email].filter(Boolean).join(' · ');
+  const contactLine = contact && [contact.company, contact.name, contact.email, contact.website].filter(Boolean).join(' · ');
   const box = (m: ReportModule) => {
     // What the server only sends on request, and what needs no data, can always be chosen.
     const open = ON_REQUEST.includes(m) || !data || moduleHasData(data, m);

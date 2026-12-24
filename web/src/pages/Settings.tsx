@@ -1465,6 +1465,10 @@ function ContactSettings() {
         {t('Company (optional)')}
         <input {...field('company')} />
       </label>
+      <label>
+        {t('Website (optional)')}
+        <input inputMode="url" autoCapitalize="none" placeholder="www.example.com" {...field('website')} />
+      </label>
       {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
       <div>
         <button className="button primary" type="submit">
