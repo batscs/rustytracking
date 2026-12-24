@@ -1452,7 +1452,7 @@ function ContactSettings() {
   return (
     <form className="form" onSubmit={save} style={{ marginTop: 32 }}>
       <h3>{t('Contact in reports')}</h3>
-      <p className="muted">{t('Shown on the “Thank you” page of website reports. The e-mail address alone is enough.')}</p>
+      <p className="muted">{t('Shown on the “Thank you” page of website reports. The e-mail address alone is enough. The company also stands on the cover and at the foot of every page if “My name and logo” is ticked in the report.')}</p>
       <label>
         {t('E-mail address')}
         <input type="email" placeholder="you@example.com" {...field('email')} />

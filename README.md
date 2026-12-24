@@ -213,7 +213,7 @@ prevent.
   a comparison with the period before, last year or custom dates is optional. All sentences follow fixed
   rules, and the colors come from the website's favicon. Your own name and logo can be
   hidden. Visits from the domain the dashboard runs on, from bare IP addresses and from
-  localhost are left out, and admins can add further websites. **Download PDF** opens the browser's print dialog ("Save as PDF").
+  localhost are left out, and admins can add further websites. **Download PDF** saves the file directly; it is written in the browser, so the server needs nothing for it.
   Off by default on public share links, and can be turned on per website under Sharing.
 * **Incidents**: every outage found by uptime monitoring, plus entries made by hand
   (e.g. a maintenance window, also in the future), with a category and an internal note.

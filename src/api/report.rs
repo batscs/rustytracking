@@ -543,6 +543,12 @@ pub async fn report(
             cur.exclude_local = true;
             prev.exclude_local = true;
 
+            // The name behind "Created by"; on public links only when the admin turned it on.
+            let company = if shared && (brand_hidden_on_shares(conn)? || !config.branded) {
+                Value::Null
+            } else {
+                load_contact(conn)?["company"].take()
+            };
             // On public links only when the admin put the page with the contact into the report.
             let contact = if shared
                 && (brand_hidden_on_shares(conn)? || !config.modules.is_some_and(|m| m.split(',').any(|x| x == "thanks")))
@@ -626,6 +632,7 @@ pub async fn report(
                 "places": if with_places { places(conn, wid, &cur, &prev)? } else { Value::Null },
                 "declaredBots": declared_bots,
                 "contact": contact,
+                "company": company,
             }))
         })
         .await?;

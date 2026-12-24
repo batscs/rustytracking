@@ -822,9 +822,13 @@ export function handleDemoApi(path: string, params?: Params): any {
     const days = Math.round((end - start) / 86_400_000);
     const step = days <= 45 ? 1 : days <= 200 ? 7 : 30;
     const localDay = (ms: number) => new Date(ms).toLocaleDateString('sv-SE');
-    const bars = Array.from({ length: Math.ceil(days / step) }, (_, i) => ({
-      from: localDay(start + i * step * 86_400_000 + 43_200_000),
-      to: localDay(Math.min(end, start + (i + 1) * step * 86_400_000 - 43_200_000)),
+    const first = new Date(start);
+    const last = new Date(end);
+    const months = (last.getFullYear() - first.getFullYear()) * 12 + last.getMonth() - first.getMonth() + 1;
+    const month = (i: number) => new Date(first.getFullYear(), first.getMonth() + i, 1, 12).getTime();
+    const bars = Array.from({ length: step === 30 ? months : Math.ceil(days / step) }, (_, i) => ({
+      from: localDay(step === 30 ? Math.max(start, month(i)) : start + i * step * 86_400_000 + 43_200_000),
+      to: localDay(Math.min(end, step === 30 ? month(i + 1) - 86_400_000 : start + (i + 1) * step * 86_400_000 - 43_200_000)),
       visitors: wave(i, 375 * step, 95 * step),
     }));
     return {

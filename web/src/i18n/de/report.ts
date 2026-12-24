@@ -4,6 +4,7 @@ export default {
   'Period': 'Zeitraum',
   'Comparison': 'Vergleich',
   'Download PDF': 'PDF herunterladen',
+  'Creating PDF …': 'PDF wird erstellt …',
   'A period must not end before it starts.': 'Ein Zeitraum darf nicht vor seinem Beginn enden.',
   'Custom': 'Eigener Zeitraum',
   'At a glance': 'Auf einen Blick',

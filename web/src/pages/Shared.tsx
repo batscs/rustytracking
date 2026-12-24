@@ -159,7 +159,7 @@ export function SharedShell() {
       </aside>
       <main className="surface" ref={surface}>
         {shareId === 'demo' && (
-          <div className="demo-banner">
+          <div className="demo-banner no-print">
             <span className="demo-pill">{t('Demo')}</span>
             <span>{t('Interactive sample dashboard with fictional data — explore all reports freely.')}</span>
           </div>

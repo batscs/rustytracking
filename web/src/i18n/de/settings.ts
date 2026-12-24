@@ -207,8 +207,8 @@ export default {
 
   // Branding
   'Contact in reports': 'Kontakt in Berichten',
-  'Shown on the “Thank you” page of website reports. The e-mail address alone is enough.':
-    'Steht auf der Seite „Vielen Dank“ der Website-Berichte. Die E-Mail-Adresse allein reicht aus.',
+  'Shown on the “Thank you” page of website reports. The e-mail address alone is enough. The company also stands on the cover and at the foot of every page if “My name and logo” is ticked in the report.':
+    'Steht auf der Seite „Vielen Dank“ der Website-Berichte. Die E-Mail-Adresse allein reicht aus. Die Firma steht außerdem auf dem Deckblatt und unten auf jeder Seite, wenn im Bericht „Mein Name und Logo“ angehakt ist.',
   'E-mail address': 'E-Mail-Adresse',
   'Your name (optional)': 'Ihr Name (optional)',
   'Company (optional)': 'Firma (optional)',

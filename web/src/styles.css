@@ -5804,6 +5804,25 @@ button.incident-summary-row:hover {
   }
 }
 
+/* As wide as Segoe UI, but free to embed in the PDF. */
+@font-face {
+  font-family: 'Report Sans';
+  font-weight: 400;
+  src: url('./fonts/report-sans-400.woff') format('woff');
+}
+
+@font-face {
+  font-family: 'Report Sans';
+  font-weight: 600;
+  src: url('./fonts/report-sans-600.woff') format('woff');
+}
+
+@font-face {
+  font-family: 'Report Sans';
+  font-weight: 700;
+  src: url('./fonts/report-sans-700.woff') format('woff');
+}
+
 /* The report itself: A4 sheets on their own light theme, the same on screen and on paper. */
 .rp {
   --rp-ink: #1d1d1d;
@@ -5820,8 +5839,10 @@ button.incident-summary-row:hover {
 
 .rp-sheet,
 .rp-measure {
-  font: 12.5px/1.55 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font: 12.5px/1.55 'Report Sans', 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
   font-variant-numeric: lining-nums tabular-nums;
+  font-variant-ligatures: none;
+  text-rendering: geometricPrecision;
   letter-spacing: normal;
   color: var(--rp-ink);
 }
@@ -5912,7 +5933,7 @@ button.incident-summary-row:hover {
 .rp-legend b,
 .rp-subtitle b {
   margin: 0;
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: Gelasio, Georgia, 'Times New Roman', serif;
   font-weight: 700;
   color: var(--rp-ink);
 }
@@ -6368,7 +6389,7 @@ button.incident-summary-row:hover {
 .rp-glossary th {
   padding: 8mm 0 2mm;
   border-bottom: 1px solid var(--rp-ink);
-  font: 700 15px/1.4 Georgia, 'Times New Roman', serif;
+  font: 700 15px/1.4 Gelasio, Georgia, 'Times New Roman', serif;
   text-align: left;
 }
 
@@ -6443,7 +6464,7 @@ button.incident-summary-row:hover {
 
 .rp-contact b {
   display: block;
-  font: 700 18px/1.35 Georgia, 'Times New Roman', serif;
+  font: 700 18px/1.35 Gelasio, Georgia, 'Times New Roman', serif;
 }
 
 .rp-contact span {

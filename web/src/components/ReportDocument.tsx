@@ -1,3 +1,5 @@
+import '@fontsource/gelasio/latin-700.css';
+import '@fontsource/gelasio/latin-ext-700.css';
 import { CSSProperties, FunctionComponent, ReactNode, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { channelLabel, countryName, deviceLabel, formatNumber, formatShortTime } from '../format';
 import { Lang, getLang, locale, t, withLang } from '../i18n';
@@ -74,6 +76,8 @@ export type ReportData = {
   /** Bots that name themselves are recorded as well (DISABLE_BOT_CHECK). */
   declaredBots: boolean;
   contact: Contact | null;
+  /** Company from the contact, printed as the report's author. */
+  company?: string | null;
 };
 type Unit = 'day' | 'week' | 'month';
 export type Contact = { email: string; name: string; company: string };
@@ -1344,6 +1348,10 @@ function CoverIcon({ src, tile }: { src: string; tile: boolean }) {
 const TITLE_SORTING = /^(?:[#*!_~|•>\-–—]+\s*|[^\p{L}\p{N}\s]+\s+)+/u;
 /** "# Kronenhof" → "Kronenhof"; signs inside a name ("Gasthaus-Kronenhof") stay. */
 export const cleanName = (name: string) => name.replace(TITLE_SORTING, '') || name;
+
+/** Loaded before the sheets are packed, since their heights depend on it. */
+export const loadReportFonts = () =>
+  Promise.all(['700 20px Gelasio', '400 12px "Report Sans"', '600 12px "Report Sans"', '700 12px "Report Sans"'].map(font => document.fonts.load(font)));
 
 export function ReportDocument({ lang, ...props }: Props & { lang: Lang }) {
   return (

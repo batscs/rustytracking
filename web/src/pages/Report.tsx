@@ -11,6 +11,7 @@ import {
   ReportDocument,
   ReportModule,
   cleanName,
+  loadReportFonts,
   moduleHasData,
   periodLabel,
 } from '../components/ReportDocument';
@@ -246,7 +247,9 @@ function ReportPage({ websiteId }: { websiteId: string }) {
 
   const brand = useBranding();
   const creator =
-    !brand || !config?.branded || (shareId && brand.hideOnShared) ? null : { name: brand.name || (brand.logo ? null : 'rustytracking'), logo: brand.logo };
+    !brand || !config?.branded || (shareId && brand.hideOnShared)
+      ? null
+      : { name: data?.company || brand.name || (brand.logo ? null : 'rustytracking'), logo: brand.logo };
 
   // One after the other, so the last choice is also the one that stays.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -297,7 +300,18 @@ function ReportPage({ websiteId }: { websiteId: string }) {
     };
   }, [websiteId]);
 
-  const ready = data && config && brand && favicon && range && valid && !error;
+  const [fonts, setFonts] = useState(false);
+  useEffect(() => {
+    let live = true;
+    loadReportFonts()
+      .catch(() => undefined)
+      .then(() => live && setFonts(true));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const ready = fonts && data && config && brand && favicon && range && valid && !error;
   // A website that was not measured yet back then has nothing to compare with.
   const comparable = !!data && data.compareStats.visitors > 0;
   const lang: Lang = config?.lang || getLang();
@@ -324,6 +338,25 @@ function ReportPage({ websiteId }: { websiteId: string }) {
       after();
     };
   }, [fileName]);
+
+  const sheets = useRef<HTMLDivElement>(null);
+  const [saving, setSaving] = useState(false);
+  const download = async () => {
+    const report = sheets.current?.querySelector<HTMLElement>('.rp');
+    if (!report || saving) return;
+    setSaving(true);
+    try {
+      const { canWritePdf, saveFile, sheetsToPdf } = await import('../pdf');
+      if (canWritePdf()) saveFile(await sheetsToPdf(report, fileName), `${fileName}.pdf`);
+      else window.print();
+    } catch (e) {
+      // The print dialog can save a PDF as well.
+      console.error(e);
+      window.print();
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const [panel, room] = usePanelRoom();
   const contact = data?.contact;
@@ -453,8 +486,8 @@ function ReportPage({ websiteId }: { websiteId: string }) {
             </>
           )}
         </div>
-        <button className="button primary" onClick={() => window.print()} disabled={!ready || loading}>
-          {t('Download PDF')}
+        <button className="button primary" onClick={download} disabled={!ready || loading || saving}>
+          {t(saving ? 'Creating PDF …' : 'Download PDF')}
         </button>
       </aside>
       <div className="report-main">
@@ -470,7 +503,7 @@ function ReportPage({ websiteId }: { websiteId: string }) {
           </div>
         )}
         {ready && (
-          <div className={loading ? 'report-loading' : undefined}>
+          <div ref={sheets} className={loading ? 'report-loading' : undefined}>
             <ReportDocument
               data={data}
               look={config.brandColors ? favicon : NO_BRAND}
