@@ -893,10 +893,11 @@ export function handleDemoApi(path: string, params?: Params): any {
           { name: 'Broschüre heruntergeladen', type: 'event', value: 'brochure-download', converted: 248, prev: 204 },
         ],
         channels: [
-          { x: 'organicSearch', visitors: 5820, converted: 640 },
-          { x: 'email', visitors: 760, converted: 114 },
-          { x: 'direct', visitors: 2980, converted: 268 },
-          { x: 'llm', visitors: 490, converted: 54 },
+          { x: 'organicSearch', visitors: 5820, converted: 640, prev: 488 },
+          { x: 'direct', visitors: 2980, converted: 268, prev: 222 },
+          { x: 'email', visitors: 760, converted: 114, prev: 96 },
+          { x: 'llm', visitors: 490, converted: 54, prev: 24 },
+          { x: 'organicSocial', visitors: 890, converted: 48, prev: 41 },
         ],
       },
       search: {
@@ -935,6 +936,30 @@ export function handleDemoApi(path: string, params?: Params): any {
           { x: 'DE', y: 210 },
         ],
         excluded: true,
+      },
+      times: {
+        // Office hours, with a smaller evening peak.
+        grid: Array.from({ length: 7 }, (_, d) =>
+          Array.from({ length: 24 }, (_, h) =>
+            Math.round((d > 4 ? 0.45 : 1 - d * 0.04) * (120 * Math.exp(-((h - 11) ** 2) / 14) + 70 * Math.exp(-((h - 19) ** 2) / 6) + 3)),
+          ),
+        ),
+        days: [4, 4, 4, 4, 4, 4, 4],
+      },
+      places: {
+        known: 9320,
+        visitors: 10740,
+        count: 214,
+        rows: [
+          { x: 'Berlin', country: 'DE', y: 1420, prev: 1190 },
+          { x: 'Hamburg', country: 'DE', y: 1130, prev: 1010 },
+          { x: 'Munich', country: 'DE', y: 980, prev: 870 },
+          { x: 'Cologne', country: 'DE', y: 640, prev: 590 },
+          { x: 'Vienna', country: 'AT', y: 520, prev: 430 },
+          { x: 'Zurich', country: 'CH', y: 390, prev: 350 },
+          { x: 'Leipzig', country: 'DE', y: 310, prev: 280 },
+          { x: 'Hanover', country: 'DE', y: 270, prev: 260 },
+        ],
       },
       declaredBots: false,
       contact: { email: 'kontakt@example.com', name: '', company: '' },

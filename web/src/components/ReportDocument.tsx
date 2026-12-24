@@ -37,6 +37,7 @@ export type ReportData = {
     prevVisitors: number;
     prevConverted: number;
     goals: { name: string; converted: number; prev: number }[];
+    channels: { x: string; visitors: number; converted: number; prev: number }[];
   } | null;
   search: {
     hasData: boolean;
@@ -66,6 +67,10 @@ export type ReportData = {
     /** Whether the other figures of the report leave them out. */
     excluded: boolean;
   } | null;
+  /** Visits by weekday (Monday first) and hour, and how often each weekday occurs. */
+  times: { grid: number[][]; days: number[] } | null;
+  /** Towns in Germany, Austria and Switzerland. */
+  places: { known: number; visitors: number; count: number; rows: (ListRow & { country: string })[] } | null;
   /** Bots that name themselves are recorded as well (DISABLE_BOT_CHECK). */
   declaredBots: boolean;
   contact: Contact | null;
@@ -78,15 +83,21 @@ export const REPORT_MODULES = [
   'pages',
   'devices',
   'countries',
+  'places',
   'goals',
+  'enquiries',
   'events',
   'search',
   'uptime',
   'trend',
+  'times',
   'bots',
   'glossary',
+  'checklist',
   'thanks',
 ] as const;
+/** Only worked out by the server when the report shows them. */
+export const ON_REQUEST: ReportModule[] = ['trend', 'times', 'places', 'bots'];
 export type ReportModule = (typeof REPORT_MODULES)[number];
 export const DEFAULT_MODULES: ReportModule[] = ['sources', 'pages', 'devices', 'goals', 'search'];
 export const MODULE_LABELS: Record<ReportModule, string> = {
@@ -94,13 +105,17 @@ export const MODULE_LABELS: Record<ReportModule, string> = {
   pages: 'Pages',
   devices: 'Devices',
   countries: 'Countries',
+  places: 'Places',
   goals: 'Goals reached',
+  enquiries: 'Enquiries by source',
   events: 'Events',
   search: 'Google search',
   uptime: 'Availability',
   trend: 'Development over time',
+  times: 'Visiting times',
   bots: 'Automated visits',
   glossary: 'What the figures mean',
+  checklist: 'Checklist for more visitors',
   thanks: '“Thank you” page',
 };
 
@@ -115,7 +130,12 @@ export function moduleHasData(d: ReportData, m: ReportModule): boolean {
       return d.lists.device.length > 0;
     case 'countries':
       return d.lists.country.length > 0;
+    case 'places':
+      return !!d.places && d.places.rows.length > 0;
+    case 'times':
+      return !!d.times && d.times.grid.flat().some(n => n > 0);
     case 'goals':
+    case 'enquiries':
       return !!d.conversions && d.conversions.converted > 0;
     case 'events':
       return d.lists.event.length > 0;
@@ -128,6 +148,7 @@ export function moduleHasData(d: ReportData, m: ReportModule): boolean {
     case 'bots':
       return !!d.bots && d.bots.all > 0;
     case 'glossary':
+    case 'checklist':
     case 'thanks':
       return true;
   }
@@ -646,6 +667,193 @@ const Bots = localized(function Bots({ bots, declared, accent, compare }: { bots
   );
 });
 
+const total = (list: number[]) => list.reduce((s, n) => s + n, 0);
+
+const Times = localized(function Times({ times, accent }: { times: NonNullable<ReportData['times']>; accent: string }) {
+  const { grid, days } = times;
+  // 1 January 2024 was a Monday.
+  const weekday = (i: number) => noon(`2024-01-0${i + 1}`).toLocaleDateString(locale(), { weekday: 'long' });
+  // Per day, because a month has five of some weekdays and four of others.
+  const mean = grid.map((hours, i) => (days[i] ? total(hours) / days[i] : 0));
+  const digits = Math.max(...mean) < 100 ? 1 : 0;
+  const best = mean.reduce((b, n, i) => (n > mean[b] ? i : b), 0);
+  const top = Math.max(...mean);
+  const slots = grid.map((hours, i) => hours.map(n => (days[i] ? n / days[i] : 0)));
+  const most = Math.max(...slots.flat());
+  const visits = total(grid.flat());
+  const byHour = Array.from({ length: 24 }, (_, h) => total(grid.map(g => g[h])));
+  const window = (h: number) => total(byHour.slice(h, h + 3));
+  const peak = byHour.reduce((b, _, h) => (h <= 21 && window(h) > window(b) ? h : b), 0);
+  const hour = (h: number) => (getLang() === 'de' ? String(h) : `${h % 12 || 12} ${h % 24 < 12 ? 'am' : 'pm'}`);
+  const facts = [
+    // "Strongest" needs a clear first place.
+    mean.filter(n => n === top).length === 1 && t('Strongest weekday: {d}, with {n} visits on average.', { d: weekday(best), n: decimal(top, digits) }),
+    t('{p} of all visits begin between {a} and {b}.', { p: percent((window(peak) / visits) * 100, 0), a: hour(peak), b: hour(peak + 3) }),
+    days[5] + days[6] > 0 && t('{p} of all visits fall on the weekend.', { p: percent(((total(grid[5]) + total(grid[6])) / visits) * 100, 0) }),
+  ].filter((x): x is string => !!x);
+  const [W, left, row] = [642, 80, 25];
+  const cell = (W - left) / 24;
+  const step = W / 7;
+  return (
+    <>
+      <h1>{t('When do the visitors come?')}</h1>
+      <h2>{t('Visits per weekday on average')}</h2>
+      <svg viewBox={`0 0 ${W} 170`} role="img" aria-label={facts[0]}>
+        {mean.map((n, i) => {
+          const high = (128 * n) / top;
+          return (
+            <g key={i}>
+              {n > 0 && <rect x={i * step + (step - 56) / 2} y={148 - high} width="56" height={high} rx="2" fill={i === best ? accent : tint(accent, 0.36)} />}
+              <text className="rp-value" x={(i + 0.5) * step} y={142 - high}>
+                {days[i] ? decimal(n, digits) : '–'}
+              </text>
+              <text x={(i + 0.5) * step} y="166">
+                {weekday(i)}
+              </text>
+            </g>
+          );
+        })}
+        <line x1="0" x2={W} y1="148" y2="148" />
+      </svg>
+      <h2>{t('Visits by weekday and time')}</h2>
+      <svg viewBox={`0 0 ${W} ${7 * row + 20}`} role="img" aria-label={facts[1]}>
+        {slots.map((hours, i) => (
+          <g key={i}>
+            <text className="rp-row" x="0" y={i * row + 16}>
+              {weekday(i)}
+            </text>
+            {hours.map((n, h) => (
+              <rect key={h} x={left + h * cell} y={i * row} width={cell - 2} height={row - 2} rx="2" fill={n > 0 ? tint(accent, 0.14 + (0.86 * n) / most) : '#f1efed'} />
+            ))}
+          </g>
+        ))}
+        {Array.from({ length: 12 }, (_, i) => (
+          <text key={i} x={left + (i * 2 + 0.5) * cell - 1} y={7 * row + 14}>
+            {i * 2}
+          </text>
+        ))}
+      </svg>
+      <p className="rp-caption">{t('The darker a field, the more visits begin in this hour.')}</p>
+      <Facts title={t('What the numbers show')} items={facts} />
+    </>
+  );
+});
+
+/** Which channels lead to reached goals. */
+const Enquiries = localized(function Enquiries({ data, compare }: { data: NonNullable<ReportData['conversions']>; compare: boolean }) {
+  const rate = (n: number, all: number) => percent(all ? (n / all) * 100 : 0);
+  const rows = data.channels.filter(c => c.visitors > 0).slice(0, 8);
+  const [first, second] = rows;
+  // A share says nothing about a handful of visitors.
+  const sound = rows.filter(c => c.visitors >= 20 && c.converted > 0).sort((a, b) => b.converted / b.visitors - a.converted / a.visitors);
+  const facts: string[] = [];
+  if (first && second && first.converted > second.converted) {
+    facts.push(t('Most goals were reached by visitors from: {c} ({n}).', { c: channelName(first.x), n: formatNumber(first.converted) }));
+  }
+  if (sound.length > 1) {
+    const c = sound[0];
+    facts.push(
+      t('Highest share: {c}, where {n} of {total} visitors reached a goal.', { c: channelName(c.x), n: formatNumber(c.converted), total: formatNumber(c.visitors) }),
+    );
+  }
+  return (
+    <>
+      <h1>{t('Which source brings enquiries?')}</h1>
+      <div className="rp-band">
+        <Figures
+          compare={compare}
+          items={[
+            { label: t('Visitors who reached a goal'), value: formatNumber(data.converted), prev: formatNumber(data.prevConverted), cur: data.converted, before: data.prevConverted, relative: true },
+            { label: t('Share of all visitors'), value: rate(data.converted, data.visitors), prev: data.prevVisitors ? rate(data.prevConverted, data.prevVisitors) : null },
+          ]}
+        />
+      </div>
+      <h2>{t('Goals reached by origin')}</h2>
+      <Bars rows={rows.filter(c => c.converted > 0).map(c => ({ label: channelName(c.x), y: c.converted, prev: c.prev }))} compare={compare} />
+      <table className="rp-trend">
+        <thead>
+          <tr>
+            <th>{t('Origin')}</th>
+            <th>{t('Visitors')}</th>
+            <th>{t('Reached a goal')}</th>
+            <th>{t('Share')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(c => (
+            <tr key={c.x}>
+              <td>{channelName(c.x)}</td>
+              <td>{formatNumber(c.visitors)}</td>
+              <td>{formatNumber(c.converted)}</td>
+              <td>{rate(c.converted, c.visitors)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="rp-caption">
+        {t('Goals are actions defined beforehand: {list}.', { list: data.goals.map(g => g.name).join(', ') })}{' '}
+        {total(rows.map(c => c.visitors)) > data.visitors && t('Visitors who came via several sources are counted for each of them.')}
+      </p>
+      <Facts title={t('What the numbers show')} items={facts} />
+    </>
+  );
+});
+
+/** The location database names towns in English. */
+const TOWNS_DE: Record<string, string> = {
+  Munich: 'München',
+  Cologne: 'Köln',
+  Nuremberg: 'Nürnberg',
+  Hanover: 'Hannover',
+  Brunswick: 'Braunschweig',
+  Vienna: 'Wien',
+  Zurich: 'Zürich',
+  Geneva: 'Genf',
+  Lucerne: 'Luzern',
+  Basle: 'Basel',
+  Berne: 'Bern',
+  'Saint Gallen': 'St. Gallen',
+};
+const townName = (x: string) => (getLang() === 'de' && TOWNS_DE[x]) || x;
+
+/** Devices, countries and towns together on a page of their own. */
+const Audience = localized(function Audience({ devices, countries, places, compare }: { devices: Row[]; countries: Row[]; places: ReportData['places']; compare: boolean }) {
+  const lists = [
+    { key: 'devices' as const, rows: devices },
+    { key: 'countries' as const, rows: countries },
+  ].filter(l => l.rows.length > 0);
+  return (
+    <>
+      <h1>{t(devices.length ? 'Where and on what is the website opened?' : 'Where is the website opened?')}</h1>
+      {lists.length > 0 && (
+        <div className="rp-two">
+          {lists.map(l => (
+            <div key={l.key}>
+              <h2>{t(MODULE_LABELS[l.key])}</h2>
+              <Bars rows={l.rows.slice(0, 8)} compare={compare} />
+            </div>
+          ))}
+        </div>
+      )}
+      {places && (
+        <>
+          <h2>{t('Places in Germany, Austria and Switzerland')}</h2>
+          <Bars
+            rows={places.rows.map(r => ({ label: townName(r.x), y: r.y, prev: r.prev, icon: { type: 'country', value: r.country } }))}
+            compare={compare}
+          />
+          <p className="rp-caption">
+            {places.count > places.rows.length && `${t('Shown are the {n} most frequent of {total} places.', { n: places.rows.length, total: formatNumber(places.count) })} `}
+            {places.known < places.visitors &&
+              `${t('The place is known for {n} of {total} visitors from these countries.', { n: formatNumber(places.known), total: formatNumber(places.visitors) })} `}
+            {t('Places are estimated from the internet connection. On mobile networks it is often the nearest large city.')}
+          </p>
+        </>
+      )}
+    </>
+  );
+});
+
 const Glossary = localized(function Glossary({ has }: { has: (m: ReportModule) => boolean }) {
   const groups: [string, [string, string][]][] = [
     [
@@ -656,7 +864,7 @@ const Glossary = localized(function Glossary({ has }: { has: (m: ReportModule) =
         ['Page views', 'All opened pages together. A page opened twice counts twice.'],
         ['Time per visit', 'Average length of a visit.'],
         ...(has('sources') ? [['Direct visits', 'The address was typed in, opened as a bookmark, or the origin was not passed on.'] as [string, string]] : []),
-        ...(has('goals') ? [['Goals reached', 'Actions defined beforehand, for example a click on the phone number.'] as [string, string]] : []),
+        ...(has('goals') || has('enquiries') ? [['Goals reached', 'Actions defined beforehand, for example a click on the phone number.'] as [string, string]] : []),
         ...(has('events') ? [['Events', 'Single actions on the website that are recorded, such as clicks on certain buttons.'] as [string, string]] : []),
       ],
     ],
@@ -688,6 +896,66 @@ const Glossary = localized(function Glossary({ has }: { has: (m: ReportModule) =
               <tr key={term}>
                 <td>{t(term)}</td>
                 <td>{t(text)}</td>
+              </tr>
+            ))}
+          </tbody>
+        ))}
+      </table>
+    </>
+  );
+});
+
+/** General advice that fits every trade; nothing here depends on the figures. */
+const CHECKLIST: [string, [string, string][]][] = [
+  [
+    'Google and maps',
+    [
+      ['Google Business Profile', 'Free of charge. Add photos, services and current opening hours.'],
+      ['Google reviews', 'Ask satisfied customers for a review and answer every one.'],
+      ['Bing Places and Apple Maps', 'Free entries as well, for everyone who does not use Google.'],
+    ],
+  ],
+  [
+    'Directories and links',
+    [
+      ['Business directories', 'The free entry is usually enough. Name, address and phone number should be the same everywhere.'],
+      ['Partners, clubs and associations', 'Ask for a link to the website, for example from suppliers, sponsored clubs or the chamber.'],
+    ],
+  ],
+  [
+    'Social media',
+    [
+      ['One or two profiles', 'Better a few that are looked after than many abandoned ones. Put the website in the profile.'],
+      ['Regular posts', 'Show projects, offers and everyday work, with a link to the matching page.'],
+    ],
+  ],
+  [
+    'In everyday business',
+    [
+      ['E-mail signature', 'Add the address of the website to every e-mail.'],
+      ['Print and vehicles', 'Put the address or a QR code on business cards, invoices, signs and vehicles.'],
+      ['Up-to-date website', 'Check opening hours, prices, contact persons and photos regularly.'],
+    ],
+  ],
+];
+const Checklist = localized(function Checklist() {
+  return (
+    <>
+      <h1>{t('How can the website get more visitors?')}</h1>
+      <p className="rp-caption">{t('General tips that take little effort, to be ticked off.')}</p>
+      <table className="rp-glossary rp-checklist">
+        {CHECKLIST.map(([title, items]) => (
+          <tbody key={title}>
+            <tr>
+              <th colSpan={3}>{t(title)}</th>
+            </tr>
+            {items.map(([what, how]) => (
+              <tr key={what}>
+                <td>
+                  <i />
+                </td>
+                <td>{t(what)}</td>
+                <td>{t(how)}</td>
               </tr>
             ))}
           </tbody>
@@ -921,7 +1189,9 @@ function buildBlocks({ data: d, modules, compare: range }: Props, accent: string
     },
   ];
   if (has('trend')) blocks.push({ key: 'trend', toc: [t(MODULE_LABELS.trend)], node: <Trend trend={d.trend!} accent={accent} />, fresh: true });
+  if (has('times')) blocks.push({ key: 'times', toc: [t(MODULE_LABELS.times)], node: <Times times={d.times!} accent={accent} /> });
   if (has('sources')) blocks.push({ key: 'sources', toc: [t('Origin of visitors')], node: <Sources data={d} accent={accent} compare={compare} /> });
+  if (has('enquiries')) blocks.push({ key: 'enquiries', toc: [t(MODULE_LABELS.enquiries)], node: <Enquiries data={d.conversions!} compare={compare} /> });
   if (has('pages')) {
     blocks.push({
       key: 'pages',
@@ -936,12 +1206,15 @@ function buildBlocks({ data: d, modules, compare: range }: Props, accent: string
   }
 
   const halves: { key: ReportModule; rows: Row[] }[] = [];
-  if (has('devices')) halves.push({ key: 'devices', rows: d.lists.device.map(r => ({ ...r, icon: { type: 'device', value: r.x }, label: DEVICE[r.x] ? t(DEVICE[r.x]) : deviceLabel(r.x) })) });
+  const devices: Row[] = has('devices') ? d.lists.device.map(r => ({ ...r, icon: { type: 'device', value: r.x }, label: DEVICE[r.x] ? t(DEVICE[r.x]) : deviceLabel(r.x) })) : [];
+  const countries: Row[] = has('countries') ? d.lists.country.map(r => ({ ...r, icon: { type: 'country', value: r.x }, label: countryName(r.x) })) : [];
+  // On their own, the devices stay a short list between the others.
+  const audience = has('countries') || has('places');
+  if (devices.length && !audience) halves.push({ key: 'devices', rows: devices });
   if (has('goals')) {
     const goals = d.conversions!.goals.filter(g => g.converted > 0 || (compare && g.prev > 0));
     halves.push({ key: 'goals', rows: goals.sort((a, b) => b.converted - a.converted).map(g => ({ label: g.name, y: g.converted, prev: g.prev })) });
   }
-  if (has('countries')) halves.push({ key: 'countries', rows: d.lists.country.map(r => ({ ...r, icon: { type: 'country', value: r.x }, label: countryName(r.x) })) });
   if (has('events')) halves.push({ key: 'events', rows: d.lists.event.map(r => ({ ...r, label: r.x })) });
   for (let i = 0; i < halves.length; i += 2) {
     const pair = halves.slice(i, i + 2);
@@ -958,6 +1231,15 @@ function buildBlocks({ data: d, modules, compare: range }: Props, accent: string
           ))}
         </div>
       ),
+    });
+  }
+
+  if (audience) {
+    blocks.push({
+      key: 'audience',
+      toc: (['devices', 'countries', 'places'] as const).filter(has).map(m => t(MODULE_LABELS[m])),
+      node: <Audience devices={devices} countries={countries} places={has('places') ? d.places : null} compare={compare} />,
+      fresh: true,
     });
   }
 
@@ -998,6 +1280,7 @@ function buildBlocks({ data: d, modules, compare: range }: Props, accent: string
     });
   }
   if (has('glossary')) blocks.push({ key: 'glossary', toc: [t(MODULE_LABELS.glossary)], node: <Glossary has={has} />, fresh: true });
+  if (has('checklist')) blocks.push({ key: 'checklist', toc: [t(MODULE_LABELS.checklist)], node: <Checklist />, fresh: true });
   return blocks;
 }
 const DEVICE: Record<string, string> = { desktop: 'Computer', laptop: 'Laptop', mobile: 'Smartphone', tablet: 'Tablet' };
@@ -1202,7 +1485,9 @@ const Pages = localized(function Pages(props: Props) {
   const titleSize = Math.min(58, (58 * 13) / longestWord, name.length > 45 ? 42 : 58);
   const by = creator?.name ?? '';
   const thanks = props.modules.includes('thanks');
-  const entries = blocks.reduce((n, b) => n + b.toc.length, 0);
+  const entries = packed.flatMap((sheet, i) => sheet.flatMap(b => blocks[b].toc.map(entry => ({ entry, page: i + 2 }))));
+  // A long table of contents stands in two columns, so it never reaches the title above.
+  const half = entries.length > 11 ? Math.ceil(entries.length / 2) : entries.length;
 
   return (
     <div className="rp" lang={getLang()} style={{ '--rp-accent': accent } as CSSProperties}>
@@ -1228,21 +1513,23 @@ const Pages = localized(function Pages(props: Props) {
         </div>
         <div className="rp-toc">
           <h2>{t('Contents')}</h2>
-          {/* Many entries move closer together, so they never reach the title above. */}
-          <table style={{ '--rp-toc-gap': `${Math.min(6, Math.max(1, (285 / entries - 21) / 2))}px` } as CSSProperties}>
-            <tbody>
-              {packed.flatMap((sheet, i) =>
-                sheet.flatMap(b =>
-                  blocks[b].toc.map(entry => (
-                    <tr key={entry}>
-                      <td>{entry}</td>
-                      <td>{i + 2}</td>
-                    </tr>
-                  )),
+          <div style={{ '--rp-toc-gap': `${Math.min(6, Math.max(1, (285 / half - 21) / 2))}px` } as CSSProperties}>
+            {[entries.slice(0, half), entries.slice(half)].map(
+              (part, i) =>
+                part.length > 0 && (
+                  <table key={i}>
+                    <tbody>
+                      {part.map(({ entry, page }) => (
+                        <tr key={entry}>
+                          <td>{entry}</td>
+                          <td>{page}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 ),
-              )}
-            </tbody>
-          </table>
+            )}
+          </div>
         </div>
         <div className="rp-by">
           <span>

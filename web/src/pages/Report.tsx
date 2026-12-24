@@ -1,9 +1,10 @@
-import { ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { canEdit, post, useApi, useBranding } from '../api';
 import {
   DEFAULT_MODULES,
   MODULE_LABELS,
+  ON_REQUEST,
   REPORT_MODULES,
   ReportConfig,
   ReportData,
@@ -127,8 +128,8 @@ function RangeFields({ legend, range, onChange }: { legend: string; range: Range
 // Settings panel
 // ---------------------------------------------------------------------------
 
-const CONTENT = REPORT_MODULES.filter(m => m !== 'glossary' && m !== 'thanks');
-const CLOSING: ReportModule[] = ['glossary', 'thanks'];
+const CLOSING: ReportModule[] = ['glossary', 'checklist', 'thanks'];
+const CONTENT = REPORT_MODULES.filter(m => !CLOSING.includes(m));
 
 function Check({ checked, onChange, disabled, title, children }: { checked: boolean; onChange: () => void; disabled?: boolean; title?: string; children: ReactNode }) {
   return (
@@ -224,9 +225,8 @@ function ReportPage({ websiteId }: { websiteId: string }) {
   const [changed, setChanged] = useState<ReportConfig | null>(null);
   const config = changed ?? loaded;
   const modules = config?.modules ?? DEFAULT_MODULES;
-  // These two are only worked out by the server when the report shows them.
-  const extra = modules.filter(m => m === 'trend' || m === 'bots').join(',');
-  const trendUnit = extra.includes('trend') ? config?.trendUnit : undefined;
+  const extra = modules.filter(m => ON_REQUEST.includes(m)).join(',');
+  const trendUnit = modules.includes('trend') ? config?.trendUnit : undefined;
 
   const [from, to] = range ?? ['', ''];
   const [cfrom, cto] = compare ?? ['', ''];
@@ -327,7 +327,7 @@ function ReportPage({ websiteId }: { websiteId: string }) {
   const contactLine = contact && [contact.company, contact.name, contact.email].filter(Boolean).join(' · ');
   const box = (m: ReportModule) => {
     // What the server only sends on request, and what needs no data, can always be chosen.
-    const open = m === 'trend' || m === 'bots' || !data || moduleHasData(data, m);
+    const open = ON_REQUEST.includes(m) || !data || moduleHasData(data, m);
     return (
       <Check key={m} checked={open && modules.includes(m)} disabled={!open} title={open ? undefined : t('No data in this period')} onChange={() => toggle(m)}>
         {t(MODULE_LABELS[m])}
@@ -410,7 +410,12 @@ function ReportPage({ websiteId }: { websiteId: string }) {
                       )}
                     </div>
                   ) : (
-                    box(m)
+                    <Fragment key={m}>
+                      {box(m)}
+                      {m === 'places' && modules.includes(m) && !loading && data?.places && !moduleHasData(data, m) && (
+                        <small className="muted">{t('No places in Germany, Austria or Switzerland are known in this period.')}</small>
+                      )}
+                    </Fragment>
                   ),
                 )}
               </section>

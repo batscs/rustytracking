@@ -73,6 +73,39 @@ export default {
   'Month': 'Monat',
   'Week': 'Woche',
   'Clicks on Google': 'Klicks bei Google',
+  // Visiting times
+  'Visiting times': 'Besuchszeiten',
+  'When do the visitors come?': 'Wann kommen die Besucher?',
+  'Visits per weekday on average': 'Besuche pro Wochentag im Durchschnitt',
+  'Visits by weekday and time': 'Besuche nach Wochentag und Uhrzeit',
+  'The darker a field, the more visits begin in this hour.': 'Je dunkler ein Feld, desto mehr Besuche beginnen in dieser Stunde.',
+  'Strongest weekday: {d}, with {n} visits on average.': 'Stärkster Wochentag: {d} mit durchschnittlich {n} Besuchen.',
+  '{p} of all visits begin between {a} and {b}.': '{p} aller Besuche beginnen zwischen {a} und {b} Uhr.',
+  '{p} of all visits fall on the weekend.': '{p} aller Besuche entfallen auf das Wochenende.',
+  // Goals by channel
+  'Enquiries by source': 'Anfragen nach Quelle',
+  'Which source brings enquiries?': 'Welche Quelle bringt Anfragen?',
+  'Visitors who reached a goal': 'Besucher mit erreichtem Ziel',
+  'Share of all visitors': 'Anteil an allen Besuchern',
+  'Goals reached by origin': 'Erreichte Ziele nach Herkunft',
+  'Origin': 'Herkunft',
+  'Reached a goal': 'Mit Ziel',
+  'Share': 'Anteil',
+  'Goals are actions defined beforehand: {list}.': 'Ziele sind vorher festgelegte Handlungen: {list}.',
+  'Most goals were reached by visitors from: {c} ({n}).': 'Die meisten Besucher mit erreichtem Ziel: {c} ({n}).',
+  'Highest share: {c}, where {n} of {total} visitors reached a goal.':
+    'Höchster Anteil: {c}, hier wurde von {n} der {total} Besucher ein Ziel erreicht.',
+  // Devices, countries, places
+  'Places': 'Orte',
+  'Where and on what is the website opened?': 'Wo und womit wird die Website aufgerufen?',
+  'Where is the website opened?': 'Wo wird die Website aufgerufen?',
+  'Places in Germany, Austria and Switzerland': 'Orte in Deutschland, Österreich und der Schweiz',
+  'Shown are the {n} most frequent of {total} places.': 'Gezeigt werden die {n} häufigsten von {total} Orten.',
+  'The place is known for {n} of {total} visitors from these countries.': 'Bei {n} von {total} Besuchern aus diesen Ländern ist der Ort bekannt.',
+  'Places are estimated from the internet connection. On mobile networks it is often the nearest large city.':
+    'Orte werden aus der Internetverbindung geschätzt. Im Mobilfunk ist es oft die nächste größere Stadt.',
+  'No places in Germany, Austria or Switzerland are known in this period.':
+    'In diesem Zeitraum sind keine Orte in Deutschland, Österreich oder der Schweiz bekannt.',
   // Automated visits
   'Automated visits': 'Automatisierte Zugriffe',
   'How many visits are automated?': 'Wie viele Zugriffe sind automatisiert?',
@@ -115,6 +148,40 @@ export default {
   'Average place in the search results. 1 is at the very top, the second results page starts at about 11.':
     'Durchschnittlicher Platz in den Suchergebnissen. 1 ist ganz oben, ab etwa 11 beginnt die zweite Ergebnisseite.',
   'Share of the regular checks in which the website answered.': 'Anteil der regelmäßigen Prüfungen, bei denen die Website geantwortet hat.',
+  // Checklist
+  'Checklist for more visitors': 'Checkliste für mehr Besucher',
+  'How can the website get more visitors?': 'Wie kommen mehr Besucher auf die Website?',
+  'General tips that take little effort, to be ticked off.': 'Allgemeine Tipps mit wenig Aufwand, zum Abhaken.',
+  'Google and maps': 'Google und Karten',
+  'Google Business Profile': 'Google-Unternehmensprofil',
+  'Free of charge. Add photos, services and current opening hours.':
+    'Kostenlos. Mit Fotos, Leistungen und aktuellen Öffnungszeiten ausfüllen.',
+  'Google reviews': 'Google-Bewertungen',
+  'Ask satisfied customers for a review and answer every one.': 'Zufriedene Kunden um eine Bewertung bitten und jede Bewertung beantworten.',
+  'Bing Places and Apple Maps': 'Bing Places und Apple Karten',
+  'Free entries as well, for everyone who does not use Google.': 'Ebenfalls kostenlose Einträge, für alle, die nicht Google nutzen.',
+  'Directories and links': 'Verzeichnisse und Links',
+  'Business directories': 'Branchenverzeichnisse',
+  'The free entry is usually enough. Name, address and phone number should be the same everywhere.':
+    'Zum Beispiel 11880, Gelbe Seiten und Das Örtliche. Der kostenlose Eintrag reicht meist. Name, Adresse und Telefonnummer sollten überall gleich sein.',
+  'Partners, clubs and associations': 'Partner, Vereine, Verbände',
+  'Ask for a link to the website, for example from suppliers, sponsored clubs or the chamber.':
+    'Um einen Link zur Website bitten, etwa bei Lieferanten, gesponserten Vereinen oder der Kammer.',
+  'One or two profiles': 'Ein bis zwei Profile',
+  'Better a few that are looked after than many abandoned ones. Put the website in the profile.':
+    'Lieber wenige gepflegte als viele verwaiste. Die Website im Profil verlinken.',
+  'Regular posts': 'Regelmäßige Beiträge',
+  'Show projects, offers and everyday work, with a link to the matching page.':
+    'Projekte, Angebote und Einblicke in den Alltag zeigen, mit Link zur passenden Seite.',
+  'In everyday business': 'Im Alltag',
+  'E-mail signature': 'E-Mail-Signatur',
+  'Add the address of the website to every e-mail.': 'Die Adresse der Website unter jede E-Mail setzen.',
+  'Print and vehicles': 'Drucksachen und Fahrzeuge',
+  'Put the address or a QR code on business cards, invoices, signs and vehicles.':
+    'Adresse oder QR-Code auf Visitenkarten, Rechnungen, Schilder und Fahrzeuge setzen.',
+  'Up-to-date website': 'Aktuelle Website',
+  'Check opening hours, prices, contact persons and photos regularly.':
+    'Öffnungszeiten, Preise, Ansprechpartner und Fotos regelmäßig prüfen.',
   // Last page
   '“Thank you” page': 'Seite „Vielen Dank“',
   'Thank you.': 'Vielen Dank.',

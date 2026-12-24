@@ -206,7 +206,9 @@ prevent.
   as it will print: cover with contents, visitors over time, origin (every source that
   shows up in the data gets its own row), pages, devices, goals, countries, events,
   Google Search and availability. Optional pages show the development over the last
-  twelve months or weeks, how many visits were automated, what the figures mean, and a
+  twelve months or weeks, visiting times, which sources lead to goals, towns in Germany,
+  Austria and Switzerland, how many visits were automated, what the figures mean, a
+  checklist with general tips for more visitors, and a
   closing page with your contact (Settings → Branding). Pick the period and the sections;
   a comparison with the period before, last year or custom dates is optional. All sentences follow fixed
   rules, and the colors come from the website's favicon. Your own name and logo can be

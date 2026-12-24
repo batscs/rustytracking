@@ -5941,6 +5941,10 @@ button.incident-summary-row:hover {
   fill: var(--rp-grey);
 }
 
+.rp svg text.rp-row {
+  text-anchor: start;
+}
+
 .rp svg text.rp-value {
   font-size: 11px;
   font-weight: 600;
@@ -6010,6 +6014,12 @@ button.incident-summary-row:hover {
 .rp .rp-toc h2 {
   margin: 0 0 1mm;
   font-size: 14px;
+}
+
+.rp-toc > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 12mm;
 }
 
 .rp-toc td {
@@ -6373,6 +6383,26 @@ button.incident-summary-row:hover {
   width: 46mm;
   padding-right: 4mm;
   font-weight: 600;
+}
+
+.rp-checklist td:first-child {
+  width: 8mm;
+  padding-right: 0;
+}
+
+.rp-checklist td:nth-child(2) {
+  width: 52mm;
+  padding-right: 4mm;
+  font-weight: 600;
+}
+
+.rp-checklist i {
+  display: block;
+  width: 13px;
+  height: 13px;
+  margin-top: 2px;
+  border: 1.2px solid var(--rp-accent);
+  border-radius: 2px;
 }
 
 .rp-thanks {

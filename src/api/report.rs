@@ -9,7 +9,8 @@ use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::http::header::HOST;
 use chrono::{Datelike, Days, Months, NaiveDate, TimeZone};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::types::Value as SqlValue;
+use rusqlite::{OptionalExtension, params, params_from_iter};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -31,8 +32,13 @@ const LISTS: [(&str, i64); 7] =
 /// Longest range per period (five years, so "since the beginning" works for grown websites).
 const MAX_DAYS: i64 = 5 * 366;
 /// Sections a report can contain besides the visitor numbers.
-const MODULES: [&str; 12] =
-    ["sources", "pages", "devices", "countries", "goals", "events", "search", "uptime", "trend", "bots", "glossary", "thanks"];
+const MODULES: [&str; 16] = [
+    "sources", "pages", "devices", "countries", "places", "goals", "enquiries", "events", "search", "uptime", "trend", "times", "bots",
+    "glossary", "checklist", "thanks",
+];
+/// Places are only listed for these countries: further away they say little to a local client.
+const PLACE_COUNTRIES: [&str; 3] = ["DE", "AT", "CH"];
+const PLACES: usize = 12;
 /// Bars in the development over time.
 const TREND_LEN: usize = 12;
 
@@ -334,6 +340,73 @@ fn bots(conn: &rusqlite::Connection, wid: i64, cur: &Filters, prev: &Filters, st
     }))
 }
 
+/// When visits begin: 7×24 counts (Monday first), and how often each weekday occurs in the
+/// measured part of the period, so a month with five Mondays does not favour them.
+fn times(conn: &rusqlite::Connection, wid: i64, f: &Filters) -> rusqlite::Result<Value> {
+    let mut grid = vec![vec![0i64; 24]; 7];
+    let mut days = [0i64; 7];
+    let first: Option<i64> =
+        conn.query_row("SELECT min(created_at) FROM website_event WHERE website_id = ?1", [wid], |r| r.get(0))?;
+    let (start, end) = (f.start.max(first.unwrap_or(i64::MAX)), f.end.min(crate::db::now_ms()));
+    if start > end {
+        return Ok(json!({ "grid": grid, "days": days }));
+    }
+    let tz = parse_tz(&f.tz);
+    let day = |ms: i64| tz.timestamp_millis_opt(ms).single().map(|d| d.date_naive());
+    if let (Some(mut d), Some(last)) = (day(start), day(end)) {
+        while d <= last {
+            days[d.weekday().num_days_from_monday() as usize] += 1;
+            d = d + Days::new(1);
+        }
+    }
+    let mut args = vec![SqlValue::Text(f.tz.clone())];
+    let from = f.from_where(wid, false, " AND e.event_type != 2", &mut args);
+    let sql = format!(
+        "SELECT wdh(t, ?) AS slot, count(*) FROM (SELECT min(e.created_at) AS t {from} GROUP BY e.session_id, e.visit_id) GROUP BY slot"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let mut rows = stmt.query(params_from_iter(args.iter()))?;
+    while let Some(r) = rows.next()? {
+        let slot: String = r.get(0)?;
+        if let Some((d, h)) = slot.split_once(':')
+            && let (Ok(d), Ok(h)) = (d.parse::<usize>(), h.parse::<usize>())
+            && d < 7
+            && h < 24
+        {
+            // `wdh` counts from Sunday.
+            grid[(d + 6) % 7][h] = r.get(1)?;
+        }
+    }
+    Ok(json!({ "grid": grid, "days": days }))
+}
+
+/// Most frequent towns in Germany, Austria and Switzerland. `known`: visitors with a town
+/// there, `visitors`: all visitors from these countries.
+fn places(conn: &rusqlite::Connection, wid: i64, cur: &Filters, prev: &Filters) -> Result<Value, AppError> {
+    let load = |kind: &str, f: &Filters| if f.start <= f.end { metrics_query(conn, wid, kind, f, 100_000, 0) } else { Ok(Vec::new()) };
+    let here = |c: Option<&str>| c.is_some_and(|c| PLACE_COUNTRIES.contains(&c));
+    let towns = |f: &Filters| -> Result<Vec<(String, String, i64)>, AppError> {
+        Ok(load("city", f)?
+            .iter()
+            .filter(|r| here(r["country"].as_str()))
+            .filter_map(|r| Some((r["x"].as_str()?.to_string(), r["country"].as_str()?.to_string(), r["y"].as_i64()?)))
+            .collect())
+    };
+    let now = towns(cur)?;
+    let before: HashMap<(String, String), i64> = towns(prev)?.into_iter().map(|(x, c, y)| ((x, c), y)).collect();
+    let visitors: i64 = load("country", cur)?.iter().filter(|r| here(r["x"].as_str())).filter_map(|r| r["y"].as_i64()).sum();
+    Ok(json!({
+        "known": now.iter().map(|r| r.2).sum::<i64>(),
+        "visitors": visitors,
+        "count": now.len(),
+        "rows": now.into_iter().take(PLACES).map(|(x, country, y)| {
+            let key = (x, country);
+            let prev = before.get(&key).copied().unwrap_or(0);
+            json!({ "x": key.0, "country": key.1, "y": y, "prev": prev })
+        }).collect::<Vec<_>>(),
+    }))
+}
+
 /// Where visitors came from, by channel and website, each with its value in the comparison range.
 fn sources(conn: &rusqlite::Connection, wid: i64, cur: &Filters, prev: &Filters) -> rusqlite::Result<Vec<Value>> {
     let load = |f: &Filters| if f.start <= f.end { source_metrics(conn, wid, f) } else { Ok(HashMap::new()) };
@@ -449,7 +522,7 @@ pub async fn report(
 
     // Sections that cost extra queries are only worked out when the report shows them.
     let extra = |name: &str| q.get("with").is_some_and(|w| w.split(',').any(|x| x == name));
-    let (with_trend, with_bots) = (extra("trend"), extra("bots"));
+    let (with_trend, with_bots, with_times, with_places) = (extra("trend"), extra("bots"), extra("times"), extra("places"));
     let trend_unit = if q.get("trendUnit").is_some_and(|u| u == "week") { "week" } else { "month" };
     let shared = user.share.is_some();
     let reset_at = website.reset_at;
@@ -489,7 +562,8 @@ pub async fn report(
                 Value::Null
             } else {
                 let a = compute(conn, wid, &cur, &goals, None, Some("channel"))?;
-                let b = compute(conn, wid, &prev, &goals, None, None)?;
+                let b = compute(conn, wid, &prev, &goals, None, Some("channel"))?;
+                let before: HashMap<&Option<String>, usize> = b.breakdown.iter().map(|r| (&r.0, r.2)).collect();
                 let goal_rows: Vec<Value> = goals
                     .iter()
                     .enumerate()
@@ -498,9 +572,7 @@ pub async fn report(
                 let channels: Vec<Value> = a
                     .breakdown
                     .iter()
-                    .filter(|r| r.2 > 0)
-                    .take(8)
-                    .map(|(x, v, c)| json!({ "x": x, "visitors": v, "converted": c }))
+                    .map(|r| json!({ "x": r.0, "visitors": r.1, "converted": r.2, "prev": before.get(&r.0).copied().unwrap_or(0) }))
                     .collect();
                 json!({
                     "visitors": a.visitors, "converted": a.converted,
@@ -550,6 +622,8 @@ pub async fn report(
                 "uptime": uptime,
                 "trend": if with_trend { trend(conn, wid, &cur, trend_unit, date(req_cur_end), reset_at)? } else { Value::Null },
                 "bots": if with_bots { bots(conn, wid, &cur, &prev, req_cur_start, req_cur_end)? } else { Value::Null },
+                "times": if with_times { times(conn, wid, &cur)? } else { Value::Null },
+                "places": if with_places { places(conn, wid, &cur, &prev)? } else { Value::Null },
                 "declaredBots": declared_bots,
                 "contact": contact,
             }))
@@ -597,6 +671,56 @@ mod tests {
         assert_eq!(weeks["since"], Value::Null);
 
         assert_eq!(trend(&conn, 1, &f, "month", day("2023-12-31"), None).unwrap()["rows"], json!([]));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn times_count_visits_and_places_stay_in_dach() {
+        let path = std::env::temp_dir().join(format!("rt_times_test_{}", uuid::Uuid::new_v4()));
+        let conn = crate::db::open(&path, 1024).unwrap();
+        crate::db::migrate(&conn).unwrap();
+        conn.execute("INSERT INTO website (id, website_id, name, created_at) VALUES (1, 'w1', 'Test', 0)", []).unwrap();
+        let ms = |s: &str| chrono::DateTime::parse_from_rfc3339(s).unwrap().timestamp_millis();
+        // Sunday 23:30 UTC is Monday 00:30 in Berlin; the visit goes on into the next hour.
+        for (id, country, city, at) in [
+            (1, "DE", Some("Munich"), vec!["2024-01-14T23:30:00Z", "2024-01-15T00:10:00Z"]),
+            (2, "DE", Some("Munich"), vec!["2024-01-21T12:00:00Z"]),
+            (3, "CH", Some("Zurich"), vec!["2024-01-21T12:59:00Z"]),
+            (4, "US", Some("Berlin"), vec!["2024-01-22T12:00:00Z"]),
+            (5, "AT", None, vec!["2024-01-22T12:00:00Z"]),
+        ] {
+            conn.execute(
+                "INSERT INTO session (id, session_id, website_id, created_at, country, city) VALUES (?1, ?1, 1, ?2, ?3, ?4)",
+                params![id, ms(at[0]), country, city],
+            )
+            .unwrap();
+            for t in at {
+                conn.execute(
+                    "INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path) VALUES (1, ?1, ?1, ?2, 1, '/')",
+                    params![id, ms(t)],
+                )
+                .unwrap();
+            }
+        }
+        // 1 January to Monday the 22nd; the measurement begins on Monday the 15th.
+        let q = [("startAt", ms("2023-12-31T23:00:00Z").to_string()), ("endAt", ms("2024-01-22T22:59:59Z").to_string())];
+        let mut q: HashMap<String, String> = q.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        q.insert("timezone".into(), "Europe/Berlin".into());
+        q.insert("bots".into(), "off".into());
+        let f = Filters::parse(&q, None, true).unwrap();
+
+        let t = times(&conn, 1, &f).unwrap();
+        assert_eq!(t["days"], json!([2, 1, 1, 1, 1, 1, 1]));
+        assert_eq!((&t["grid"][0][0], &t["grid"][0][1], &t["grid"][0][13], &t["grid"][6][13]), (&json!(1), &json!(0), &json!(2), &json!(2)));
+
+        let p = places(&conn, 1, &f, &f.with_range(ms("2024-01-21T00:00:00Z"), ms("2024-01-22T00:00:00Z"))).unwrap();
+        assert_eq!(
+            p,
+            json!({ "known": 3, "visitors": 4, "count": 2, "rows": [
+                { "x": "Munich", "country": "DE", "y": 2, "prev": 1 },
+                { "x": "Zurich", "country": "CH", "y": 1, "prev": 1 },
+            ] })
+        );
         let _ = std::fs::remove_file(&path);
     }
 
