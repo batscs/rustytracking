@@ -176,12 +176,11 @@ export default {
   'In everyday business': 'Im Alltag',
   'E-mail signature': 'E-Mail-Signatur',
   'Add the address of the website to every e-mail.': 'Die Adresse der Website unter jede E-Mail setzen.',
-  'Print and vehicles': 'Drucksachen und Fahrzeuge',
-  'Put the address or a QR code on business cards, invoices, signs and vehicles.':
-    'Adresse oder QR-Code auf Visitenkarten, Rechnungen, Schilder und Fahrzeuge setzen.',
-  'Up-to-date website': 'Aktuelle Website',
-  'Check opening hours, prices, contact persons and photos regularly.':
-    'Öffnungszeiten, Preise, Ansprechpartner und Fotos regelmäßig prüfen.',
+  'Web address and QR code': 'Webadresse und QR-Code',
+  'Show them on business cards, invoices, signs and vehicles.': 'Auf Visitenkarten, Rechnungen, Schildern und Fahrzeugen zeigen.',
+  'Events and local press': 'Veranstaltungen und Presse',
+  'Have the website mentioned at fairs and festivals and in newspaper articles.':
+    'Die Website bei Messen, Festen und in Zeitungsartikeln nennen lassen.',
   // Last page
   '“Thank you” page': 'Seite „Vielen Dank“',
   'Thank you.': 'Vielen Dank.',

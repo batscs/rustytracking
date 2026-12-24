@@ -933,8 +933,8 @@ const CHECKLIST: [string, [string, string][]][] = [
     'In everyday business',
     [
       ['E-mail signature', 'Add the address of the website to every e-mail.'],
-      ['Print and vehicles', 'Put the address or a QR code on business cards, invoices, signs and vehicles.'],
-      ['Up-to-date website', 'Check opening hours, prices, contact persons and photos regularly.'],
+      ['Web address and QR code', 'Show them on business cards, invoices, signs and vehicles.'],
+      ['Events and local press', 'Have the website mentioned at fairs and festivals and in newspaper articles.'],
     ],
   ],
 ];
