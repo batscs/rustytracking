@@ -206,6 +206,12 @@ export default {
   'Send test e-mail': 'Test-E-Mail senden',
 
   // Branding
+  'Contact in reports': 'Kontakt in Berichten',
+  'Shown on the “Thank you” page of website reports. The e-mail address alone is enough.':
+    'Steht auf der Seite „Vielen Dank“ der Website-Berichte. Die E-Mail-Adresse allein reicht aus.',
+  'E-mail address': 'E-Mail-Adresse',
+  'Your name (optional)': 'Ihr Name (optional)',
+  'Company (optional)': 'Firma (optional)',
   'Please use an image under 300 KB (SVG or PNG work best).':
     'Bitte verwenden Sie ein Bild unter 300 KB (SVG oder PNG eignen sich am besten).',
   'Replace the name and logo in the sidebar, on the login page and on public share links. Leave both empty to use the default.':

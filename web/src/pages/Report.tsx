@@ -1,5 +1,5 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { canEdit, post, useApi, useBranding } from '../api';
 import {
   DEFAULT_MODULES,
@@ -13,7 +13,7 @@ import {
   moduleHasData,
   periodLabel,
 } from '../components/ReportDocument';
-import { Empty, ErrorMessage, Loading, Modal } from '../components/ui';
+import { Empty, ErrorMessage, Loading } from '../components/ui';
 import { TIMEZONE } from '../dates';
 import { useDashboard } from '../hooks';
 import { LANGS, Lang, getLang, t, withLang } from '../i18n';
@@ -124,66 +124,63 @@ function RangeFields({ legend, range, onChange }: { legend: string; range: Range
 }
 
 // ---------------------------------------------------------------------------
-// Settings of the website's report
+// Settings panel
 // ---------------------------------------------------------------------------
 
-function ReportSettings({ config, onSave, onClose }: { config: ReportConfig; onSave: (c: ReportConfig) => Promise<void>; onClose: () => void }) {
-  const [colors, setColors] = useState(config.brandColors);
-  const [exclude, setExclude] = useState(config.exclude.join('\n'));
-  const [branded, setBranded] = useState(config.branded);
-  const [clean, setClean] = useState(config.cleanName);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+const CONTENT = REPORT_MODULES.filter(m => m !== 'glossary' && m !== 'thanks');
+const CLOSING: ReportModule[] = ['glossary', 'thanks'];
 
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      await onSave({ ...config, brandColors: colors, branded, cleanName: clean, exclude: exclude.split(/[\s,;]+/).filter(Boolean) });
-      onClose();
-    } catch (err) {
-      setError(t((err as Error).message));
-      setBusy(false);
-    }
-  };
-
+function Check({ checked, onChange, disabled, title, children }: { checked: boolean; onChange: () => void; disabled?: boolean; title?: string; children: ReactNode }) {
   return (
-    <Modal onClose={onClose}>
-      <h2>{t('Report settings')}</h2>
-      <form className="form" onSubmit={save}>
-        <label className="inline-check">
-          <input type="checkbox" checked={colors} onChange={e => setColors(e.target.checked)} />
-          {t("Use the client's brand colours (from the favicon)")}
-        </label>
-        <label className="inline-check">
-          <input type="checkbox" checked={branded} onChange={e => setBranded(e.target.checked)} />
-          {t('Show my name and logo in the report')}
-        </label>
-        <label className="inline-check">
-          <input type="checkbox" checked={clean} onChange={e => setClean(e.target.checked)} />
-          {t('Remove sorting signs such as # in front of the name')}
-        </label>
-        <label>
-          {t('Leave out visitors from these websites')}
-          <textarea rows={3} value={exclude} onChange={e => setExclude(e.target.value)} placeholder="example.com" />
-          <small className="muted">
-            {t('One domain per line, subdomains included. Google figures are not affected.')}
-            {config.own && ` ${t('{domain} is always left out because this dashboard runs there.', { domain: config.own })}`}
-          </small>
-        </label>
-        {error && <div className="error-message">{error}</div>}
-        <div className="report-settings-actions">
-          <button type="button" className="button" onClick={onClose}>
-            {t('Cancel')}
-          </button>
-          <button type="submit" className="button primary" disabled={busy}>
-            {t('Save')}
-          </button>
-        </div>
-      </form>
-    </Modal>
+    <label className={disabled ? 'report-check off' : 'report-check'} title={title}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={onChange} />
+      <span>{children}</span>
+    </label>
   );
+}
+
+/** Saved when the field is left, so half-typed domains are never applied. */
+function ExcludeField({ config, onSave }: { config: ReportConfig; onSave: (exclude: string[]) => void }) {
+  const saved = config.exclude.join('\n');
+  const [text, setText] = useState(saved);
+  useEffect(() => setText(saved), [saved]);
+  return (
+    <>
+      <textarea
+        rows={2}
+        value={text}
+        aria-label={t('Leave out visitors from these websites')}
+        onChange={e => setText(e.target.value)}
+        onBlur={() => text !== saved && onSave(text.split(/[\s,;]+/).filter(Boolean))}
+        placeholder="example.com"
+      />
+      <small className="muted">
+        {t('One domain per line, subdomains included.')} {t('Always left out: IP addresses and localhost.')}
+        {config.own && ` ${t('Also {domain}, because this dashboard runs there.', { domain: config.own })}`}
+      </small>
+    </>
+  );
+}
+
+/** Height left on the screen for the panel, so it scrolls on its own instead of the page. */
+function usePanelRoom() {
+  const ref = useRef<HTMLElement>(null);
+  const [room, setRoom] = useState<number>();
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      if (!window.matchMedia('(min-width: 1000px)').matches) return setRoom(undefined);
+      const box = el.getBoundingClientRect();
+      // Screen pixels per CSS pixel: the app itself is zoomed on large screens.
+      const scale = box.width / parseFloat(getComputedStyle(el).width) || 1;
+      setRoom(Math.max(320, Math.floor(window.innerHeight / scale - box.top / scale - 28)));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
+  return [ref, room] as const;
 }
 
 // ---------------------------------------------------------------------------
@@ -223,6 +220,14 @@ function ReportPage({ websiteId }: { websiteId: string }) {
     setParams(p, { replace: true });
   };
 
+  const { data: loaded, error: configError } = useApi<ReportConfig>(`/websites/${websiteId}/report/config`);
+  const [changed, setChanged] = useState<ReportConfig | null>(null);
+  const config = changed ?? loaded;
+  const modules = config?.modules ?? DEFAULT_MODULES;
+  // These two are only worked out by the server when the report shows them.
+  const extra = modules.filter(m => m === 'trend' || m === 'bots').join(',');
+  const trendUnit = extra.includes('trend') ? config?.trendUnit : undefined;
+
   const [from, to] = range ?? ['', ''];
   const [cfrom, cto] = compare ?? ['', ''];
   const query = useMemo(() => {
@@ -231,31 +236,30 @@ function ReportPage({ websiteId }: { websiteId: string }) {
     if (cfrom && cto) Object.assign(q, { compareStartAt: startMs(cfrom), compareEndAt: endMs(cto) });
     for (const f of filters) q[f.name] = f.operator === 'eq' ? f.value : `${f.operator}.${f.value}`;
     if (botsParam) q.bots = botsParam;
+    if (extra) q.with = extra;
+    if (trendUnit) q.trendUnit = trendUnit;
     return q;
-  }, [from, to, cfrom, cto, filters, botsParam]);
+  }, [from, to, cfrom, cto, filters, botsParam, extra, trendUnit]);
 
-  const { data, loading, error, reload } = useApi<ReportData>(valid ? `/websites/${websiteId}/report` : null, query);
-  const { data: loaded, error: configError } = useApi<ReportConfig>(`/websites/${websiteId}/report/config`);
-  const [changed, setChanged] = useState<ReportConfig | null>(null);
-  const config = changed ?? loaded;
-  const modules = config?.modules ?? DEFAULT_MODULES;
-  const [settings, setSettings] = useState(false);
+  const { data, loading, error, reload } = useApi<ReportData>(valid && config ? `/websites/${websiteId}/report` : null, query);
   const [saveError, setSaveError] = useState<Error | null>(null);
 
   const brand = useBranding();
   const creator =
     !brand || !config?.branded || (shareId && brand.hideOnShared) ? null : { name: brand.name || (brand.logo ? null : 'rustytracking'), logo: brand.logo };
 
-  const send = (next: ReportConfig) =>
-    post<ReportConfig>(`/websites/${websiteId}/report/config`, {
-      ...next,
-      modules: next.modules ?? DEFAULT_MODULES,
-      exclude: next.exclude.join(','),
-    });
-  const save = async (next: ReportConfig) => {
-    const saved = await send(next);
-    setChanged({ ...saved, own: next.own });
-    if (saved.exclude.join() !== config?.exclude.join()) reload();
+  // One after the other, so the last choice is also the one that stays.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const send = (next: ReportConfig) => {
+    const sent = queue.current.then(() =>
+      post<ReportConfig>(`/websites/${websiteId}/report/config`, {
+        ...next,
+        modules: next.modules ?? DEFAULT_MODULES,
+        exclude: next.exclude.join(','),
+      }),
+    );
+    queue.current = sent.catch(() => undefined);
+    return sent;
   };
   /** Applies a choice at once. */
   const choose = (change: Partial<ReportConfig>) => {
@@ -264,9 +268,17 @@ function ReportPage({ websiteId }: { websiteId: string }) {
     setChanged(next);
     setSaveError(null);
     // Others can choose for their own print; only admins change the website's default.
-    if (admin) {
-      send(next).catch(setSaveError);
-    }
+    if (admin) send(next).catch(setSaveError);
+  };
+  const exclude = (list: string[]) => {
+    if (!config) return;
+    setSaveError(null);
+    send({ ...config, exclude: list })
+      .then(saved => {
+        setChanged(now => ({ ...(now ?? config), exclude: saved.exclude }));
+        reload();
+      })
+      .catch(setSaveError);
   };
   const toggle = (m: ReportModule) =>
     choose({ modules: REPORT_MODULES.filter(x => (x === m ? !modules.includes(m) : modules.includes(x))) });
@@ -310,106 +322,160 @@ function ReportPage({ websiteId }: { websiteId: string }) {
     };
   }, [fileName]);
 
+  const [panel, room] = usePanelRoom();
+  const contact = data?.contact;
+  const contactLine = contact && [contact.company, contact.name, contact.email].filter(Boolean).join(' · ');
+  const box = (m: ReportModule) => {
+    // What the server only sends on request, and what needs no data, can always be chosen.
+    const open = m === 'trend' || m === 'bots' || !data || moduleHasData(data, m);
+    return (
+      <Check key={m} checked={open && modules.includes(m)} disabled={!open} title={open ? undefined : t('No data in this period')} onChange={() => toggle(m)}>
+        {t(MODULE_LABELS[m])}
+      </Check>
+    );
+  };
+
   return (
     <div className="page report-page">
       <style>{'@page { size: A4; margin: 0 }'}</style>
-      <div className="report-controls no-print">
-        <label>
-          {t('Period')}
-          <select
-            value={preset}
-            onChange={e => update({ period: e.target.value, ...(e.target.value === 'custom' && range ? { from: range[0], to: range[1] } : {}) })}
-          >
-            {PRESETS.map(p => (
-              <option key={p.value} value={p.value}>
-                {t(p.label)}
-              </option>
-            ))}
-          </select>
-        </label>
-        {preset === 'custom' && range && (
-          <RangeFields legend={t('From – to')} range={range} onChange={r => update({ period: 'custom', from: r[0], to: r[1] })} />
-        )}
-        <label>
-          {t('Compared with')}
-          <select
-            value={mode}
-            onChange={e => {
-              const start = range && (compare ?? compareRange('previous', range));
-              update({ compare: e.target.value, ...(e.target.value === 'custom' && start ? { cfrom: start[0], cto: start[1] } : {}) });
-            }}
-          >
-            {COMPARE.map(c => (
-              <option key={c.value} value={c.value}>
-                {t(c.label)}
-              </option>
-            ))}
-          </select>
-        </label>
-        {mode === 'custom' && compare && (
-          <RangeFields legend={t('From – to')} range={compare} onChange={r => update({ compare: 'custom', cfrom: r[0], cto: r[1] })} />
-        )}
-        <label className="report-lang">
-          {t('PDF language')}
-          <select value={lang} disabled={!config} onChange={e => choose({ lang: e.target.value as Lang })}>
-            {LANGS.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="report-actions">
-          {admin && (
-            <button className="button" onClick={() => setSettings(true)} disabled={!config}>
-              {t('Report settings')}
-            </button>
+      <aside className="report-panel no-print" ref={panel} style={{ maxHeight: room }} aria-label={t('Report settings')}>
+        <div className="report-options">
+          <section>
+            <label className="report-row">
+              {t('Period')}
+              <select
+                value={preset}
+                onChange={e => update({ period: e.target.value, ...(e.target.value === 'custom' && range ? { from: range[0], to: range[1] } : {}) })}
+              >
+                {PRESETS.map(p => (
+                  <option key={p.value} value={p.value}>
+                    {t(p.label)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {preset === 'custom' && range && (
+              <RangeFields legend={t('Period')} range={range} onChange={r => update({ period: 'custom', from: r[0], to: r[1] })} />
+            )}
+            <label className="report-row">
+              {t('Comparison')}
+              <select
+                value={mode}
+                onChange={e => {
+                  const start = range && (compare ?? compareRange('previous', range));
+                  update({ compare: e.target.value, ...(e.target.value === 'custom' && start ? { cfrom: start[0], cto: start[1] } : {}) });
+                }}
+              >
+                {COMPARE.map(c => (
+                  <option key={c.value} value={c.value}>
+                    {t(c.label)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {mode === 'custom' && compare && (
+              <RangeFields legend={t('Comparison')} range={compare} onChange={r => update({ compare: 'custom', cfrom: r[0], cto: r[1] })} />
+            )}
+            <label className="report-row">
+              {t('Language')}
+              <select value={lang} disabled={!config} onChange={e => choose({ lang: e.target.value as Lang })}>
+                {LANGS.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </section>
+          {config && (
+            <>
+              <section>
+                <h2>{t('Contents')}</h2>
+                {CONTENT.map(m =>
+                  m === 'trend' ? (
+                    <div key={m}>
+                      <div className="report-with">
+                        {box(m)}
+                        {modules.includes(m) && (
+                          <select value={config.trendUnit} aria-label={t('Breakdown')} onChange={e => choose({ trendUnit: e.target.value as 'month' | 'week' })}>
+                            <option value="month">{t('monthly')}</option>
+                            <option value="week">{t('weekly')}</option>
+                          </select>
+                        )}
+                      </div>
+                      {modules.includes(m) && !loading && data?.trend && !moduleHasData(data, m) && (
+                        <small className="muted">
+                          {t(config.trendUnit === 'month' ? 'Needs at least two months of data.' : 'Needs at least two weeks of data.')}
+                        </small>
+                      )}
+                    </div>
+                  ) : (
+                    box(m)
+                  ),
+                )}
+              </section>
+              <section>
+                <h2>{t('Closing')}</h2>
+                {CLOSING.map(box)}
+                {admin && data && modules.includes('thanks') && (
+                  <small className="muted">
+                    {contactLine || t('No contact entered yet.')}{' '}
+                    <Link to="/settings/branding">{t(contactLine ? 'Change contact' : 'Enter contact')}</Link>
+                  </small>
+                )}
+              </section>
+              <section>
+                <h2>{t('Appearance')}</h2>
+                <Check checked={config.brandColors} onChange={() => choose({ brandColors: !config.brandColors })}>
+                  {t('Colours from the favicon')}
+                </Check>
+                <Check checked={config.branded} onChange={() => choose({ branded: !config.branded })}>
+                  {t('My name and logo')}
+                </Check>
+                <Check checked={config.cleanName} onChange={() => choose({ cleanName: !config.cleanName })}>
+                  {t('Remove signs such as # before the name')}
+                </Check>
+              </section>
+              {admin && (
+                <section>
+                  <h2>{t('Leave out visitors from')}</h2>
+                  <ExcludeField config={config} onSave={exclude} />
+                </section>
+              )}
+            </>
           )}
-          <button className="button primary" onClick={() => window.print()} disabled={!ready || loading}>
-            {t('Download PDF')}
-          </button>
         </div>
+        <button className="button primary" onClick={() => window.print()} disabled={!ready || loading}>
+          {t('Download PDF')}
+        </button>
+      </aside>
+      <div className="report-main">
+        {range && !valid && <div className="error-message no-print">{t('A period must not end before it starts.')}</div>}
+        <ErrorMessage error={error ?? configError ?? spanError ?? saveError} />
+        {!ready && !error && !configError && !spanError && (valid || !range) && <Loading />}
+        {ready && compare && !comparable && !loading && (
+          <p className="muted no-print">{t('There are no visitors in the comparison period, so the report is shown without a comparison.')}</p>
+        )}
+        {ready && data.stats.visitors === 0 && (
+          <div className="no-print">
+            <Empty>{t('There were no visitors in this period.')}</Empty>
+          </div>
+        )}
+        {ready && (
+          <div className={loading ? 'report-loading' : undefined}>
+            <ReportDocument
+              data={data}
+              look={config.brandColors ? favicon : NO_BRAND}
+              modules={modules}
+              period={range}
+              compare={comparable ? compare : null}
+              creator={creator}
+              name={name}
+              lang={lang}
+            />
+          </div>
+        )}
       </div>
-      {ready && (
-        <div className="report-sections no-print" role="group" aria-label={t('Contents')}>
-          {REPORT_MODULES.map(m => {
-            const filled = moduleHasData(data, m);
-            return (
-              <label key={m} className={filled ? '' : 'off'} title={filled ? undefined : t('No data in this period')}>
-                <input type="checkbox" checked={filled && modules.includes(m)} disabled={!filled} onChange={() => toggle(m)} />
-                {t(MODULE_LABELS[m])}
-              </label>
-            );
-          })}
-        </div>
-      )}
-      {range && !valid && <div className="error-message no-print">{t('A period must not end before it starts.')}</div>}
-      <ErrorMessage error={error ?? configError ?? spanError ?? saveError} />
-      {!ready && !error && !configError && !spanError && (valid || !range) && <Loading />}
-
-      {ready && compare && !comparable && !loading && (
-        <p className="muted no-print">{t('There are no visitors in the comparison period, so the report is shown without a comparison.')}</p>
-      )}
-      {ready && data.stats.visitors === 0 && (
-        <div className="no-print">
-          <Empty>{t('There were no visitors in this period.')}</Empty>
-        </div>
-      )}
-      {ready && (
-        <div className={loading ? 'report-loading' : undefined}>
-          <ReportDocument
-            data={data}
-            look={config.brandColors ? favicon : NO_BRAND}
-            modules={modules}
-            period={range}
-            compare={comparable ? compare : null}
-            creator={creator}
-            name={name}
-            lang={lang}
-          />
-        </div>
-      )}
-      {settings && config && <ReportSettings config={config} onSave={save} onClose={() => setSettings(false)} />}
     </div>
   );
 }

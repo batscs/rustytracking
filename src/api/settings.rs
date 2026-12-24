@@ -16,6 +16,8 @@ pub const BRAND_LOGO_KEY: &str = "brand_logo";
 pub const BRAND_HIDE_SHARED_KEY: &str = "brand_hide_shared";
 /// Square PNG made from the logo in the browser, used as the installed app icon.
 pub const BRAND_ICON_KEY: &str = "brand_icon";
+/// Contact shown on the last page of client reports; each part is optional.
+const CONTACT_KEYS: [(&str, &str); 3] = [("email", "contact_email"), ("name", "contact_name"), ("company", "contact_company")];
 const MAX_ICON_BYTES: usize = 600_000;
 const MAX_LOGO_BYTES: usize = 400_000;
 
@@ -24,6 +26,19 @@ pub fn load_default_bot_filter(conn: &rusqlite::Connection) -> rusqlite::Result<
         .as_deref()
         .and_then(BotFilter::parse)
         .unwrap_or_default())
+}
+
+/// `{ email, name, company }`, empty parts as "".
+pub fn load_contact(conn: &rusqlite::Connection) -> rusqlite::Result<Value> {
+    let mut out = json!({});
+    for (field, key) in CONTACT_KEYS {
+        out[field] = json!(db::get_kv(conn, "setting", key)?.unwrap_or_default());
+    }
+    Ok(out)
+}
+
+pub fn brand_hidden_on_shares(conn: &rusqlite::Connection) -> rusqlite::Result<bool> {
+    Ok(db::get_kv(conn, "setting", BRAND_HIDE_SHARED_KEY)?.as_deref() == Some("1"))
 }
 
 /// Public branding (white label): shown in the sidebar, on the login page and on share links.
@@ -51,11 +66,19 @@ pub async fn get(State(state): State<AppState>, user: AuthUser) -> ApiResult<Jso
     if !user.is_admin() {
         return Err(AppError::unauthorized());
     }
-    let default_bf = state.db.run(|conn| Ok(load_default_bot_filter(conn)?)).await?;
+    let (default_bf, contact) = state.db.run(|conn| Ok((load_default_bot_filter(conn)?, load_contact(conn)?))).await?;
     Ok(Json(json!({
         "discoverWebsites": state.discover_enabled(),
         "defaultBotFilter": default_bf.as_str(),
+        "contact": contact,
     })))
+}
+
+#[derive(Deserialize)]
+struct ContactBody {
+    email: String,
+    name: String,
+    company: String,
 }
 
 #[derive(Deserialize)]
@@ -75,6 +98,7 @@ pub struct SettingsBody {
     /// Hide the brand on public dashboards.
     #[serde(rename = "brandHideShared")]
     brand_hide_shared: Option<bool>,
+    contact: Option<ContactBody>,
 }
 
 pub async fn update(State(state): State<AppState>, user: AuthUser, Json(body): Json<SettingsBody>) -> ApiResult<Json<Value>> {
@@ -105,6 +129,24 @@ pub async fn update(State(state): State<AppState>, user: AuthUser, Json(body): J
         state
             .db
             .run(move |conn| Ok(db::set_kv(conn, "setting", BRAND_HIDE_SHARED_KEY, if hide { "1" } else { "0" })?))
+            .await?;
+    }
+    if let Some(c) = body.contact {
+        let clean = |s: &str| s.trim().chars().take(120).collect::<String>();
+        let email = clean(&c.email);
+        let valid = email.split_once('@').is_some_and(|(user, host)| !user.is_empty() && host.contains('.') && !host.contains('@'));
+        if !email.is_empty() && (!valid || email.contains(char::is_whitespace)) {
+            return Err(AppError::bad_request("Invalid email address"));
+        }
+        let values = [email, clean(&c.name), clean(&c.company)];
+        state
+            .db
+            .run(move |conn| {
+                for ((_, key), value) in CONTACT_KEYS.iter().zip(&values) {
+                    db::set_kv(conn, "setting", key, value)?;
+                }
+                Ok(())
+            })
             .await?;
     }
     if let Some(logo) = body.brand_logo {

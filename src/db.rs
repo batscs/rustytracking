@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 
 use crate::error::AppError;
 
-const SCHEMA_VERSION: i64 = 18;
+const SCHEMA_VERSION: i64 = 19;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS user (
@@ -466,6 +466,8 @@ ALTER TABLE report_config ADD COLUMN branded INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE report_config ADD COLUMN clean_name INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE report_config ADD COLUMN brand_colors INTEGER NOT NULL DEFAULT 1;";
 
+const SCHEMA_V19: &str = "ALTER TABLE report_config ADD COLUMN trend_unit TEXT NOT NULL DEFAULT 'month';";
+
 /// Live collection already drops them; Umami stored them, so imported data has them.
 pub const CLEAR_SELF_REFERRERS: &str = r#"
 UPDATE website_event SET referrer_domain = NULL
@@ -536,6 +538,9 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     }
     if version < 18 {
         conn.execute_batch(SCHEMA_V18)?;
+    }
+    if version < 19 {
+        conn.execute_batch(SCHEMA_V19)?;
     }
     if version < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;
@@ -665,6 +670,17 @@ pub fn bucket_label(ms: i64, unit: u8, tz: &Tz) -> String {
     }
 }
 
+/// `localhost`, `app.localhost`, `172.17.0.12`, `127.0.0.1:3000`, `[::1]`.
+fn is_local_host(domain: &str) -> bool {
+    let d = domain.trim().to_ascii_lowercase();
+    let host = match d.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(""),
+        None if d.matches(':').count() == 1 => d.split(':').next().unwrap_or(""),
+        None => &d,
+    };
+    host == "localhost" || host.ends_with(".localhost") || host.parse::<std::net::IpAddr>().is_ok()
+}
+
 fn register_functions(conn: &Connection) -> rusqlite::Result<()> {
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
 
@@ -741,6 +757,12 @@ fn register_functions(conn: &Connection) -> rusqlite::Result<()> {
     conn.create_scalar_function("is_404_event", 1, flags, |ctx| {
         let name: Option<String> = ctx.get(0)?;
         Ok(i64::from(name.as_deref().is_some_and(is_not_found_event)))
+    })?;
+
+    // local_host(domain) — 1 for bare IP addresses and localhost: development and server-internal calls.
+    conn.create_scalar_function("local_host", 1, flags, |ctx| {
+        let domain: Option<String> = ctx.get(0)?;
+        Ok(i64::from(domain.as_deref().is_some_and(is_local_host)))
     })?;
 
     // suspicious_env(browser, os, device, screen) — 1 for headless/automated browser environments.

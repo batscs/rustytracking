@@ -52,6 +52,7 @@ export default {
   'API key not valid': 'API-Schlüssel ungültig',
 
   // Branding (src/api/settings.rs)
+  'Invalid email address': 'Ungültige E-Mail-Adresse',
   'Logo must be a PNG, JPEG, WebP, GIF or SVG image under 300 KB':
     'Das Logo muss ein PNG-, JPEG-, WebP-, GIF- oder SVG-Bild unter 300 KB sein',
 

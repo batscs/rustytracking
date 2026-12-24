@@ -8,7 +8,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::http::header::HOST;
-use chrono::{Days, NaiveDate, TimeZone};
+use chrono::{Datelike, Days, Months, NaiveDate, TimeZone};
 use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -17,6 +17,7 @@ use super::analytics::{metrics_query, series, source_metrics, source_site, stats
 use super::auth::{AuthUser, iso};
 use super::filters::Filters;
 use super::goals::{compute, load_goals};
+use super::settings::{brand_hidden_on_shares, load_contact};
 use super::websites::{website_admin, website_for};
 use crate::db::{bucket_label, parse_tz};
 use crate::error::{ApiResult, AppError};
@@ -30,7 +31,10 @@ const LISTS: [(&str, i64); 7] =
 /// Longest range per period (five years, so "since the beginning" works for grown websites).
 const MAX_DAYS: i64 = 5 * 366;
 /// Sections a report can contain besides the visitor numbers.
-const MODULES: [&str; 8] = ["sources", "pages", "devices", "countries", "goals", "events", "search", "uptime"];
+const MODULES: [&str; 12] =
+    ["sources", "pages", "devices", "countries", "goals", "events", "search", "uptime", "trend", "bots", "glossary", "thanks"];
+/// Bars in the development over time.
+const TREND_LEN: usize = 12;
 
 struct ReportConfig {
     /// `None`: never chosen, the dashboard uses its default sections.
@@ -44,6 +48,8 @@ struct ReportConfig {
     clean_name: bool,
     /// Colour the report after the website's favicon.
     brand_colors: bool,
+    /// `month` or `week`: bars of the development over time.
+    trend_unit: String,
 }
 
 impl Default for ReportConfig {
@@ -55,6 +61,7 @@ impl Default for ReportConfig {
             branded: true,
             clean_name: true,
             brand_colors: true,
+            trend_unit: "month".into(),
         }
     }
 }
@@ -78,7 +85,7 @@ fn website_domain(conn: &rusqlite::Connection, wid: i64) -> rusqlite::Result<Opt
 impl ReportConfig {
     fn load(conn: &rusqlite::Connection, wid: i64) -> rusqlite::Result<Self> {
         Ok(conn
-            .query_row("SELECT modules, exclude, lang, branded, clean_name, brand_colors FROM report_config WHERE website_id = ?1", [wid], |r| {
+            .query_row("SELECT modules, exclude, lang, branded, clean_name, brand_colors, trend_unit FROM report_config WHERE website_id = ?1", [wid], |r| {
                 Ok(ReportConfig {
                     modules: r.get(0)?,
                     exclude: r.get(1)?,
@@ -86,6 +93,7 @@ impl ReportConfig {
                     branded: r.get(3)?,
                     clean_name: r.get(4)?,
                     brand_colors: r.get(5)?,
+                    trend_unit: r.get(6)?,
                 })
             })
             .optional()?
@@ -104,6 +112,7 @@ impl ReportConfig {
             "branded": self.branded,
             "cleanName": self.clean_name,
             "brandColors": self.brand_colors,
+            "trendUnit": self.trend_unit,
         })
     }
 }
@@ -140,6 +149,7 @@ pub struct ConfigBody {
     branded: bool,
     clean_name: bool,
     brand_colors: bool,
+    trend_unit: String,
 }
 
 pub async fn set_config(
@@ -151,6 +161,9 @@ pub async fn set_config(
     let wid = website_admin(&state, &user, &id)?.id;
     if !matches!(body.lang.as_str(), "" | "de" | "en") {
         return Err(AppError::bad_request("Invalid language"));
+    }
+    if !matches!(body.trend_unit.as_str(), "month" | "week") {
+        return Err(AppError::bad_request("Invalid unit"));
     }
     let modules = MODULES.into_iter().filter(|m| body.modules.iter().any(|b| b == m)).collect::<Vec<_>>().join(",");
     let mut exclude: Vec<String> = parse_allowed_domains(Some(&body.exclude))
@@ -168,16 +181,17 @@ pub async fn set_config(
         branded: body.branded,
         clean_name: body.clean_name,
         brand_colors: body.brand_colors,
+        trend_unit: body.trend_unit,
     };
     let out = state
         .db
         .run(move |conn| {
             conn.execute(
-                "INSERT INTO report_config (website_id, modules, exclude, lang, branded, clean_name, brand_colors)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                "INSERT INTO report_config (website_id, modules, exclude, lang, branded, clean_name, brand_colors, trend_unit)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                  ON CONFLICT(website_id) DO UPDATE SET modules = ?2, exclude = ?3, lang = ?4, branded = ?5,
-                   clean_name = ?6, brand_colors = ?7",
-                params![wid, cfg.modules, cfg.exclude, cfg.lang, cfg.branded, cfg.clean_name, cfg.brand_colors],
+                   clean_name = ?6, brand_colors = ?7, trend_unit = ?8",
+                params![wid, cfg.modules, cfg.exclude, cfg.lang, cfg.branded, cfg.clean_name, cfg.brand_colors, cfg.trend_unit],
             )?;
             Ok(cfg.json())
         })
@@ -220,6 +234,104 @@ fn buckets(conn: &rusqlite::Connection, wid: i64, f: &Filters, range_start: i64,
         .map(|(key, from, to)| json!({ "from": from.to_string(), "to": to.to_string(), "visitors": visitors.get(key.as_str()).copied().unwrap_or(0) }))
         .collect();
     Ok(json!({ "unit": unit, "rows": rows }))
+}
+
+/// First day of the week or month `d` lies in, and of the one after it.
+fn trend_bucket(d: NaiveDate, unit: &str) -> (NaiveDate, NaiveDate) {
+    if unit == "week" {
+        let monday = d - Days::new(d.weekday().num_days_from_monday().into());
+        (monday, monday + Days::new(7))
+    } else {
+        let first = d.with_day(1).unwrap();
+        (first, first + Months::new(1))
+    }
+}
+
+/// The last twelve weeks or months up to the one `until` lies in, whatever the report's own
+/// period. Whole weeks and months, except where the measurement begins and for the current one.
+fn trend(conn: &rusqlite::Connection, wid: i64, f: &Filters, unit: &str, until: NaiveDate, reset_at: Option<i64>) -> rusqlite::Result<Value> {
+    let tz = parse_tz(&f.tz);
+    let day = |ms: i64| tz.timestamp_millis_opt(ms).single().map(|d| d.date_naive());
+    let midnight = |d: NaiveDate| {
+        // Where the clock is turned at midnight, the day begins an hour later.
+        (0..3).find_map(|h| tz.from_local_datetime(&d.and_hms_opt(h, 0, 0)?).earliest()).map_or(0, |x| x.timestamp_millis())
+    };
+    let first: Option<i64> = conn.query_row(
+        "SELECT min(created_at) FROM website_event WHERE website_id = ?1 AND created_at >= ?2",
+        params![wid, reset_at.unwrap_or(0)],
+        |r| r.get(0),
+    )?;
+    let now = crate::db::now_ms();
+    let (Some(first), Some(today)) = (first, day(now)) else { return Ok(json!({ "unit": unit, "rows": [] })) };
+    let Some(first_day) = day(first) else { return Ok(json!({ "unit": unit, "rows": [] })) };
+
+    let mut rows = Vec::new();
+    let (mut from, mut next) = trend_bucket(until.min(today), unit);
+    let running = next > today;
+    while rows.len() < TREND_LEN && next > first_day {
+        let range = f.with_range(midnight(from).max(first), (midnight(next) - 1).min(now));
+        let s = stats_query(conn, wid, &range)?;
+        let last = next - Days::new(1);
+        let clicks: Option<i64> = conn.query_row(
+            "SELECT sum(clicks) FROM gsc_day WHERE website_id = ?1 AND date BETWEEN ?2 AND ?3",
+            params![wid, from.to_string(), last.to_string()],
+            |r| r.get(0),
+        )?;
+        rows.push(json!({
+            "from": from.to_string(), "to": last.to_string(),
+            "visitors": s["visitors"], "visits": s["visits"], "pageviews": s["pageviews"], "clicks": clicks,
+        }));
+        (from, next) = trend_bucket(from - Days::new(1), unit);
+    }
+    rows.reverse();
+    // `next` is now the first day of the oldest bar.
+    let late = !rows.is_empty() && first_day > next;
+    Ok(json!({
+        "unit": unit,
+        "rows": rows,
+        "since": late.then(|| first_day.to_string()),
+        "until": running.then(|| today.to_string()),
+    }))
+}
+
+/// Everything recorded next to what the bot filter keeps; the difference is automated.
+fn bots(conn: &rusqlite::Connection, wid: i64, cur: &Filters, prev: &Filters, start: i64, end: i64) -> Result<Value, AppError> {
+    // The page has to agree with the rest of the report, unless that counts everything.
+    let filter = if cur.bot_filter == BotFilter::Off { BotFilter::Strict } else { cur.bot_filter };
+    let with = |f: &Filters, bot_filter| Filters { bot_filter, ..f.clone() };
+    let visitors = |f: &Filters| -> rusqlite::Result<i64> {
+        Ok(if f.start <= f.end { stats_query(conn, wid, f)?["visitors"].as_i64().unwrap_or(0) } else { 0 })
+    };
+    let (all, real) = (with(cur, BotFilter::Off), with(cur, filter));
+    let mut chart = buckets(conn, wid, &all, start, end)?;
+    let kept = buckets(conn, wid, &real, start, end)?;
+    if let (Some(rows), Some(kept)) = (chart["rows"].as_array_mut(), kept["rows"].as_array()) {
+        for (row, kept) in rows.iter_mut().zip(kept) {
+            row["real"] = kept["visitors"].clone();
+        }
+    }
+    let countries = |f: &Filters| if f.start <= f.end { metrics_query(conn, wid, "country", f, 1000, 0) } else { Ok(Vec::new()) };
+    let kept: HashMap<String, i64> =
+        countries(&real)?.iter().filter_map(|r| Some((r["x"].as_str()?.to_string(), r["y"].as_i64()?))).collect();
+    let mut from: Vec<(String, i64)> = countries(&all)?
+        .iter()
+        .filter_map(|r| {
+            let x = r["x"].as_str()?.to_string();
+            let y = r["y"].as_i64()? - kept.get(&x).copied().unwrap_or(0);
+            Some((x, y))
+        })
+        .filter(|r| r.1 > 0)
+        .collect();
+    from.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    Ok(json!({
+        "all": visitors(&all)?,
+        "real": visitors(&real)?,
+        "prevAll": visitors(&with(prev, BotFilter::Off))?,
+        "prevReal": visitors(&with(prev, filter))?,
+        "buckets": chart,
+        "excluded": cur.bot_filter != BotFilter::Off,
+        "countries": from.into_iter().take(8).map(|(x, y)| json!({ "x": x, "y": y })).collect::<Vec<_>>(),
+    }))
 }
 
 /// Where visitors came from, by channel and website, each with its value in the comparison range.
@@ -335,6 +447,14 @@ pub async fn report(
     clamp_reset(&mut cur, website.reset_at);
     clamp_reset(&mut prev, website.reset_at);
 
+    // Sections that cost extra queries are only worked out when the report shows them.
+    let extra = |name: &str| q.get("with").is_some_and(|w| w.split(',').any(|x| x == name));
+    let (with_trend, with_bots) = (extra("trend"), extra("bots"));
+    let trend_unit = if q.get("trendUnit").is_some_and(|u| u == "week") { "week" } else { "month" };
+    let shared = user.share.is_some();
+    let reset_at = website.reset_at;
+    let declared_bots = state.config.disable_bot_check;
+
     let wid = website.id;
     let out = state
         .db
@@ -342,10 +462,22 @@ pub async fn report(
             let tz = parse_tz(&cur.tz);
             let date = |ms: i64| tz.timestamp_millis_opt(ms).single().map(|d| d.date_naive()).unwrap_or(NaiveDate::MIN);
 
-            let mut excluded = ReportConfig::load(conn, wid)?.excluded();
+            let config = ReportConfig::load(conn, wid)?;
+            let mut excluded = config.excluded();
             excluded.extend(own_domain(&headers, website_domain(conn, wid)?.as_deref()));
             cur.exclude_sources = excluded.clone();
             prev.exclude_sources = excluded;
+            cur.exclude_local = true;
+            prev.exclude_local = true;
+
+            // On public links only when the admin put the page with the contact into the report.
+            let contact = if shared
+                && (brand_hidden_on_shares(conn)? || !config.modules.is_some_and(|m| m.split(',').any(|x| x == "thanks")))
+            {
+                Value::Null
+            } else {
+                load_contact(conn)?
+            };
 
             let mut lists = serde_json::Map::new();
             for (kind, limit) in LISTS {
@@ -416,6 +548,10 @@ pub async fn report(
                 "conversions": conversions,
                 "search": search,
                 "uptime": uptime,
+                "trend": if with_trend { trend(conn, wid, &cur, trend_unit, date(req_cur_end), reset_at)? } else { Value::Null },
+                "bots": if with_bots { bots(conn, wid, &cur, &prev, req_cur_start, req_cur_end)? } else { Value::Null },
+                "declaredBots": declared_bots,
+                "contact": contact,
             }))
         })
         .await?;
@@ -425,6 +561,44 @@ pub async fn report(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trend_covers_whole_weeks_and_months_from_the_first_data() {
+        let path = std::env::temp_dir().join(format!("rt_trend_test_{}", uuid::Uuid::new_v4()));
+        let conn = crate::db::open(&path, 1024).unwrap();
+        crate::db::migrate(&conn).unwrap();
+        conn.execute("INSERT INTO website (id, website_id, name, created_at) VALUES (1, 'w1', 'Test', 0)", []).unwrap();
+        // 14 January 2024 (a Sunday), 31 January 23:30 in Berlin and 1 March.
+        for (id, at) in [(1, "2024-01-14T12:00:00Z"), (2, "2024-01-31T22:30:00Z"), (3, "2024-03-01T12:00:00Z")] {
+            let at = chrono::DateTime::parse_from_rfc3339(at).unwrap().timestamp_millis();
+            conn.execute("INSERT INTO session (id, session_id, website_id, created_at) VALUES (?1, ?1, 1, ?2)", params![id, at]).unwrap();
+            conn.execute(
+                "INSERT INTO website_event (website_id, session_id, visit_id, created_at, event_type, url_path) VALUES (1, ?1, ?1, ?2, 1, '/')",
+                params![id, at],
+            )
+            .unwrap();
+        }
+        conn.execute("INSERT INTO gsc_day VALUES (1, '2024-02-29', 7, 70, 3.0)", []).unwrap();
+        let q = [("startAt", "0"), ("endAt", "1"), ("timezone", "Europe/Berlin"), ("bots", "off")];
+        let f = Filters::parse(&q.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), None, true).unwrap();
+        let day = |s: &str| s.parse::<NaiveDate>().unwrap();
+
+        let months = trend(&conn, 1, &f, "month", day("2024-03-10"), None).unwrap();
+        let rows: Vec<_> = months["rows"].as_array().unwrap().iter().map(|r| (r["to"].as_str().unwrap(), r["visitors"].as_i64().unwrap(), r["clicks"].as_i64())).collect();
+        assert_eq!(rows, [("2024-01-31", 2, None), ("2024-02-29", 0, Some(7)), ("2024-03-31", 1, None)]);
+        assert_eq!(months["since"], "2024-01-14");
+        assert_eq!(months["until"], Value::Null);
+
+        let weeks = trend(&conn, 1, &f, "week", day("2024-02-04"), None).unwrap();
+        let rows: Vec<_> = weeks["rows"].as_array().unwrap().iter().map(|r| (r["from"].as_str().unwrap(), r["visitors"].as_i64().unwrap())).collect();
+        assert_eq!(rows, [("2024-01-08", 1), ("2024-01-15", 0), ("2024-01-22", 0), ("2024-01-29", 1)]);
+        let weeks = trend(&conn, 1, &f, "week", day("2024-12-31"), None).unwrap();
+        assert_eq!(weeks["rows"].as_array().unwrap().len(), TREND_LEN);
+        assert_eq!(weeks["since"], Value::Null);
+
+        assert_eq!(trend(&conn, 1, &f, "month", day("2023-12-31"), None).unwrap()["rows"], json!([]));
+        let _ = std::fs::remove_file(&path);
+    }
 
     #[test]
     fn own_domain_comes_from_the_host() {

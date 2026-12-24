@@ -205,11 +205,13 @@ prevent.
 * **Reports**: a client-ready PDF per website in German or English, shown page by page
   as it will print: cover with contents, visitors over time, origin (every source that
   shows up in the data gets its own row), pages, devices, goals, countries, events,
-  Google Search and availability. Pick the period and the sections; a comparison with
-  the period before, last year or custom dates is optional. All sentences follow fixed
+  Google Search and availability. Optional pages show the development over the last
+  twelve months or weeks, how many visits were automated, what the figures mean, and a
+  closing page with your contact (Settings → Branding). Pick the period and the sections;
+  a comparison with the period before, last year or custom dates is optional. All sentences follow fixed
   rules, and the colors come from the website's favicon. Your own name and logo can be
-  hidden. Visits from the domain the dashboard runs on are left out, and admins can add
-  further websites. **Download PDF** opens the browser's print dialog ("Save as PDF").
+  hidden. Visits from the domain the dashboard runs on, from bare IP addresses and from
+  localhost are left out, and admins can add further websites. **Download PDF** opens the browser's print dialog ("Save as PDF").
   Off by default on public share links, and can be turned on per website under Sharing.
 * **Incidents**: every outage found by uptime monitoring, plus entries made by hand
   (e.g. a maintenance window, also in the future), with a category and an internal note.

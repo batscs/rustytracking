@@ -1,8 +1,9 @@
 import { LANGS, Lang, Theme, getLang, getTheme, locale, setLang, setTheme, t } from '../i18n';
-import { FormEvent, Fragment, ReactNode, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, Fragment, ReactNode, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, del, getStoredUser, makeAppIcon, post, refreshBranding, setAuth, useApi, useBranding } from '../api';
 import { CopyField, Empty, ErrorMessage, Loading, Modal } from '../components/ui';
+import type { Contact } from '../components/ReportDocument';
 import type { Goal } from './Conversions';
 import type { Website } from './Websites';
 
@@ -1423,7 +1424,67 @@ export function EmailSettings() {
 // Branding / white label (admin)
 // ---------------------------------------------------------------------------
 
+/** Shown on the last page of client reports. */
+function ContactSettings() {
+  const { data, error } = useApi<{ contact: Contact }>('/settings');
+  const [edited, setEdited] = useState<Contact | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const contact = edited ?? data?.contact;
+  if (error) return <ErrorMessage error={error} />;
+  if (!contact) return <Loading />;
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await post('/settings', { contact });
+      setMsg({ ok: true, text: t('Saved.') });
+    } catch (err) {
+      setMsg({ ok: false, text: t((err as Error).message) });
+    }
+  };
+  const field = (key: keyof Contact) => ({
+    value: contact[key],
+    maxLength: 120,
+    onChange: (e: ChangeEvent<HTMLInputElement>) => {
+      setMsg(null);
+      setEdited({ ...contact, [key]: e.target.value });
+    },
+  });
+  return (
+    <form className="form" onSubmit={save} style={{ marginTop: 32 }}>
+      <h3>{t('Contact in reports')}</h3>
+      <p className="muted">{t('Shown on the “Thank you” page of website reports. The e-mail address alone is enough.')}</p>
+      <label>
+        {t('E-mail address')}
+        <input type="email" placeholder="you@example.com" {...field('email')} />
+      </label>
+      <label>
+        {t('Your name (optional)')}
+        <input {...field('name')} />
+      </label>
+      <label>
+        {t('Company (optional)')}
+        <input {...field('company')} />
+      </label>
+      {msg && <div className={msg.ok ? 'success-message' : 'error-message'}>{msg.text}</div>}
+      <div>
+        <button className="button primary" type="submit">
+          {t('Save')}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export function BrandingSettings() {
+  return (
+    <>
+      <BrandForm />
+      <ContactSettings />
+    </>
+  );
+}
+
+function BrandForm() {
   const brand = useBranding();
   const [name, setName] = useState<string | null>(null);
   const [logo, setLogo] = useState<string | null>(null);

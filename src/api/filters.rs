@@ -45,6 +45,8 @@ pub struct Filters {
     pub bot_filter: BotFilter,
     /// Visits that came from these domains (or their subdomains) are left out entirely.
     pub exclude_sources: Vec<String>,
+    /// Leaves out visits that came from a bare IP address or localhost.
+    pub exclude_local: bool,
 }
 
 /// Maps a filter/metric name to (column, is_session_column).
@@ -213,6 +215,7 @@ impl Filters {
             page_size,
             bot_filter,
             exclude_sources: Vec::new(),
+            exclude_local: false,
         })
     }
 
@@ -221,7 +224,7 @@ impl Filters {
     }
 
     pub fn has_filters(&self) -> bool {
-        !self.conds.is_empty() || self.bot_filter != BotFilter::Off || !self.exclude_sources.is_empty()
+        !self.conds.is_empty() || self.bot_filter != BotFilter::Off || !self.exclude_sources.is_empty() || self.exclude_local
     }
 
     /// Returns the comparison period (previous period by default, or year over year).
@@ -381,11 +384,14 @@ impl Filters {
 
     /// Drops whole visits by referrer. Kept apart from `conds` so "match any" filters cannot undo it.
     fn exclude_clause(&self, website: i64, params: &mut Vec<SqlValue>) -> String {
-        if self.exclude_sources.is_empty() {
+        if self.exclude_sources.is_empty() && !self.exclude_local {
             return String::new();
         }
         params.extend([website, self.start, self.end].map(SqlValue::Integer));
         let mut any = Vec::new();
+        if self.exclude_local {
+            any.push("local_host(x.referrer_domain) = 1");
+        }
         for domain in &self.exclude_sources {
             params.push(SqlValue::Text(domain.clone()));
             params.push(SqlValue::Text(format!("%.{domain}")));
@@ -497,6 +503,23 @@ mod tests {
         assert_eq!(stats_query(&conn, 1, &f).unwrap()["visitors"].as_i64().unwrap(), 8);
         f.exclude_sources = vec!["oogle.com".into()];
         assert_eq!(stats_query(&conn, 1, &f).unwrap()["visitors"].as_i64().unwrap(), 9);
+
+        // Development machines and bare IP addresses are no sources.
+        f.exclude_sources = vec![];
+        f.exclude_local = true;
+        assert_eq!(stats_query(&conn, 1, &f).unwrap()["visitors"].as_i64().unwrap(), 9);
+        for (domain, visitors) in [
+            ("172.17.0.12", 8),
+            ("127.0.0.1:8080", 8),
+            ("[::1]:3000", 8),
+            ("localhost", 8),
+            ("app.localhost:3000", 8),
+            ("mylocalhost.de", 9),
+            ("1.2.3.4.example.com", 9),
+        ] {
+            conn.execute("UPDATE website_event SET referrer_domain = ?1 WHERE session_id = 1", [domain]).unwrap();
+            assert_eq!(stats_query(&conn, 1, &f).unwrap()["visitors"].as_i64().unwrap(), visitors, "{domain}");
+        }
 
         let _ = std::fs::remove_file(&dir);
     }

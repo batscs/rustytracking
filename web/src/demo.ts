@@ -813,7 +813,7 @@ export function handleDemoApi(path: string, params?: Params): any {
   }
 
   if (path === '/websites/demo/report/config') {
-    return { logo: '', accent: '', modules: null, exclude: [], lang: '', branded: true, cleanName: true, brandColors: true };
+    return { modules: null, exclude: [], lang: '', branded: true, cleanName: true, brandColors: true, trendUnit: 'month' };
   }
 
   if (path === '/websites/demo/report') {
@@ -917,8 +917,51 @@ export function handleDemoApi(path: string, params?: Params): any {
         current: { monitored: true, availability: 99.97, incidents: 1, downtimeMs: 180_000, maintenance: 1 },
         previous: { monitored: true, availability: 100, incidents: 0, downtimeMs: 0, maintenance: 0 },
       },
+      trend: demoTrend(params?.trendUnit === 'week' ? 'week' : 'month', end),
+      bots: {
+        all: 14620,
+        real: 11240,
+        prevAll: 12310,
+        prevReal: 9680,
+        buckets: {
+          unit: step === 1 ? 'day' : step === 7 ? 'week' : 'month',
+          rows: bars.map((b, i) => ({ ...b, visitors: b.visitors + wave(i, 110 * step, 30 * step), real: b.visitors })),
+        },
+        countries: [
+          { x: 'US', y: 1420 },
+          { x: 'SG', y: 640 },
+          { x: 'CN', y: 510 },
+          { x: 'NL', y: 380 },
+          { x: 'DE', y: 210 },
+        ],
+        excluded: true,
+      },
+      declaredBots: false,
+      contact: { email: 'kontakt@example.com', name: '', company: '' },
     };
   }
 
   return null;
+}
+
+/** Twelve whole weeks or months up to the end of the report. */
+function demoTrend(unit: 'month' | 'week', end: number) {
+  const last = new Date(end);
+  const [y, m, d] = [last.getFullYear(), last.getMonth(), last.getDate()];
+  const monday = d - ((last.getDay() + 6) % 7);
+  const iso = (x: Date) => x.toLocaleDateString('sv-SE');
+  const size = unit === 'month' ? 1 : 0.24;
+  const rows = Array.from({ length: 12 }, (_, i) => {
+    const back = 11 - i;
+    const visitors = Math.round((7600 + i * 330 + (i % 3) * 420) * size);
+    return {
+      from: iso(unit === 'month' ? new Date(y, m - back, 1) : new Date(y, m, monday - back * 7)),
+      to: iso(unit === 'month' ? new Date(y, m - back + 1, 0) : new Date(y, m, monday - back * 7 + 6)),
+      visitors,
+      visits: Math.round(visitors * 1.2),
+      pageviews: Math.round(visitors * 2.35),
+      clicks: Math.round(visitors * 0.12),
+    };
+  });
+  return { unit, rows };
 }

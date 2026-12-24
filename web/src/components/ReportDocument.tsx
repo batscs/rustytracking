@@ -28,7 +28,7 @@ export type ReportData = {
   website: { id: string; name: string; domain: string | null };
   stats: Stats;
   compareStats: Stats;
-  buckets: { unit: 'day' | 'week' | 'month'; rows: { from: string; to: string; visitors: number }[] } | null;
+  buckets: { unit: Unit; rows: { from: string; to: string; visitors: number }[] } | null;
   sources: (ListRow & { channel: string })[];
   lists: Record<'path' | 'entry' | 'channel' | 'referrer' | 'country' | 'device' | 'event', ListRow[]>;
   conversions: {
@@ -47,9 +47,46 @@ export type ReportData = {
     effectiveEnd: string | null;
   } | null;
   uptime: { current: UptimeAgg; previous: UptimeAgg } | null;
+  /** The last twelve weeks or months. Only sent when the section is chosen, like `bots`. */
+  trend: {
+    unit: 'month' | 'week';
+    rows: { from: string; to: string; visitors: number; visits: number; pageviews: number; clicks: number | null }[];
+    /** First day measured, when the first bar is not a whole one. */
+    since?: string | null;
+    /** Today, while the last bar is still running. */
+    until?: string | null;
+  } | null;
+  bots: {
+    all: number;
+    real: number;
+    prevAll: number;
+    prevReal: number;
+    buckets: { unit: Unit; rows: { from: string; to: string; visitors: number; real: number }[] } | null;
+    countries: { x: string; y: number }[];
+    /** Whether the other figures of the report leave them out. */
+    excluded: boolean;
+  } | null;
+  /** Bots that name themselves are recorded as well (DISABLE_BOT_CHECK). */
+  declaredBots: boolean;
+  contact: Contact | null;
 };
+type Unit = 'day' | 'week' | 'month';
+export type Contact = { email: string; name: string; company: string };
 
-export const REPORT_MODULES = ['sources', 'pages', 'devices', 'countries', 'goals', 'events', 'search', 'uptime'] as const;
+export const REPORT_MODULES = [
+  'sources',
+  'pages',
+  'devices',
+  'countries',
+  'goals',
+  'events',
+  'search',
+  'uptime',
+  'trend',
+  'bots',
+  'glossary',
+  'thanks',
+] as const;
 export type ReportModule = (typeof REPORT_MODULES)[number];
 export const DEFAULT_MODULES: ReportModule[] = ['sources', 'pages', 'devices', 'goals', 'search'];
 export const MODULE_LABELS: Record<ReportModule, string> = {
@@ -61,6 +98,10 @@ export const MODULE_LABELS: Record<ReportModule, string> = {
   events: 'Events',
   search: 'Google search',
   uptime: 'Availability',
+  trend: 'Development over time',
+  bots: 'Automated visits',
+  glossary: 'What the figures mean',
+  thanks: '“Thank you” page',
 };
 
 /** Whether there is anything to print for a section. */
@@ -82,6 +123,13 @@ export function moduleHasData(d: ReportData, m: ReportModule): boolean {
       return !!d.search?.hasData && d.search.current.impressions > 0;
     case 'uptime':
       return d.uptime?.current.availability != null;
+    case 'trend':
+      return !!d.trend && d.trend.rows.length > 1;
+    case 'bots':
+      return !!d.bots && d.bots.all > 0;
+    case 'glossary':
+    case 'thanks':
+      return true;
   }
 }
 
@@ -94,6 +142,7 @@ export type ReportConfig = {
   cleanName: boolean;
   /** Accent colour and cover icon from the website's favicon. */
   brandColors: boolean;
+  trendUnit: 'month' | 'week';
   /** Domain rustytracking runs on; its visits are always left out. */
   own?: string | null;
 };
@@ -398,18 +447,66 @@ const Bars = localized(function Bars({ rows, max, colour, compare }: { rows: Row
   );
 });
 
-const VisitorChart = localized(function VisitorChart({ buckets, accent }: { buckets: NonNullable<ReportData['buckets']>; accent: string }) {
-  const { unit, rows } = buckets;
+type Column = { from: string; parts: { y: number; fill: string }[]; strong: boolean };
+
+/** Columns over time; the parts of one stand on each other, the first at the bottom. */
+const Columns = localized(function Columns({ unit, columns, label: aria }: { unit: Unit; columns: Column[]; label: string }) {
   const [W, H, top, bottom] = [642, 230, 20, 20];
-  const max = Math.max(1, ...rows.map(r => r.visitors));
-  const best = rows.reduce((b, r, i) => (r.visitors > rows[b].visitors ? i : b), 0);
-  const step = W / rows.length;
+  const total = (c: Column) => c.parts.reduce((sum, p) => sum + p.y, 0);
+  const max = Math.max(1, ...columns.map(total));
+  const step = W / columns.length;
   const bar = Math.min(step * 0.72, 56);
   const base = H - bottom;
   // As many labels as fit: numbers and dates never touch.
   const every = Math.max(1, Math.ceil(38 / step));
-  const label = (r: { from: string }) =>
-    noon(r.from).toLocaleDateString(locale(), unit === 'month' ? { month: 'short', year: '2-digit' } : { day: 'numeric', month: 'numeric' });
+  const label = (from: string) =>
+    noon(from).toLocaleDateString(locale(), unit === 'month' ? { month: 'short', year: '2-digit' } : { day: 'numeric', month: 'numeric' });
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={aria}>
+      {columns.map((c, i) => {
+        const x = i * step + (step - bar) / 2;
+        let foot = base;
+        return (
+          <g key={c.from}>
+            {c.parts.map((p, k) => {
+              if (p.y <= 0) return null;
+              const from = foot;
+              foot -= ((base - top) * p.y) / max;
+              // A gap keeps stacked parts apart, but never swallows a small one.
+              const start = from < base ? Math.max(foot + 0.5, from - 1.5) : from;
+              const round = Math.min(2, start - foot);
+              return (
+                <path
+                  key={k}
+                  d={`M${x},${start}V${foot + round}q0,${-round} ${round},${-round}H${x + bar - round}q${round},0 ${round},${round}V${start}Z`}
+                  fill={p.fill}
+                />
+              );
+            })}
+            {total(c) > 0 && (c.strong || step >= 30) && (
+              <text className="rp-value" x={x + bar / 2} y={foot - 6}>
+                {formatNumber(total(c))}
+              </text>
+            )}
+            {i % every === 0 && (
+              <text x={Math.max(12, x + bar / 2)} y={H - 4}>
+                {label(c.from)}
+              </text>
+            )}
+          </g>
+        );
+      })}
+      <line x1="0" x2={W} y1={base} y2={base} />
+    </svg>
+  );
+});
+
+const PER_UNIT: Record<Unit, string> = { day: 'Visitors per day', week: 'Visitors per week', month: 'Visitors per month' };
+const highest = (rows: { visitors: number }[]) => rows.reduce((b, r, i) => (r.visitors > rows[b].visitors ? i : b), 0);
+
+const VisitorChart = localized(function VisitorChart({ buckets, accent }: { buckets: NonNullable<ReportData['buckets']>; accent: string }) {
+  const { unit, rows } = buckets;
+  const best = highest(rows);
   const peak = rows[best];
   const caption =
     unit === 'day'
@@ -425,37 +522,210 @@ const VisitorChart = localized(function VisitorChart({ buckets, accent }: { buck
           });
   return (
     <>
-      <h2>{t(unit === 'day' ? 'Visitors per day' : unit === 'week' ? 'Visitors per week' : 'Visitors per month')}</h2>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={caption}>
-        {rows.map((r, i) => {
-          const x = i * step + (step - bar) / 2;
-          const y = top + (base - top) * (1 - r.visitors / max);
-          const round = Math.min(2, base - y);
-          return (
-            <g key={r.from}>
-              {r.visitors > 0 && (
-                <path
-                  d={`M${x},${base}V${y + round}q0,${-round} ${round},${-round}H${x + bar - round}q${round},0 ${round},${round}V${base}Z`}
-                  fill={i === best ? accent : tint(accent, 0.36)}
-                />
-              )}
-              {r.visitors > 0 && (i === best || step >= 30) && (
-                <text className="rp-value" x={x + bar / 2} y={y - 6}>
-                  {formatNumber(r.visitors)}
-                </text>
-              )}
-              {i % every === 0 && (
-                <text x={Math.max(12, x + bar / 2)} y={H - 4}>
-                  {label(r)}
-                </text>
-              )}
-            </g>
-          );
-        })}
-        <line x1="0" x2={W} y1={base} y2={base} />
-      </svg>
+      <h2>{t(PER_UNIT[unit])}</h2>
+      <Columns
+        unit={unit}
+        label={caption}
+        columns={rows.map((r, i) => ({ from: r.from, parts: [{ y: r.visitors, fill: i === best ? accent : tint(accent, 0.36) }], strong: i === best }))}
+      />
       <p className="rp-caption">{caption}</p>
     </>
+  );
+});
+
+const Trend = localized(function Trend({ trend, accent }: { trend: NonNullable<ReportData['trend']>; accent: string }) {
+  const { unit, rows, since, until } = trend;
+  const month = unit === 'month';
+  const google = rows.some(r => r.clicks != null);
+  const best = highest(rows);
+  const notes = [
+    rows.length === 12
+      ? t(month ? 'The last twelve months, regardless of the period of this report.' : 'The last twelve weeks, regardless of the period of this report.')
+      : t(month ? 'All months since the measurement began.' : 'All weeks since the measurement began.'),
+    since && t('The measurement began on {d}.', { d: longDay(since) }),
+    until && t(month ? 'The last month is still running (as of {d}).' : 'The last week is still running (as of {d}).', { d: longDay(until) }),
+  ];
+  return (
+    <>
+      <h1>{t('How is the website developing?')}</h1>
+      <p className="rp-caption">{notes.filter(Boolean).join(' ')}</p>
+      <VisitorChart buckets={trend} accent={accent} />
+      <table className="rp-trend">
+        <thead>
+          <tr>
+            <th>{t(month ? 'Month' : 'Week')}</th>
+            <th>{t('Visitors')}</th>
+            <th>{t('Visits')}</th>
+            <th>{t('Page views')}</th>
+            {google && <th>{t('Clicks on Google')}</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows
+            .map((r, i) => (
+              <tr key={r.from} className={i === best && r.visitors > 0 ? 'rp-best' : undefined}>
+                <td>{month ? periodLabel(r.from, r.to) : weekLabel(r.from, r.to)}</td>
+                <td>{formatNumber(r.visitors)}</td>
+                <td>{formatNumber(r.visits)}</td>
+                <td>{formatNumber(r.pageviews)}</td>
+                {google && <td>{r.clicks == null ? '–' : formatNumber(r.clicks)}</td>}
+              </tr>
+            ))
+            .reverse()}
+        </tbody>
+      </table>
+    </>
+  );
+});
+const weekLabel = (a: string, b: string) =>
+  new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short', year: 'numeric' }).formatRange(noon(a), noon(b));
+
+const GREY = '#b9b4af';
+const Bots = localized(function Bots({ bots, declared, accent, compare }: { bots: NonNullable<ReportData['bots']>; declared: boolean; accent: string; compare: boolean }) {
+  const [auto, before] = [bots.all - bots.real, bots.prevAll - bots.prevReal];
+  const share = (n: number, all: number) => percent(all ? (n / all) * 100 : 0, 0);
+  const rows = bots.buckets?.rows ?? [];
+  return (
+    <>
+      <h1>{t('How many visits are automated?')}</h1>
+      <div className="rp-band">
+        <Figures
+          compare={compare}
+          items={[
+            { label: t('Real visitors'), value: formatNumber(bots.real), prev: formatNumber(bots.prevReal), cur: bots.real, before: bots.prevReal, relative: true },
+            { label: t('Automated'), value: formatNumber(auto), prev: formatNumber(before), cur: auto, before, relative: true },
+            { label: t('Recorded in total'), value: formatNumber(bots.all), prev: formatNumber(bots.prevAll), cur: bots.all, before: bots.prevAll, relative: true },
+            { label: t('Automated share'), value: share(auto, bots.all), prev: bots.prevAll ? share(before, bots.prevAll) : null },
+          ]}
+        />
+      </div>
+      <p className="rp-text">
+        {t('Automated visits come from programs, not from people. Many of them search websites for security holes or collect content.')}{' '}
+        {bots.excluded
+          ? t('They are not included in the other figures of this report.')
+          : t('They are included in the other figures of this report.')}
+      </p>
+      {bots.buckets && rows.length > 1 && (
+        <>
+          <h2>{t(bots.buckets.unit === 'day' ? 'Per day' : bots.buckets.unit === 'week' ? 'Per week' : 'Per month')}</h2>
+          <p className="rp-key">
+            <i style={{ background: accent }} />
+            {t('Real visitors')}
+            <i style={{ background: GREY }} />
+            {t('Automated')}
+          </p>
+          <Columns
+            unit={bots.buckets.unit}
+            label={t('How many visits are automated?')}
+            columns={rows.map((r, i) => ({
+              from: r.from,
+              parts: [
+                { y: r.real, fill: accent },
+                { y: r.visitors - r.real, fill: GREY },
+              ],
+              strong: i === highest(rows),
+            }))}
+          />
+        </>
+      )}
+      {bots.countries.length > 0 && (
+        <>
+          <h2>{t('Where the automated visits come from')}</h2>
+          <Bars
+            rows={bots.countries.slice(0, 6).map(r => ({ label: countryName(r.x), y: r.y, prev: 0, icon: { type: 'country', value: r.x } }))}
+            colour={GREY}
+            compare={false}
+          />
+        </>
+      )}
+      <p className="rp-caption rp-note">
+        {t('They are recognised by their behaviour, for example many pages within seconds, pages that do not exist, or no activity at all. Individual people can be among them.')}
+        {!declared && ` ${t('Programs that identify themselves, such as those of search engines, are not recorded at all.')}`}
+      </p>
+    </>
+  );
+});
+
+const Glossary = localized(function Glossary({ has }: { has: (m: ReportModule) => boolean }) {
+  const groups: [string, [string, string][]][] = [
+    [
+      'Visitors to the website',
+      [
+        ['Visitors', 'People who opened the website. They are counted anonymously and without cookies.'],
+        ['Visits', 'Continuous stays on the website. After a break of more than 30 minutes a new visit begins.'],
+        ['Page views', 'All opened pages together. A page opened twice counts twice.'],
+        ['Time per visit', 'Average length of a visit.'],
+        ...(has('sources') ? [['Direct visits', 'The address was typed in, opened as a bookmark, or the origin was not passed on.'] as [string, string]] : []),
+        ...(has('goals') ? [['Goals reached', 'Actions defined beforehand, for example a click on the phone number.'] as [string, string]] : []),
+        ...(has('events') ? [['Events', 'Single actions on the website that are recorded, such as clicks on certain buttons.'] as [string, string]] : []),
+      ],
+    ],
+  ];
+  if (has('search')) {
+    groups.push([
+      'Google search',
+      [
+        ['Shown in results', 'How often the website was shown in the search results.'],
+        ['Clicks', 'How often it was opened from there.'],
+        ['Click rate', 'Share of these displays that led to a click.'],
+        ['Position', 'Average place in the search results. 1 is at the very top, the second results page starts at about 11.'],
+      ],
+    ]);
+  }
+  if (has('uptime')) {
+    groups.push(['Availability', [['Availability', 'Share of the regular checks in which the website answered.']]]);
+  }
+  return (
+    <>
+      <h1>{t('What do the figures mean?')}</h1>
+      <table className="rp-glossary">
+        {groups.map(([title, terms]) => (
+          <tbody key={title}>
+            <tr>
+              <th colSpan={2}>{t(title)}</th>
+            </tr>
+            {terms.map(([term, text]) => (
+              <tr key={term}>
+                <td>{t(term)}</td>
+                <td>{t(text)}</td>
+              </tr>
+            ))}
+          </tbody>
+        ))}
+      </table>
+    </>
+  );
+});
+
+/** The last page. Whatever is known of the contact stands there; an e-mail address alone is enough. */
+const ThanksSheet = localized(function ThanksSheet({ look, contact, logo }: { look: ReportBrand; contact: Contact | null; logo?: string | null }) {
+  const [first, ...rest] = contact ? [contact.company, contact.name, contact.email].filter(Boolean) : [];
+  const line = (x: string) => (x === contact?.email ? <a href={`mailto:${x}`}>{x}</a> : x);
+  return (
+    <section className="rp-sheet rp-cover">
+      {look.icon && <CoverIcon key={look.icon} src={look.icon} tile={look.tile} />}
+      <div className="rp-thanks">
+        <h1>{t('Thank you.')}</h1>
+        <p>
+          {t('Questions about this report or ideas for the website?')}
+          <br />
+          {t('Just get in touch.')}
+        </p>
+      </div>
+      {(first || logo) && (
+        <div className="rp-contact">
+          {logo && <img src={logo} alt="" />}
+          {first && (
+            <div>
+              <b>{line(first)}</b>
+              {rest.map(x => (
+                <span key={x}>{line(x)}</span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 });
 const periodLabelShort = (a: string, b: string) =>
@@ -604,13 +874,14 @@ const SearchSection = localized(function SearchSection({ search, accent, compare
 // Document: blocks are measured and packed into A4 sheets
 // ---------------------------------------------------------------------------
 
-type Block = { key: string; toc: string[]; node: ReactNode };
+/** `fresh`: starts on a new sheet. */
+type Block = { key: string; toc: string[]; node: ReactNode; fresh?: boolean };
 
 /** Reference length for measuring: 378 px are 100.01 mm. */
 const RULER = 378;
 const RULER_MM = (378 / 96) * 25.4;
 /** Height for content on a sheet: 297 mm minus margins, running head and footer. */
-const SHEET_MM = 248;
+const SHEET_MM = 243;
 const GAP_MM = 14;
 
 function buildBlocks({ data: d, modules, compare: range }: Props, accent: string): Block[] {
@@ -649,6 +920,7 @@ function buildBlocks({ data: d, modules, compare: range }: Props, accent: string
       ),
     },
   ];
+  if (has('trend')) blocks.push({ key: 'trend', toc: [t(MODULE_LABELS.trend)], node: <Trend trend={d.trend!} accent={accent} />, fresh: true });
   if (has('sources')) blocks.push({ key: 'sources', toc: [t('Origin of visitors')], node: <Sources data={d} accent={accent} compare={compare} /> });
   if (has('pages')) {
     blocks.push({
@@ -717,16 +989,25 @@ function buildBlocks({ data: d, modules, compare: range }: Props, accent: string
       ),
     });
   }
+  if (has('bots')) {
+    blocks.push({
+      key: 'bots',
+      toc: [t(MODULE_LABELS.bots)],
+      node: <Bots bots={d.bots!} declared={d.declaredBots} accent={accent} compare={compare} />,
+      fresh: true,
+    });
+  }
+  if (has('glossary')) blocks.push({ key: 'glossary', toc: [t(MODULE_LABELS.glossary)], node: <Glossary has={has} />, fresh: true });
   return blocks;
 }
 const DEVICE: Record<string, string> = { desktop: 'Computer', laptop: 'Laptop', mobile: 'Smartphone', tablet: 'Tablet' };
 
 /** Fills sheets in order; a block never splits, it moves to the next sheet as a whole. */
-export function packSheets(heights: number[], room: number, gap: number): number[][] {
+export function packSheets(heights: number[], room: number, gap: number, fresh: boolean[] = []): number[][] {
   const sheets: number[][] = [];
   let used = Infinity;
   heights.forEach((h, i) => {
-    if (used + gap + h > room) {
+    if (fresh[i] || used + gap + h > room) {
       sheets.push([i]);
       used = h;
     } else {
@@ -803,7 +1084,10 @@ function Viewer({ count, ruler, children }: { count: number; ruler: () => number
         const page = scroller(el);
         const scrolled = page === document.documentElement ? window.scrollY : page.scrollTop * scale;
         const top = (el.getBoundingClientRect().top + scrolled) / scale;
-        const zoom = Math.min(1, Math.max(MIN_ZOOM, (window.innerHeight / scale - top - 72) / SHEET.height));
+        const high = Math.min(1, Math.max(MIN_ZOOM, (window.innerHeight / scale - top - 72) / SHEET.height));
+        // Rather two slightly smaller sheets than one with empty space beside it.
+        const pair = (el.clientWidth - SHEET.gap) / 2 / SHEET.width - 0.001;
+        const zoom = count > 1 && pair < high && pair >= Math.max(MIN_ZOOM, high * 0.7) ? pair : high;
         const fits = Math.floor((el.clientWidth + SHEET.gap) / (SHEET.width * zoom + SHEET.gap));
         next = { zoom, visible: Math.max(1, Math.min(fits, count)) };
       }
@@ -906,7 +1190,7 @@ const Pages = localized(function Pages(props: Props) {
     if (!box) return;
     const [unit, ...items] = Array.from(box.children).map(c => c.getBoundingClientRect().height);
     if (!unit) return;
-    const next = packSheets(items.map(h => (h / unit) * RULER_MM), SHEET_MM, GAP_MM);
+    const next = packSheets(items.map(h => (h / unit) * RULER_MM), SHEET_MM, GAP_MM, blocks.map(b => !!b.fresh));
     setSheets(old => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
   });
 
@@ -917,6 +1201,8 @@ const Pages = localized(function Pages(props: Props) {
   const longestWord = Math.max(...name.split(/\s+/).map(w => w.length), 13);
   const titleSize = Math.min(58, (58 * 13) / longestWord, name.length > 45 ? 42 : 58);
   const by = creator?.name ?? '';
+  const thanks = props.modules.includes('thanks');
+  const entries = blocks.reduce((n, b) => n + b.toc.length, 0);
 
   return (
     <div className="rp" lang={getLang()} style={{ '--rp-accent': accent } as CSSProperties}>
@@ -929,7 +1215,7 @@ const Pages = localized(function Pages(props: Props) {
         ))}
       </div>
 
-      <Viewer count={packed.length + 1} ruler={ruler}>
+      <Viewer count={packed.length + (thanks ? 2 : 1)} ruler={ruler}>
       <section className="rp-sheet rp-cover">
         {look.icon && <CoverIcon key={look.icon} src={look.icon} tile={look.tile} />}
         <div className="rp-title">
@@ -942,7 +1228,8 @@ const Pages = localized(function Pages(props: Props) {
         </div>
         <div className="rp-toc">
           <h2>{t('Contents')}</h2>
-          <table>
+          {/* Many entries move closer together, so they never reach the title above. */}
+          <table style={{ '--rp-toc-gap': `${Math.min(6, Math.max(1, (285 / entries - 21) / 2))}px` } as CSSProperties}>
             <tbody>
               {packed.flatMap((sheet, i) =>
                 sheet.flatMap(b =>
@@ -983,6 +1270,7 @@ const Pages = localized(function Pages(props: Props) {
           </div>
         </section>
       ))}
+      {thanks && <ThanksSheet look={look} contact={props.data.contact} logo={creator?.logo} />}
       </Viewer>
     </div>
   );
