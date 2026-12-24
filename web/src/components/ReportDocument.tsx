@@ -683,7 +683,7 @@ export function packSheets(heights: number[], room: number, gap: number): number
 }
 
 /** Equal optical size for wide and tall icons, at most 44 × 22 mm. */
-function CoverIcon({ src }: { src: string }) {
+function CoverIcon({ src, tile }: { src: string; tile: boolean }) {
   const [size, setSize] = useState<CSSProperties>({ visibility: 'hidden' });
   return (
     <img
@@ -695,7 +695,8 @@ function CoverIcon({ src }: { src: string }) {
         const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
         const ratio = w && h ? w / h : 1;
         const height = Math.min(22, 44 / ratio, Math.sqrt(484 / ratio));
-        setSize({ height: `${height}mm`, width: `${height * ratio}mm` });
+        const width = height * ratio;
+        setSize({ height: `${height}mm`, width: `${width}mm`, borderRadius: tile ? `${Math.min(width, height) * 0.2}mm` : 0 });
       }}
     />
   );
@@ -767,9 +768,14 @@ function Viewer({ count, ruler, children }: { count: number; ruler: () => number
 
   const paged = fit.visible > 0 && count > fit.visible;
   const last = count - fit.visible;
+  const turned = useRef({ to: 0, at: 0 });
+  /** Moves on by one sheet, so the right one becomes the left one. */
   const turn = (direction: 1 | -1) => {
-    const to = Math.max(0, Math.min(last, first + direction * fit.visible));
-    if (to === first) return false;
+    // Quick clicks count from where the running movement will end.
+    const from = Date.now() - turned.current.at < 500 ? Math.min(turned.current.to, last) : first;
+    const to = Math.max(0, Math.min(last, from + direction));
+    if (to === from) return false;
+    turned.current = { to, at: Date.now() };
     strip.current?.scrollTo({ left: to * step, behavior: 'smooth' });
     return true;
   };
@@ -786,7 +792,7 @@ function Viewer({ count, ruler, children }: { count: number; ruler: () => number
       if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY) || page.scrollHeight > page.clientHeight + 4) return;
       e.preventDefault();
       if (e.timeStamp < blocked) return;
-      if (turnRef.current(e.deltaY > 0 ? 1 : -1)) blocked = e.timeStamp + 450;
+      if (turnRef.current(e.deltaY > 0 ? 1 : -1)) blocked = e.timeStamp + 350;
     };
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -814,7 +820,7 @@ function Viewer({ count, ruler, children }: { count: number; ruler: () => number
       </div>
       {paged && (
         <div className="rp-nav no-print">
-          <button type="button" className="button small" aria-label={t('Previous pages')} disabled={first <= 0} onClick={() => turn(-1)}>
+          <button type="button" className="button small" aria-label={t('Previous page')} disabled={first <= 0} onClick={() => turn(-1)}>
             ‹
           </button>
           <span>
@@ -822,7 +828,7 @@ function Viewer({ count, ruler, children }: { count: number; ruler: () => number
               ? t('Pages {a}–{b} of {n}', { a: first + 1, b: Math.min(count, first + fit.visible), n: count })
               : t('Page {a} of {n}', { a: first + 1, n: count })}
           </span>
-          <button type="button" className="button small" aria-label={t('Next pages')} disabled={first >= last} onClick={() => turn(1)}>
+          <button type="button" className="button small" aria-label={t('Next page')} disabled={first >= last} onClick={() => turn(1)}>
             ›
           </button>
         </div>
@@ -870,7 +876,7 @@ const Pages = localized(function Pages(props: Props) {
 
       <Viewer count={packed.length + 1} ruler={ruler}>
       <section className="rp-sheet rp-cover">
-        {look.icon && <CoverIcon key={look.icon} src={look.icon} />}
+        {look.icon && <CoverIcon key={look.icon} src={look.icon} tile={look.tile} />}
         <div className="rp-title">
           <h1 style={{ fontSize: titleSize }}>{name}</h1>
         </div>

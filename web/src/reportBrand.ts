@@ -4,8 +4,13 @@
  * same icon always gives the same result.
  */
 
-export type ReportBrand = { icon: string; accent: string };
-export const NO_BRAND: ReportBrand = { icon: '', accent: '' };
+export type ReportBrand = {
+  icon: string;
+  accent: string;
+  /** The icon fills its corners, so it needs rounded ones to not look pasted onto the page. */
+  tile: boolean;
+};
+export const NO_BRAND: ReportBrand = { icon: '', accent: '', tile: false };
 
 /** Smaller icons still give a colour, but would look blurred on paper. */
 const MIN_PRINT_SIDE = 128;
@@ -100,7 +105,8 @@ export async function loadReportBrand(websiteId: string): Promise<ReportBrand> {
     const small = Math.min(1, 160 / Math.max(cw, ch));
     const accent = accentOf(draw(full, x0, y0, cw, ch, cw * small, ch * small).data);
     const icon = vector || longest >= MIN_PRINT_SIDE ? draw(full, x0, y0, cw, ch, cw, ch).canvas.toDataURL('image/png') : '';
-    return { icon, accent };
+    const tile = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].every(([x, y]) => px[(y * full.width + x) * 4 + 3] > 128);
+    return { icon, accent, tile };
   } finally {
     URL.revokeObjectURL(url);
   }

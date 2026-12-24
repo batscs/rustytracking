@@ -31,6 +31,7 @@ const PRESETS: { value: string; label: string }[] = [
   { value: 'lastMonth', label: 'Last month' },
   { value: 'monthToDate', label: 'This month so far' },
   { value: 'last30', label: 'Last 30 days' },
+  { value: 'yearToDate', label: 'This year so far' },
   { value: 'lastQuarter', label: 'Last quarter' },
   { value: 'lastYear', label: 'Last year' },
   { value: 'all', label: 'Since the beginning' },
@@ -68,6 +69,8 @@ function presetRange(preset: string, firstDay: Day | null, now = new Date()): Ra
       return range(new Date(y, m - 1, 1), new Date(y, m, 0));
     case 'monthToDate':
       return range(new Date(y, m, 1), now);
+    case 'yearToDate':
+      return range(new Date(y, 0, 1), now);
     case 'last30':
       return range(new Date(y, m, now.getDate() - 29), now);
     case 'lastQuarter': {
