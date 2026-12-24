@@ -99,7 +99,21 @@ export const REPORT_MODULES = [
 /** Only worked out by the server when the report shows them. */
 export const ON_REQUEST: ReportModule[] = ['trend', 'times', 'places', 'bots'];
 export type ReportModule = (typeof REPORT_MODULES)[number];
-export const DEFAULT_MODULES: ReportModule[] = ['sources', 'pages', 'devices', 'goals', 'search'];
+export const DEFAULT_MODULES: ReportModule[] = [
+  'sources',
+  'pages',
+  'devices',
+  'countries',
+  'places',
+  'goals',
+  'search',
+  'trend',
+  'times',
+  'bots',
+  'glossary',
+  'checklist',
+  'thanks',
+];
 export const MODULE_LABELS: Record<ReportModule, string> = {
   sources: 'Origin of visitors',
   pages: 'Pages',
@@ -178,6 +192,8 @@ type Props = {
   creator: { name: string | null; logo: string | null } | null;
   /** The client's name as printed. */
   name: string;
+  /** The section switched last; the viewer turns to its sheet. A new object for every switch. */
+  switched?: { module: ReportModule } | null;
 };
 
 // ---------------------------------------------------------------------------
@@ -323,7 +339,7 @@ function searchFacts(s: NonNullable<ReportData['search']>, name: (p: string) => 
     const named = sum('impressions');
     if (named < s.current.impressions) {
       out.push(
-        t('Google names the search term for only {n} of {total} impressions. It withholds rare terms for privacy.', {
+        t('Google names the search term for only {n} of {total} impressions.', {
           n: formatNumber(named),
           total: formatNumber(s.current.impressions),
         }),
@@ -877,6 +893,7 @@ const Glossary = localized(function Glossary({ has }: { has: (m: ReportModule) =
         ['Clicks', 'How often it was opened from there.'],
         ['Click rate', 'Share of these displays that led to a click.'],
         ['Position', 'Average place in the search results. 1 is at the very top, the second results page starts at about 11.'],
+        ['Completeness', 'Clicks can be missing because of tracking protection in modern browsers and ad blockers. More visitors can therefore have come via Google than clicks are listed here. Rare search terms are not named for privacy reasons.'],
       ],
     ]);
   }
@@ -966,12 +983,11 @@ const Checklist = localized(function Checklist() {
 });
 
 /** The last page. Whatever is known of the contact stands there; an e-mail address alone is enough. */
-const ThanksSheet = localized(function ThanksSheet({ look, contact, logo }: { look: ReportBrand; contact: Contact | null; logo?: string | null }) {
+const ThanksSheet = localized(function ThanksSheet({ contact, logo }: { contact: Contact | null; logo?: string | null }) {
   const [first, ...rest] = contact ? [contact.company, contact.name, contact.email].filter(Boolean) : [];
   const line = (x: string) => (x === contact?.email ? <a href={`mailto:${x}`}>{x}</a> : x);
   return (
     <section className="rp-sheet rp-cover">
-      {look.icon && <CoverIcon key={look.icon} src={look.icon} tile={look.tile} />}
       <div className="rp-thanks">
         <h1>{t('Thank you.')}</h1>
         <p>
@@ -1134,6 +1150,7 @@ const SearchSection = localized(function SearchSection({ search, accent, compare
           <Facts title={t('What the numbers show')} items={searchFacts(search, name)} />
         </>
       )}
+      <p className="rp-caption rp-note">{t('The figures from Google are not complete: clicks can be missing because of tracking protection in modern browsers and ad blockers, and rare search terms are not named for privacy reasons.')}</p>
     </>
   );
 });
@@ -1151,6 +1168,9 @@ const RULER_MM = (378 / 96) * 25.4;
 /** Height for content on a sheet: 297 mm minus margins, running head and footer. */
 const SHEET_MM = 243;
 const GAP_MM = 14;
+
+/** The sections a block consists of. */
+const blockModules = (key: string) => (key === 'audience' ? ['devices', 'countries', 'places'] : key.split('-')) as ReportModule[];
 
 function buildBlocks({ data: d, modules, compare: range }: Props, accent: string): Block[] {
   const compare = !!range;
@@ -1237,7 +1257,7 @@ function buildBlocks({ data: d, modules, compare: range }: Props, accent: string
   if (audience) {
     blocks.push({
       key: 'audience',
-      toc: (['devices', 'countries', 'places'] as const).filter(has).map(m => t(MODULE_LABELS[m])),
+      toc: [has('devices') && t('Devices'), t(has('countries') && has('places') ? 'Countries & places' : has('places') ? 'Places' : 'Countries')].filter((x): x is string => !!x),
       node: <Audience devices={devices} countries={countries} places={has('places') ? d.places : null} compare={compare} />,
       fresh: true,
     });
@@ -1347,7 +1367,7 @@ function scroller(el: HTMLElement): HTMLElement {
 }
 
 /** Lays sheets side by side on wide screens, as many whole ones as fit; below each other otherwise. */
-function Viewer({ count, ruler, children }: { count: number; ruler: () => number; children: ReactNode }) {
+function Viewer({ count, ruler, show, children }: { count: number; ruler: () => number; show: { sheet: number } | null; children: ReactNode }) {
   const strip = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState({ zoom: 1, visible: 0 });
@@ -1401,6 +1421,19 @@ function Viewer({ count, ruler, children }: { count: number; ruler: () => number
     strip.current?.scrollTo({ left: to * step, behavior: 'smooth' });
     return true;
   };
+  /** Brings a sheet into view; one that is already visible stays where it is. */
+  const reveal = (sheet: number) => {
+    if (!paged || (sheet >= first && sheet < first + fit.visible)) return;
+    const to = Math.max(0, Math.min(last, sheet));
+    turned.current = { to, at: Date.now() };
+    strip.current?.scrollTo({ left: to * step, behavior: 'smooth' });
+  };
+  const revealRef = useRef(reveal);
+  revealRef.current = reveal;
+  useEffect(() => {
+    if (show) revealRef.current(show.sheet);
+  }, [show]);
+
   const turnRef = useRef(turn);
   turnRef.current = turn;
 
@@ -1479,13 +1512,53 @@ const Pages = localized(function Pages(props: Props) {
 
   // Data can change a render before the sheets are repacked.
   const packed = sheets.flat().length === blocks.length ? sheets : blocks.map((_, i) => [i]);
-  const { name } = props;
+  const { name, switched, data } = props;
   const label = periodLabel(...period);
   const longestWord = Math.max(...name.split(/\s+/).map(w => w.length), 13);
   const titleSize = Math.min(58, (58 * 13) / longestWord, name.length > 45 ? 42 : 58);
   const by = creator?.name ?? '';
   const thanks = props.modules.includes('thanks');
-  const entries = packed.flatMap((sheet, i) => sheet.flatMap(b => blocks[b].toc.map(entry => ({ entry, page: i + 2 }))));
+
+  // Where every section stands, kept so that one just removed still has a place to turn to.
+  const places = useRef<Partial<Record<ReportModule, { sheet: number; with: ReportModule[] }>>>({});
+  const handled = useRef(switched);
+  const [show, setShow] = useState<{ sheet: number } | null>(null);
+  useEffect(() => {
+    // Waits until the sheets are packed anew; every further render starts the wait again.
+    const timer = setTimeout(() => {
+      const now: typeof places.current = {};
+      packed.forEach((sheet, i) =>
+        sheet.forEach(b => {
+          const all = blockModules(blocks[b].key).filter(m => props.modules.includes(m));
+          for (const m of all) now[m] = { sheet: i + 1, with: all };
+        }),
+      );
+      if (thanks) now.thanks = { sheet: packed.length + 1, with: [] };
+      const before = places.current;
+      places.current = now;
+      if (!switched || handled.current === switched) return;
+      const { module } = switched;
+      const on = props.modules.includes(module);
+      // Some sections have to be fetched first.
+      if (on && !now[module] && ON_REQUEST.includes(module) && !data[module as 'trend' | 'times' | 'places' | 'bots']) return;
+      handled.current = switched;
+      // A removed section: its former neighbours on the same block, else whatever moved into its place.
+      const old = before[module];
+      const mate = old?.with.find(m => m !== module && now[m]);
+      const sheet = on ? now[module]?.sheet : mate ? now[mate]!.sheet : old?.sheet;
+      if (sheet !== undefined) setShow({ sheet });
+    }, 50);
+    return () => clearTimeout(timer);
+  });
+
+  const entries = packed.flatMap((sheet, i) => {
+    // Origin and pages share a line when they share a sheet.
+    const at = sheet.findIndex((b, k) => blocks[b].key === 'sources' && blocks[sheet[k + 1]]?.key === 'pages');
+    return sheet.flatMap((b, k) => {
+      const toc = at < 0 || k < at || k > at + 1 ? blocks[b].toc : k === at ? [t('Origin & pages viewed')] : [];
+      return toc.map(entry => ({ entry, page: i + 2 }));
+    });
+  });
   // A long table of contents stands in two columns, so it never reaches the title above.
   const half = entries.length > 11 ? Math.ceil(entries.length / 2) : entries.length;
 
@@ -1500,7 +1573,7 @@ const Pages = localized(function Pages(props: Props) {
         ))}
       </div>
 
-      <Viewer count={packed.length + (thanks ? 2 : 1)} ruler={ruler}>
+      <Viewer count={packed.length + (thanks ? 2 : 1)} ruler={ruler} show={show}>
       <section className="rp-sheet rp-cover">
         {look.icon && <CoverIcon key={look.icon} src={look.icon} tile={look.tile} />}
         <div className="rp-title">
@@ -1557,7 +1630,7 @@ const Pages = localized(function Pages(props: Props) {
           </div>
         </section>
       ))}
-      {thanks && <ThanksSheet look={look} contact={props.data.contact} logo={creator?.logo} />}
+      {thanks && <ThanksSheet contact={props.data.contact} logo={creator?.logo} />}
       </Viewer>
     </div>
   );

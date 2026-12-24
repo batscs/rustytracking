@@ -148,6 +148,11 @@ export default {
   'Average place in the search results. 1 is at the very top, the second results page starts at about 11.':
     'Durchschnittlicher Platz in den Suchergebnissen. 1 ist ganz oben, ab etwa 11 beginnt die zweite Ergebnisseite.',
   'Share of the regular checks in which the website answered.': 'Anteil der regelmäßigen Prüfungen, bei denen die Website geantwortet hat.',
+  'Completeness': 'Vollständigkeit',
+  'Clicks can be missing because of tracking protection in modern browsers and ad blockers. More visitors can therefore have come via Google than clicks are listed here. Rare search terms are not named for privacy reasons.':
+    'Durch Tracking-Schutz in modernen Browsern und Werbeblocker können Klicks fehlen. Über Google können daher mehr Besucher gekommen sein, als hier Klicks stehen. Seltene Suchbegriffe werden aus Datenschutzgründen nicht genannt.',
+  'Countries & places': 'Länder & Orte',
+  'Origin & pages viewed': 'Herkunft & Seiten',
   // Checklist
   'Checklist for more visitors': 'Checkliste für mehr Besucher',
   'How can the website get more visitors?': 'Wie kommen mehr Besucher auf die Website?',
@@ -223,8 +228,10 @@ export default {
   '{n} of {total} search terms are at position 3 or better on average.':
     '{n} von {total} Suchbegriffen stehen im Schnitt auf Position 3 oder besser.',
   'Furthest behind: {list}.': 'Am weitesten hinten: {list}.',
-  'Google names the search term for only {n} of {total} impressions. It withholds rare terms for privacy.':
-    'Nur bei {n} von {total} Einblendungen wird der Suchbegriff von Google genannt. Seltene Begriffe werden aus Datenschutzgründen zurückgehalten.',
+  'Google names the search term for only {n} of {total} impressions.':
+    'Nur bei {n} von {total} Einblendungen wird der Suchbegriff von Google genannt.',
+  'The figures from Google are not complete: clicks can be missing because of tracking protection in modern browsers and ad blockers, and rare search terms are not named for privacy reasons.':
+    'Die Angaben von Google sind nicht vollständig: Durch Tracking-Schutz in modernen Browsern und Werbeblocker können Klicks fehlen, und seltene Suchbegriffe werden aus Datenschutzgründen nicht genannt.',
   '{n} of {total} search terms are behind position 10 on average, so usually not on the first results page.':
     '{n} von {total} Suchbegriffen stehen im Schnitt hinter Position 10, also meist nicht auf der ersten Ergebnisseite.',
   '{query} leads to the page {page}.': '{query} führt zur Seite {page}.',

@@ -200,7 +200,7 @@ function ReportPage({ websiteId }: { websiteId: string }) {
   const [params, setParams] = useSearchParams();
   const admin = canEdit();
 
-  const preset = PRESETS.some(p => p.value === params.get('period')) ? params.get('period')! : 'lastMonth';
+  const preset = PRESETS.some(p => p.value === params.get('period')) ? params.get('period')! : 'yearToDate';
   const { data: span, error: spanError } = useApi<{ startDate: string | null }>(preset === 'all' ? `/websites/${websiteId}/daterange` : null);
   const firstDay = span ? day(span.startDate ? new Date(span.startDate) : new Date()) : null;
   const range: Range | null =
@@ -280,8 +280,11 @@ function ReportPage({ websiteId }: { websiteId: string }) {
       })
       .catch(setSaveError);
   };
-  const toggle = (m: ReportModule) =>
+  const [switched, setSwitched] = useState<{ module: ReportModule } | null>(null);
+  const toggle = (m: ReportModule) => {
     choose({ modules: REPORT_MODULES.filter(x => (x === m ? !modules.includes(m) : modules.includes(x))) });
+    setSwitched({ module: m });
+  };
 
   const [favicon, setFavicon] = useState<ReportBrand | null>(null);
   useEffect(() => {
@@ -477,6 +480,7 @@ function ReportPage({ websiteId }: { websiteId: string }) {
               creator={creator}
               name={name}
               lang={lang}
+              switched={switched}
             />
           </div>
         )}

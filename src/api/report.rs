@@ -63,8 +63,8 @@ impl Default for ReportConfig {
         ReportConfig {
             modules: None,
             exclude: String::new(),
-            lang: String::new(),
-            branded: true,
+            lang: "de".into(),
+            branded: false,
             clean_name: true,
             brand_colors: true,
             trend_unit: "month".into(),
