@@ -1,5 +1,5 @@
-//! Website period-comparison reports: two freely chosen date ranges (e.g. November against
-//! October), everything a client report needs in one request. Off by default on public
+//! Client reports of one website: a freely chosen date range, optionally compared with a
+//! second one, everything the printed report needs in one request. Off by default on public
 //! share links unless explicitly enabled for that website.
 
 use std::collections::HashMap;
@@ -7,56 +7,168 @@ use std::collections::HashMap;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use chrono::{Days, NaiveDate, TimeZone};
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::analytics::{metrics_query, series, stats_query};
+use super::analytics::{metrics_query, series, source_metrics, stats_query};
 use super::auth::{AuthUser, iso};
 use super::filters::Filters;
 use super::goals::{compute, load_goals};
-use super::websites::website_for;
+use super::websites::{website_admin, website_for};
 use crate::db::{bucket_label, parse_tz};
 use crate::error::{ApiResult, AppError};
-use crate::state::{AppState, BotFilter};
+use crate::state::{AppState, BotFilter, parse_allowed_domains};
 
 type Q = Query<HashMap<String, String>>;
 
 /// Top lists in the report and how many rows each shows.
 const LISTS: [(&str, i64); 7] =
     [("path", 10), ("entry", 10), ("channel", 10), ("referrer", 10), ("country", 10), ("device", 5), ("event", 10)];
-/// Longest range per period (a bit over a year).
-const MAX_DAYS: i64 = 400;
+/// Longest range per period (five years, so "since the beginning" works for grown websites).
+const MAX_DAYS: i64 = 5 * 366;
+/// Sections a report can contain besides the visitor numbers.
+const MODULES: [&str; 8] = ["sources", "pages", "devices", "countries", "goals", "events", "search", "uptime"];
+const MAX_LOGO_BYTES: usize = 1_400_000;
+
+#[derive(Default)]
+struct ReportConfig {
+    logo: String,
+    accent: String,
+    /// `None`: never chosen, the dashboard uses its default sections.
+    modules: Option<String>,
+    exclude: String,
+}
+
+impl ReportConfig {
+    fn load(conn: &rusqlite::Connection, wid: i64) -> rusqlite::Result<Self> {
+        Ok(conn
+            .query_row("SELECT logo, accent, modules, exclude FROM report_config WHERE website_id = ?1", [wid], |r| {
+                Ok(ReportConfig { logo: r.get(0)?, accent: r.get(1)?, modules: r.get(2)?, exclude: r.get(3)? })
+            })
+            .optional()?
+            .unwrap_or_default())
+    }
+
+    fn excluded(&self) -> Vec<String> {
+        self.exclude.split(',').filter(|s| !s.is_empty()).map(String::from).collect()
+    }
+
+    fn json(&self) -> Value {
+        json!({
+            "logo": self.logo,
+            "accent": self.accent,
+            "modules": self.modules.as_ref().map(|m| m.split(',').filter(|s| !s.is_empty()).collect::<Vec<_>>()),
+            "exclude": self.excluded(),
+        })
+    }
+}
+
+pub async fn get_config(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let wid = website_for(&state, &user, &id)?.id;
+    let mut out = state.db.run(move |conn| Ok(ReportConfig::load(conn, wid)?.json())).await?;
+    if user.share.is_some() {
+        // Which sources are left out is between the admin and the numbers.
+        out["exclude"] = json!([]);
+    }
+    Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+pub struct ConfigBody {
+    /// `data:image/png;base64,...`, or "" for none.
+    logo: String,
+    /// `#rrggbb`, or "" for the default.
+    accent: String,
+    modules: Vec<String>,
+    exclude: String,
+}
+
+pub async fn set_config(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<ConfigBody>,
+) -> ApiResult<Json<Value>> {
+    let wid = website_admin(&state, &user, &id)?.id;
+    if !body.logo.is_empty() && (!body.logo.starts_with("data:image/png;base64,") || body.logo.len() > MAX_LOGO_BYTES) {
+        return Err(AppError::bad_request("Invalid report logo"));
+    }
+    let hex_colour = |s: &str| s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit());
+    if !body.accent.is_empty() && !hex_colour(&body.accent) {
+        return Err(AppError::bad_request("Invalid colour"));
+    }
+    let modules = MODULES.into_iter().filter(|m| body.modules.iter().any(|b| b == m)).collect::<Vec<_>>().join(",");
+    let mut exclude: Vec<String> = parse_allowed_domains(Some(&body.exclude))
+        .into_iter()
+        .map(|d| d.trim_start_matches("*.").trim_start_matches("www.").to_string())
+        .filter(|d| !d.is_empty())
+        .collect();
+    exclude.sort();
+    exclude.dedup();
+    exclude.truncate(50);
+    let cfg = ReportConfig { logo: body.logo, accent: body.accent, modules: Some(modules), exclude: exclude.join(",") };
+    let out = state
+        .db
+        .run(move |conn| {
+            conn.execute(
+                "INSERT INTO report_config (website_id, logo, accent, modules, exclude) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(website_id) DO UPDATE SET logo = ?2, accent = ?3, modules = ?4, exclude = ?5",
+                params![wid, cfg.logo, cfg.accent, cfg.modules, cfg.exclude],
+            )?;
+            Ok(cfg.json())
+        })
+        .await?;
+    Ok(Json(out))
+}
 
 fn ms(q: &HashMap<String, String>, key: &str) -> Option<i64> {
     q.get(key).and_then(|v| v.parse().ok())
 }
 
-/// Daily values over `[range_start .. range_end]`, with days without data filled in as 0.
-fn daily(conn: &rusqlite::Connection, wid: i64, query_filter: &Filters, range_start: i64, range_end: i64) -> rusqlite::Result<Vec<Value>> {
-    let tz = parse_tz(&query_filter.tz);
-    let (pageviews, sessions) = if query_filter.start <= query_filter.end {
-        series(conn, wid, query_filter)?
-    } else {
-        (Vec::new(), Vec::new())
-    };
-    let get = |list: &[Value]| -> HashMap<String, i64> {
-        list.iter().filter_map(|p| Some((p["x"].as_str()?.to_string(), p["y"].as_i64()?))).collect()
-    };
-    let (pv, vs) = (get(&pageviews), get(&sessions));
+/// Visitors per day, week or month (depending on the length) over `[range_start .. range_end]`,
+/// with gaps filled in as 0. Each visitor counts once per bar.
+fn buckets(conn: &rusqlite::Connection, wid: i64, f: &Filters, range_start: i64, range_end: i64) -> rusqlite::Result<Value> {
+    let tz = parse_tz(&f.tz);
     let day = |ms: i64| tz.timestamp_millis_opt(ms).single().map(|d| d.date_naive());
-    let (Some(mut d), Some(last)) = (day(range_start), day(range_end)) else { return Ok(Vec::new()) };
-    let mut out = Vec::new();
+    let (Some(first), Some(last)) = (day(range_start), day(range_end)) else { return Ok(Value::Null) };
+    let (unit, code) = match (last - first).num_days() + 1 {
+        ..=45 => ("day", 2),
+        46..=200 => ("week", 5),
+        _ => ("month", 3),
+    };
+    let mut f = f.clone();
+    f.unit = unit.into();
+    let sessions = if f.start <= f.end { series(conn, wid, &f)?.1 } else { Vec::new() };
+    let visitors: HashMap<&str, i64> = sessions.iter().filter_map(|p| Some((p["x"].as_str()?, p["y"].as_i64()?))).collect();
+    let mut rows: Vec<(String, NaiveDate, NaiveDate)> = Vec::new();
+    let mut d = first;
     while d <= last {
         let noon = tz.from_local_datetime(&d.and_hms_opt(12, 0, 0).unwrap()).earliest().map(|x| x.timestamp_millis()).unwrap_or(0);
-        let key = bucket_label(noon, 2, &tz);
-        out.push(json!({
-            "date": d.to_string(),
-            "visitors": vs.get(&key).copied().unwrap_or(0),
-            "views": pv.get(&key).copied().unwrap_or(0),
-        }));
+        let key = bucket_label(noon, code, &tz);
+        match rows.last_mut() {
+            Some(row) if row.0 == key => row.2 = d,
+            _ => rows.push((key, d, d)),
+        }
         d = d + Days::new(1);
     }
-    Ok(out)
+    let rows: Vec<Value> = rows
+        .into_iter()
+        .map(|(key, from, to)| json!({ "from": from.to_string(), "to": to.to_string(), "visitors": visitors.get(key.as_str()).copied().unwrap_or(0) }))
+        .collect();
+    Ok(json!({ "unit": unit, "rows": rows }))
+}
+
+/// Where visitors came from, by channel and website, each with its value in the comparison range.
+fn sources(conn: &rusqlite::Connection, wid: i64, cur: &Filters, prev: &Filters) -> rusqlite::Result<Vec<Value>> {
+    let load = |f: &Filters| if f.start <= f.end { source_metrics(conn, wid, f) } else { Ok(HashMap::new()) };
+    let (now, before) = (load(cur)?, load(prev)?);
+    let mut rows: Vec<_> = now.into_iter().collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    Ok(rows
+        .into_iter()
+        .map(|(k, y)| json!({ "channel": k.0, "x": k.1, "y": y, "prev": before.get(&k).copied().unwrap_or(0) }))
+        .collect())
 }
 
 /// Top rows of the current range, each with its value in the comparison range.
@@ -150,7 +262,6 @@ pub async fn report(State(state): State<AppState>, user: AuthUser, Path(id): Pat
             return Err(AppError::bad_request("Invalid date range"));
         }
     }
-    cur.unit = "day".into();
     let mut prev = cur.with_range(req_prev_start, req_prev_end);
     clamp_reset(&mut cur, website.reset_at);
     clamp_reset(&mut prev, website.reset_at);
@@ -161,6 +272,10 @@ pub async fn report(State(state): State<AppState>, user: AuthUser, Path(id): Pat
         .run(move |conn| {
             let tz = parse_tz(&cur.tz);
             let date = |ms: i64| tz.timestamp_millis_opt(ms).single().map(|d| d.date_naive()).unwrap_or(NaiveDate::MIN);
+
+            let excluded = ReportConfig::load(conn, wid)?.excluded();
+            cur.exclude_sources = excluded.clone();
+            prev.exclude_sources = excluded;
 
             let mut lists = serde_json::Map::new();
             for (kind, limit) in LISTS {
@@ -225,8 +340,8 @@ pub async fn report(State(state): State<AppState>, user: AuthUser, Path(id): Pat
                 "comparePeriod": { "startAt": iso(req_prev_start), "endAt": iso(req_prev_end) },
                 "stats": stats,
                 "compareStats": compare_stats,
-                "daily": daily(conn, wid, &cur, req_cur_start, req_cur_end)?,
-                "compareDaily": daily(conn, wid, &prev, req_prev_start, req_prev_end)?,
+                "buckets": buckets(conn, wid, &cur, req_cur_start, req_cur_end)?,
+                "sources": sources(conn, wid, &cur, &prev)?,
                 "lists": lists,
                 "conversions": conversions,
                 "search": search,

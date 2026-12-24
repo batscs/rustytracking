@@ -43,6 +43,8 @@ pub struct Filters {
     pub page: i64,
     pub page_size: i64,
     pub bot_filter: BotFilter,
+    /// Visits that came from these domains (or their subdomains) are left out entirely.
+    pub exclude_sources: Vec<String>,
 }
 
 /// Maps a filter/metric name to (column, is_session_column).
@@ -210,6 +212,7 @@ impl Filters {
             page,
             page_size,
             bot_filter,
+            exclude_sources: Vec::new(),
         })
     }
 
@@ -218,7 +221,7 @@ impl Filters {
     }
 
     pub fn has_filters(&self) -> bool {
-        !self.conds.is_empty() || self.bot_filter != BotFilter::Off
+        !self.conds.is_empty() || self.bot_filter != BotFilter::Off || !self.exclude_sources.is_empty()
     }
 
     /// Returns the comparison period (previous period by default, or year over year).
@@ -376,6 +379,25 @@ impl Filters {
         )
     }
 
+    /// Drops whole visits by referrer. Kept apart from `conds` so "match any" filters cannot undo it.
+    fn exclude_clause(&self, website: i64, params: &mut Vec<SqlValue>) -> String {
+        if self.exclude_sources.is_empty() {
+            return String::new();
+        }
+        params.extend([website, self.start, self.end].map(SqlValue::Integer));
+        let mut any = Vec::new();
+        for domain in &self.exclude_sources {
+            params.push(SqlValue::Text(domain.clone()));
+            params.push(SqlValue::Text(format!("%.{domain}")));
+            any.push("x.referrer_domain = ? OR x.referrer_domain LIKE ?");
+        }
+        format!(
+            " AND e.visit_id NOT IN (SELECT x.visit_id FROM website_event x
+               WHERE x.website_id = ? AND x.created_at BETWEEN ? AND ? AND ({}))",
+            any.join(" OR ")
+        )
+    }
+
     /// `FROM website_event e [JOIN session s] WHERE website/date/filters`.
     pub fn from_where(&self, website: i64, join_session: bool, extra: &str, params: &mut Vec<SqlValue>) -> String {
         params.push(SqlValue::Integer(website));
@@ -384,8 +406,9 @@ impl Filters {
         let join = if join_session || self.needs_session() { " JOIN session s ON s.id = e.session_id" } else { "" };
         let filters = self.clauses(params);
         let bots = self.bot_clause(website, params);
+        let excluded = self.exclude_clause(website, params);
         format!(
-            "FROM website_event e{join} WHERE e.website_id = ? AND e.created_at BETWEEN ? AND ?{extra}{filters}{bots}"
+            "FROM website_event e{join} WHERE e.website_id = ? AND e.created_at BETWEEN ? AND ?{extra}{filters}{bots}{excluded}"
         )
     }
 }
@@ -461,6 +484,19 @@ mod tests {
         assert_eq!(run("off"), 9);
         assert_eq!(run("balanced"), 4); // s1, s2, s3 + s6
         assert_eq!(run("strict"), 3); // s1, s2, s3 only!
+
+        // Excluding a source removes its whole visits, also next to "match any" filters.
+        let mut q = HashMap::new();
+        q.insert("startAt".into(), "0".into());
+        q.insert("endAt".into(), "100000".into());
+        q.insert("bots".into(), "off".into());
+        q.insert("match".into(), "any".into());
+        q.insert("path".into(), "c./".into());
+        let mut f = Filters::parse(&q, None, true).unwrap();
+        f.exclude_sources = vec!["google.com".into()];
+        assert_eq!(stats_query(&conn, 1, &f).unwrap()["visitors"].as_i64().unwrap(), 8);
+        f.exclude_sources = vec!["oogle.com".into()];
+        assert_eq!(stats_query(&conn, 1, &f).unwrap()["visitors"].as_i64().unwrap(), 9);
 
         let _ = std::fs::remove_file(&dir);
     }

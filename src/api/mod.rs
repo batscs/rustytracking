@@ -67,6 +67,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/websites/{id}/conversions", get(goals::conversions))
         .route("/api/websites/{id}/journeys", get(journeys::journeys))
         .route("/api/websites/{id}/report", get(report::report))
+        .route("/api/websites/{id}/report/config", get(report::get_config).post(report::set_config))
         // global overview & incident management
         .route("/api/overview", get(overview::overview))
         .route("/api/overview/daterange", get(overview::daterange))

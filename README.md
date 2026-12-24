@@ -202,14 +202,15 @@ prevent.
   altering stored data. Hides vulnerability/CMS scanners (`/.env`, `/wp-*`, 404-only
   probes), headless/webdriver browsers and (in Strict mode) silent 1-page direct hits
   with no interaction or referrer — retroactively on existing data too.
-* **Reports**: per website, compare any two periods, e.g. November against October
-  (presets for last month, same month last year, quarter, year, or custom dates).
-  The report loads right on the page: plain-language highlights, visitors with the
-  previous value next to each figure, a day-by-day chart of both periods, sources,
-  referrers, pages, entry pages, countries, devices, events and, where set up,
-  conversions, Google Search and availability. **Download PDF** opens the browser's
-  print dialog with an A4 layout in the light theme ("Save as PDF"). Off by default
-  on public share links, and can be turned on per website under Sharing.
+* **Reports**: a client-ready PDF per website, shown page by page as it will print: cover
+  with the client's logo and contents, visitors over time, origin (every source that
+  shows up in the data gets its own row), pages, devices, goals, countries, events,
+  Google Search and availability. Pick the period and the sections; a comparison with
+  the period before, last year or custom dates is optional. All sentences follow fixed
+  rules, and the accent color is calculated from the logo. Admins can leave out visits
+  from certain websites (e.g. their own). **Download PDF** opens the browser's print
+  dialog ("Save as PDF"). Off by default on public share links, and can be turned on per
+  website under Sharing.
 * **Incidents**: every outage found by uptime monitoring, plus entries made by hand
   (e.g. a maintenance window, also in the future), with a category and an internal note.
   Categories and their colors are editable (Settings → Incident categories); "expected"

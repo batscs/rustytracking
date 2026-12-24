@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 
 use crate::error::AppError;
 
-const SCHEMA_VERSION: i64 = 16;
+const SCHEMA_VERSION: i64 = 17;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS user (
@@ -448,6 +448,17 @@ CREATE TABLE IF NOT EXISTS share_link_history (
 CREATE INDEX IF NOT EXISTS share_link_history_website ON share_link_history(website_id, replaced_at DESC);
 "#;
 
+/// v17: per-website settings of the client report (logo, accent colour, sections, sources left out).
+const SCHEMA_V17: &str = r#"
+CREATE TABLE IF NOT EXISTS report_config (
+  website_id INTEGER PRIMARY KEY,
+  logo TEXT NOT NULL DEFAULT '',
+  accent TEXT NOT NULL DEFAULT '',
+  modules TEXT,
+  exclude TEXT NOT NULL DEFAULT ''
+);
+"#;
+
 /// Live collection already drops them; Umami stored them, so imported data has them.
 pub const CLEAR_SELF_REFERRERS: &str = r#"
 UPDATE website_event SET referrer_domain = NULL
@@ -512,6 +523,9 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     }
     if version < 16 {
         conn.execute_batch(SCHEMA_V16)?;
+    }
+    if version < 17 {
+        conn.execute_batch(SCHEMA_V17)?;
     }
     if version < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;

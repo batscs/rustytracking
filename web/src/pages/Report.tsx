@@ -1,14 +1,22 @@
-import { ReactNode, useEffect, useMemo, useRef } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { useApi, useBranding } from '../api';
-import { Brand } from '../components/Brand';
-import { ComparisonChart } from '../components/charts';
-import { Empty, ErrorMessage, Favicon, Loading } from '../components/ui';
+import { canEdit, post, useApi, useBranding } from '../api';
+import {
+  DEFAULT_MODULES,
+  MODULE_LABELS,
+  REPORT_MODULES,
+  ReportConfig,
+  ReportData,
+  ReportDocument,
+  ReportModule,
+  moduleHasData,
+  periodLabel,
+} from '../components/ReportDocument';
+import { Empty, ErrorMessage, Loading, Modal } from '../components/ui';
 import { TIMEZONE } from '../dates';
-import { MetricLabel, channelLabel, formatNumber, formatShortTime } from '../format';
 import { useDashboard } from '../hooks';
-import { locale, t } from '../i18n';
-import { fmtDuration } from './Monitoring';
+import { t } from '../i18n';
+import { prepareLogo } from '../reportLogo';
 
 // ---------------------------------------------------------------------------
 // Periods
@@ -16,295 +24,198 @@ import { fmtDuration } from './Monitoring';
 
 /** A day as YYYY-MM-DD in the browser's timezone. */
 type Day = string;
-type Periods = { from: Day; to: Day; cfrom: Day; cto: Day };
+type Range = [Day, Day];
 
 const PRESETS: { value: string; label: string }[] = [
-  { value: 'lastMonth', label: 'Last month vs. the month before' },
-  { value: 'lastMonthYoy', label: 'Last month vs. the same month last year' },
-  { value: 'monthToDate', label: 'This month so far vs. the same days last month' },
-  { value: 'last30', label: 'Last 30 days vs. the 30 days before' },
-  { value: 'lastQuarter', label: 'Last quarter vs. the quarter before' },
-  { value: 'lastYear', label: 'Last year vs. the year before' },
+  { value: 'lastMonth', label: 'Last month' },
+  { value: 'monthToDate', label: 'This month so far' },
+  { value: 'last30', label: 'Last 30 days' },
+  { value: 'lastQuarter', label: 'Last quarter' },
+  { value: 'lastYear', label: 'Last year' },
+  { value: 'all', label: 'Since the beginning' },
   { value: 'custom', label: 'Custom' },
 ];
+const COMPARE: { value: string; label: string }[] = [
+  { value: 'none', label: 'No comparison' },
+  { value: 'previous', label: 'Period before' },
+  { value: 'year', label: 'Same period last year' },
+  { value: 'custom', label: 'Custom' },
+];
+/** The server accepts at most five years. */
+const MAX_DAYS = 5 * 365;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const day = (d: Date): Day => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const date = (y: number, m: number, d: number) => new Date(y, m, d);
-/** Last day of month `m` (0-based; may be out of range, Date normalizes it). */
-const monthEnd = (y: number, m: number) => new Date(y, m + 1, 0);
+const parse = (d: Day) => {
+  const [y, m, dd] = d.split('-').map(Number);
+  return new Date(y, m - 1, dd);
+};
+const startMs = (d: Day) => parse(d).getTime();
+const endMs = (d: Day) => {
+  const x = parse(d);
+  return new Date(x.getFullYear(), x.getMonth(), x.getDate() + 1).getTime() - 1;
+};
+const validDay = (d: string | null): d is Day => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d);
+const validRange = (a: string | null, b: string | null): Range | null => (validDay(a) && validDay(b) ? [a, b] : null);
 
-function presetPeriods(preset: string, now = new Date()): Periods | null {
+function presetRange(preset: string, firstDay: Day | null, now = new Date()): Range | null {
   const y = now.getFullYear();
   const m = now.getMonth();
-  const span = (a: Date, b: Date, c: Date, d: Date): Periods => ({ from: day(a), to: day(b), cfrom: day(c), cto: day(d) });
+  const range = (a: Date, b: Date): Range => [day(a), day(b)];
   switch (preset) {
     case 'lastMonth':
-      return span(date(y, m - 1, 1), monthEnd(y, m - 1), date(y, m - 2, 1), monthEnd(y, m - 2));
-    case 'lastMonthYoy':
-      return span(date(y, m - 1, 1), monthEnd(y, m - 1), date(y - 1, m - 1, 1), monthEnd(y - 1, m - 1));
-    case 'monthToDate': {
-      const prevEnd = Math.min(now.getDate(), monthEnd(y, m - 1).getDate());
-      return span(date(y, m, 1), now, date(y, m - 1, 1), date(y, m - 1, prevEnd));
-    }
+      return range(new Date(y, m - 1, 1), new Date(y, m, 0));
+    case 'monthToDate':
+      return range(new Date(y, m, 1), now);
     case 'last30':
-      return span(date(y, m, now.getDate() - 29), now, date(y, m, now.getDate() - 59), date(y, m, now.getDate() - 30));
+      return range(new Date(y, m, now.getDate() - 29), now);
     case 'lastQuarter': {
       const q = Math.floor(m / 3) * 3;
-      return span(date(y, q - 3, 1), monthEnd(y, q - 1), date(y, q - 6, 1), monthEnd(y, q - 4));
+      return range(new Date(y, q - 3, 1), new Date(y, q, 0));
     }
     case 'lastYear':
-      return span(date(y - 1, 0, 1), date(y - 1, 11, 31), date(y - 2, 0, 1), date(y - 2, 11, 31));
+      return range(new Date(y - 1, 0, 1), new Date(y - 1, 11, 31));
+    case 'all': {
+      if (!firstDay) return null;
+      const oldest = day(new Date(y, m, now.getDate() - MAX_DAYS + 1));
+      return [firstDay > oldest ? firstDay : oldest, day(now)];
+    }
     default:
       return null;
   }
 }
 
-const startMs = (d: Day) => {
-  const [y, m, dd] = d.split('-').map(Number);
-  return new Date(y, m - 1, dd).getTime();
-};
-const endMs = (d: Day) => {
-  const [y, m, dd] = d.split('-').map(Number);
-  return new Date(y, m - 1, dd, 23, 59, 59, 999).getTime();
-};
-const validDay = (d: string | null): d is Day => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d);
-
-function fmtDay(d: Day) {
-  return new Date(`${d}T12:00:00`).toLocaleDateString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric' });
-}
-function fmtPeriod(a: Day, b: Day) {
-  return `${fmtDay(a)} – ${fmtDay(b)}`;
+/** Moves a day by whole months, staying inside the target month (31 March − 1 → 28 February). */
+function shiftMonths(d: Date, months: number): Date {
+  const last = new Date(d.getFullYear(), d.getMonth() + months + 1, 0);
+  const isMonthEnd = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getDate() === 1;
+  return isMonthEnd ? last : new Date(last.getFullYear(), last.getMonth(), Math.min(d.getDate(), last.getDate()));
 }
 
-// ---------------------------------------------------------------------------
-// Data
-// ---------------------------------------------------------------------------
-
-type Stats = { pageviews: number; visitors: number; visits: number; bounces: number; totaltime: number };
-type ListRow = { x: string; y: number; prev: number };
-type SearchAgg = { clicks: number; impressions: number; ctr: number; position: number };
-type UptimeAgg = { monitored: boolean; availability: number | null; incidents: number; downtimeMs: number; maintenance: number };
-
-type ReportData = {
-  website: { id: string; name: string; domain: string | null };
-  stats: Stats;
-  compareStats: Stats;
-  daily: { date: string; visitors: number; views: number }[];
-  compareDaily: { date: string; visitors: number; views: number }[];
-  lists: Record<'path' | 'entry' | 'channel' | 'referrer' | 'country' | 'device' | 'event', ListRow[]>;
-  conversions: {
-    visitors: number;
-    converted: number;
-    prevVisitors: number;
-    prevConverted: number;
-    goals: { name: string; type: string; value: string; converted: number; prev: number }[];
-    channels: { x: string | null; visitors: number; converted: number }[];
-  } | null;
-  search: {
-    hasData: boolean;
-    current: SearchAgg;
-    previous: SearchAgg;
-    queries: { query: string; clicks: number; impressions: number; position: number; prevClicks: number | null; prevPosition: number | null }[];
-    completedActions: number;
-    dataUntil: string | null;
-    effectiveEnd: string | null;
-    compareEffectiveEnd: string | null;
-  } | null;
-  uptime: { current: UptimeAgg; previous: UptimeAgg } | null;
-};
-
-const bounceRate = (s: Stats) => (s.visits ? (Math.min(s.visits, s.bounces) / s.visits) * 100 : null);
-const visitTime = (s: Stats) => (s.visits ? s.totaltime / s.visits : null);
-const pct = (n: number) => `${n.toLocaleString(locale(), { maximumFractionDigits: 1 })}%`;
-
-/** Relative change in percent, or null when there is nothing to compare with. */
-function change(cur: number, prev: number): number | null {
-  if (!Number.isFinite(cur) || !Number.isFinite(prev) || prev === 0) return null;
-  return ((cur - prev) / prev) * 100;
+function compareRange(mode: string, [from, to]: Range): Range | null {
+  const [a, b] = [parse(from), parse(to)];
+  if (mode === 'year') return [day(shiftMonths(a, -12)), day(shiftMonths(b, -12))];
+  if (mode !== 'previous') return null;
+  if (a.getDate() === 1) {
+    // Calendar months compare with calendar months, however many days they have.
+    const months = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() + 1;
+    return [day(shiftMonths(a, -months)), day(shiftMonths(b, -months))];
+  }
+  const days = Math.round((b.getTime() - a.getTime()) / 86_400_000) + 1;
+  return [
+    day(new Date(a.getFullYear(), a.getMonth(), a.getDate() - days)),
+    day(new Date(a.getFullYear(), a.getMonth(), a.getDate() - 1)),
+  ];
 }
 
-type DiffMode = 'percent' | 'points' | 'plain';
-
-function Delta({
-  cur,
-  prev,
-  reverse,
-  mode = 'percent',
-}: {
-  cur: number | null;
-  prev: number | null;
-  reverse?: boolean;
-  mode?: DiffMode;
-}) {
-  if (cur === null || prev === null) return <span className="metric-change neutral">–</span>;
-  const diff = cur - prev;
-  if (mode === 'percent' && prev === 0) {
-    return cur > 0 ? <span className="metric-change up">{t('new')}</span> : <span className="metric-change neutral">–</span>;
-  }
-  const value = mode === 'percent' ? (change(cur, prev) ?? 0) : diff;
-  const decimals = mode === 'percent' ? 1 : 10;
-  const rounded = Math.round(value * decimals) / decimals;
-  const unit = mode === 'points' ? ` ${t('pp')}` : mode === 'percent' ? '%' : '';
-  if (rounded === 0) return <span className="metric-change neutral">±0{unit}</span>;
-  const good = reverse ? diff < 0 : diff > 0;
-  const text = `${diff > 0 ? '+' : '−'}${Math.abs(rounded).toLocaleString(locale())}${unit}`;
-  return <span className={`metric-change ${good ? 'up' : 'down'}`}>{text}</span>;
-}
-
-// ---------------------------------------------------------------------------
-// Highlights: a few plain sentences a client can read without the tables
-// ---------------------------------------------------------------------------
-
-function highlights(d: ReportData): string[] {
-  const out: string[] = [];
-  const v = d.stats.visitors;
-  const pv = d.compareStats.visitors;
-  const c = change(v, pv);
-  if (c === null) out.push(t('{n} visitors.', { n: formatNumber(v) }));
-  else if (Math.round(c) === 0) out.push(t('{n} visitors, about as many as in the comparison period.', { n: formatNumber(v) }));
-  else
-    out.push(
-      t(c > 0 ? '{n} visitors, {p} more than in the comparison period ({prev}).' : '{n} visitors, {p} fewer than in the comparison period ({prev}).', {
-        n: formatNumber(v),
-        p: pct(Math.abs(Math.round(c))),
-        prev: formatNumber(pv),
-      }),
-    );
-
-  const channels = d.lists.channel;
-  const total = channels.reduce((s, r) => s + r.y, 0);
-  if (channels[0] && total > 0) {
-    out.push(t('Most visitors came via {channel} ({p}).', { channel: channelLabel(channels[0].x), p: pct(Math.round((channels[0].y / total) * 100)) }));
-  }
-  const grower = [...channels].filter(r => r.y - r.prev > 0).sort((a, b) => b.y - b.prev - (a.y - a.prev))[0];
-  if (grower && grower.prev > 0 && grower.x !== channels[0]?.x) {
-    out.push(t('{channel} grew the most: {n} visitors instead of {prev}.', { channel: channelLabel(grower.x), n: formatNumber(grower.y), prev: formatNumber(grower.prev) }));
-  }
-
-  const page = [...d.lists.path].filter(r => r.y - r.prev > 0).sort((a, b) => b.y - b.prev - (a.y - a.prev))[0];
-  if (page && page.y - page.prev >= 5) {
-    out.push(t('Page with the biggest gain: {page} (+{n} visitors).', { page: page.x, n: formatNumber(page.y - page.prev) }));
-  }
-
-  if (d.conversions && (d.conversions.converted > 0 || d.conversions.prevConverted > 0)) {
-    const k = d.conversions;
-    const rate = k.visitors ? (k.converted / k.visitors) * 100 : 0;
-    out.push(
-      t('{n} visitors reached a goal ({rate} of all visitors); in the comparison period it was {prev}.', {
-        n: formatNumber(k.converted),
-        rate: pct(Math.round(rate * 10) / 10),
-        prev: formatNumber(k.prevConverted),
-      }),
-    );
-  }
-  if (d.search && d.search.hasData && (d.search.current.impressions > 0 || d.search.previous.impressions > 0)) {
-    const s = d.search;
-    if (s.current.impressions > 0) {
-      out.push(
-        t('{n} clicks from Google search (before: {prev}), average position {pos}.', {
-          n: formatNumber(s.current.clicks),
-          prev: formatNumber(s.previous.clicks),
-          pos: s.current.position.toLocaleString(locale(), { maximumFractionDigits: 1 }),
-        }),
-      );
-    }
-    if (s.completedActions > 0) {
-      out.push(t('{n} SEO improvement(s) implemented in this period.', { n: formatNumber(s.completedActions) }));
-    }
-  }
-  if (d.uptime?.current.availability != null) {
-    const u = d.uptime.current;
-    out.push(
-      u.incidents === 0
-        ? t('The website was available {p} of the time, without outages.', { p: pct(Math.floor(u.availability! * 100) / 100) })
-        : t('The website was available {p} of the time; {n} outage(s), {d} in total.', {
-            p: pct(Math.floor(u.availability! * 100) / 100),
-            n: u.incidents,
-            d: fmtDuration(u.downtimeMs),
-          }),
-    );
-    if (u.maintenance > 0) {
-      out.push(t('{n} planned maintenance / update window(s) completed.', { n: formatNumber(u.maintenance) }));
-    }
-  }
-  return out;
-}
-
-// ---------------------------------------------------------------------------
-// Building blocks
-// ---------------------------------------------------------------------------
-
-function Kpi({
-  label,
-  cur,
-  prev,
-  format,
-  reverse,
-  mode = 'percent',
-}: {
-  label: string;
-  cur: number | null;
-  prev: number | null;
-  format: (n: number) => string;
-  reverse?: boolean;
-  mode?: DiffMode;
-}) {
+function RangeFields({ legend, range, onChange }: { legend: string; range: Range; onChange: (r: Range) => void }) {
   return (
-    <div className="report-kpi">
-      <div className="report-kpi-label">{label}</div>
-      <div className="report-kpi-value">{cur === null ? '–' : format(cur)}</div>
-      <div className="report-kpi-prev">
-        {cur !== null && prev !== null ? (
-          <>
-            <Delta cur={cur} prev={prev} reverse={reverse} mode={mode} />{' '}
-            <span className="muted">{t('before: {v}', { v: format(prev) })}</span>
-          </>
-        ) : (
-          <span className="muted">–</span>
-        )}
-      </div>
-    </div>
+    <fieldset className="report-range">
+      <legend>{legend}</legend>
+      <input type="date" value={range[0]} onChange={e => e.target.value && onChange([e.target.value, range[1]])} />
+      <span>–</span>
+      <input type="date" value={range[1]} onChange={e => e.target.value && onChange([range[0], e.target.value])} />
+    </fieldset>
   );
 }
 
-function Section({ title, children, note }: { title: string; children: ReactNode; note?: ReactNode }) {
-  return (
-    <section className="report-section">
-      <h2 className="panel-title">{title}</h2>
-      {note && <p className="hint report-note">{note}</p>}
-      {children}
-    </section>
-  );
-}
+// ---------------------------------------------------------------------------
+// Settings of the website's report
+// ---------------------------------------------------------------------------
 
-function CompareTable({ type, rows, label, metric }: { type: string; rows: ListRow[]; label: string; metric: string }) {
-  if (!rows.length) return <Empty>{t('No data')}</Empty>;
+function ReportSettings({ config, onSave, onClose }: { config: ReportConfig; onSave: (c: ReportConfig) => Promise<void>; onClose: () => void }) {
+  const [logo, setLogo] = useState(config.logo);
+  const [accent, setAccent] = useState(config.accent);
+  const [exclude, setExclude] = useState(config.exclude.join('\n'));
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const run = async (work: () => Promise<void>, message?: string) => {
+    setBusy(true);
+    setError('');
+    try {
+      await work();
+    } catch (err) {
+      setError(t(message ?? (err as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const takeLogo = (file: Blob) =>
+    run(async () => {
+      const next = await prepareLogo(file);
+      setLogo(next.logo);
+      setAccent(next.accent);
+    }, 'This image could not be used. Please pick a PNG, JPG, WebP or SVG that is not completely white.');
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    run(async () => {
+      await onSave({ ...config, logo, accent, exclude: exclude.split(/[\s,;]+/).filter(Boolean) });
+      onClose();
+    });
+  };
+
   return (
-    <table className="table report-table">
-      <thead>
-        <tr>
-          <th>{label}</th>
-          <th className="num">{metric}</th>
-          <th className="num">{t('Before')}</th>
-          <th className="num">{t('Change')}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map(r => (
-          <tr key={r.x}>
-            <td className="report-label">
-              <MetricLabel type={type} value={r.x} />
-            </td>
-            <td className="num">{formatNumber(r.y)}</td>
-            <td className="num muted">{formatNumber(r.prev)}</td>
-            <td className="num">
-              <Delta cur={r.y} prev={r.prev} />
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <Modal onClose={onClose}>
+      <h2>{t('Report settings')}</h2>
+      <form className="form" onSubmit={save}>
+        <div className="form-field">
+          <span>{t('Client logo')}</span>
+          <div className="logo-picker">
+            <div className="logo-preview report-logo-preview">{logo ? <img src={logo} alt="" /> : <span className="small">{t('No logo')}</span>}</div>
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+              aria-label={t('Client logo')}
+              onChange={e => e.target.files?.[0] && takeLogo(e.target.files[0])}
+            />
+            {logo && (
+              <button
+                type="button"
+                className="button small"
+                onClick={() => {
+                  setLogo('');
+                  setAccent('');
+                }}
+              >
+                {t('Remove')}
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="form-field">
+          <span>{t('Accent colour')}</span>
+          <div className="report-accent">
+            <input type="color" aria-label={t('Accent colour')} value={accent || '#33373b'} onChange={e => setAccent(e.target.value)} />
+            <button
+              type="button"
+              className="button small"
+              disabled={busy}
+              onClick={() => (logo ? run(async () => takeLogo(await (await fetch(logo)).blob())) : setAccent(''))}
+            >
+              {t(logo ? 'Take from logo' : 'Default')}
+            </button>
+          </div>
+          <small className="muted">{t('Calculated from the logo when you upload it, and darkened until it is readable on white.')}</small>
+        </div>
+        <label>
+          {t('Leave out visitors from these websites')}
+          <textarea rows={3} value={exclude} onChange={e => setExclude(e.target.value)} placeholder="example.com" />
+          <small className="muted">
+            {t('For example your own website, if it links to this one. One domain per line, subdomains included. Google figures are not affected.')}
+          </small>
+        </label>
+        {error && <div className="error-message">{error}</div>}
+        <div className="report-settings-actions">
+          <button type="button" className="button" onClick={onClose}>
+            {t('Cancel')}
+          </button>
+          <button type="submit" className="button primary" disabled={busy}>
+            {t('Save')}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -312,117 +223,119 @@ function CompareTable({ type, rows, label, metric }: { type: string; rows: ListR
 // Page
 // ---------------------------------------------------------------------------
 
-/** Per-website report comparing two periods; printable as PDF. */
+/** Remounts per website, so nothing chosen for one client carries over to the next. */
 export function Report() {
-  const { websiteId = '', shareId } = useParams();
+  const { websiteId = '' } = useParams();
+  return <ReportPage key={websiteId} websiteId={websiteId} />;
+}
+
+function ReportPage({ websiteId }: { websiteId: string }) {
+  const { shareId } = useParams();
   const { filters, botsParam } = useDashboard(websiteId);
   const [params, setParams] = useSearchParams();
-  const preset = params.get('period') || 'lastMonth';
-  const periods: Periods =
-    presetPeriods(preset) ??
-    (validDay(params.get('from')) && validDay(params.get('to')) && validDay(params.get('cfrom')) && validDay(params.get('cto'))
-      ? { from: params.get('from')!, to: params.get('to')!, cfrom: params.get('cfrom')!, cto: params.get('cto')! }
-      : presetPeriods('lastMonth')!);
-  const valid = periods.from <= periods.to && periods.cfrom <= periods.cto;
+  const admin = canEdit();
+
+  const preset = PRESETS.some(p => p.value === params.get('period')) ? params.get('period')! : 'lastMonth';
+  const { data: span, error: spanError } = useApi<{ startDate: string | null }>(preset === 'all' ? `/websites/${websiteId}/daterange` : null);
+  const firstDay = span ? day(span.startDate ? new Date(span.startDate) : new Date()) : null;
+  const range: Range | null =
+    preset === 'custom'
+      ? (validRange(params.get('from'), params.get('to')) ?? presetRange('lastMonth', null))
+      : presetRange(preset, firstDay);
+
+  const mode = COMPARE.some(c => c.value === params.get('compare')) ? params.get('compare')! : 'none';
+  const compare: Range | null =
+    range && (mode === 'custom' ? (validRange(params.get('cfrom'), params.get('cto')) ?? compareRange('previous', range)) : compareRange(mode, range));
+  const valid = !!range && range[0] <= range[1] && (!compare || compare[0] <= compare[1]);
 
   const update = (next: Record<string, string>) => {
     const p = new URLSearchParams(params);
     for (const [k, v] of Object.entries(next)) p.set(k, v);
-    if (p.get('period') !== 'custom') ['from', 'to', 'cfrom', 'cto'].forEach(k => p.delete(k));
+    if (p.get('period') !== 'custom') ['from', 'to'].forEach(k => p.delete(k));
+    if (p.get('compare') !== 'custom') ['cfrom', 'cto'].forEach(k => p.delete(k));
     setParams(p, { replace: true });
   };
-  const setDay = (key: keyof Periods, value: string) => update({ ...periods, [key]: value, period: 'custom' });
 
-  const reportQuery = useMemo(() => {
-    const q: Record<string, string | number> = {
-      startAt: startMs(periods.from),
-      endAt: endMs(periods.to),
-      compareStartAt: startMs(periods.cfrom),
-      compareEndAt: endMs(periods.cto),
-      timezone: TIMEZONE,
-    };
+  const [from, to] = range ?? ['', ''];
+  const [cfrom, cto] = compare ?? ['', ''];
+  const query = useMemo(() => {
+    const q: Record<string, string | number> = { timezone: TIMEZONE };
+    if (from && to) Object.assign(q, { startAt: startMs(from), endAt: endMs(to) });
+    if (cfrom && cto) Object.assign(q, { compareStartAt: startMs(cfrom), compareEndAt: endMs(cto) });
     for (const f of filters) q[f.name] = f.operator === 'eq' ? f.value : `${f.operator}.${f.value}`;
     if (botsParam) q.bots = botsParam;
     return q;
-  }, [periods.from, periods.to, periods.cfrom, periods.cto, filters, botsParam]);
+  }, [from, to, cfrom, cto, filters, botsParam]);
 
-  const { data, loading, error } = useApi<ReportData>(
-    websiteId && valid ? `/websites/${websiteId}/report` : null,
-    reportQuery,
-  );
+  const { data, loading, error, reload } = useApi<ReportData>(valid ? `/websites/${websiteId}/report` : null, query);
+  const { data: loaded, error: configError } = useApi<ReportConfig>(`/websites/${websiteId}/report/config`);
+  const [changed, setChanged] = useState<ReportConfig | null>(null);
+  const config = changed ?? loaded;
+  const modules = config?.modules ?? DEFAULT_MODULES;
+  const [settings, setSettings] = useState(false);
+  const [saveError, setSaveError] = useState<Error | null>(null);
+
   const brand = useBranding();
-  const hideBrand = Boolean(shareId && brand?.hideOnShared);
-  const shown = data && data.website.id === websiteId ? data : undefined;
+  const creator =
+    !brand || (shareId && brand.hideOnShared) ? null : { name: brand.name || (brand.logo ? null : 'rustytracking'), logo: brand.logo };
 
-  const fileName = shown ? `${t('Report')} ${shown.website.name} ${periods.from} – ${periods.to}` : t('Report');
-  const printState = useRef<{ active: boolean; theme: string | null; title: string }>({
-    active: false,
-    theme: null,
-    title: '',
-  });
+  const save = async (next: ReportConfig) => {
+    const saved = await post<ReportConfig>(`/websites/${websiteId}/report/config`, {
+      logo: next.logo,
+      accent: next.accent,
+      modules: next.modules ?? DEFAULT_MODULES,
+      exclude: next.exclude.join(','),
+    });
+    setChanged(saved);
+    if (saved.exclude.join() !== config?.exclude.join()) reload();
+  };
+  const toggle = (m: ReportModule) => {
+    if (!config) return;
+    const next = { ...config, modules: REPORT_MODULES.filter(x => (x === m ? !modules.includes(m) : modules.includes(x))) };
+    setChanged(next);
+    setSaveError(null);
+    // Others can choose for their own print; only admins change the website's default.
+    if (admin) {
+      post(`/websites/${websiteId}/report/config`, { ...next, exclude: next.exclude.join(',') }).catch(setSaveError);
+    }
+  };
 
+  const ready = data && config && brand && range && valid && !error;
+  // A website that was not measured yet back then has nothing to compare with.
+  const comparable = !!data && data.compareStats.visitors > 0;
+  const fileName = ready ? `${t('Website report')} ${data.website.name} ${periodLabel(...range)}` : '';
+
+  // The browser suggests the page title as the name of the PDF.
   useEffect(() => {
-    const enterPrint = () => {
-      if (printState.current.active) return;
-      const root = document.documentElement;
-      printState.current = {
-        active: true,
-        theme: root.getAttribute('data-theme'),
-        title: document.title,
-      };
+    if (!fileName) return;
+    let title: string | null = null;
+    const before = () => {
+      title ??= document.title;
       document.title = fileName;
-      root.setAttribute('data-theme', 'light');
-      window.dispatchEvent(new Event('rt-theme'));
     };
-    const exitPrint = () => {
-      if (!printState.current.active) return;
-      const { theme, title } = printState.current;
-      printState.current.active = false;
-      document.title = title;
-      const root = document.documentElement;
-      if (theme === null) root.removeAttribute('data-theme');
-      else root.setAttribute('data-theme', theme);
-      window.dispatchEvent(new Event('rt-theme'));
+    const after = () => {
+      if (title !== null) document.title = title;
+      title = null;
     };
-    window.addEventListener('beforeprint', enterPrint);
-    window.addEventListener('afterprint', exitPrint);
+    window.addEventListener('beforeprint', before);
+    window.addEventListener('afterprint', after);
     return () => {
-      window.removeEventListener('beforeprint', enterPrint);
-      window.removeEventListener('afterprint', exitPrint);
-      exitPrint();
+      window.removeEventListener('beforeprint', before);
+      window.removeEventListener('afterprint', after);
+      after();
     };
   }, [fileName]);
 
-  const printPdf = () => {
-    // Switch to light theme a frame ahead so the Chart.js canvas repaints before snapshot,
-    // and keep it until `afterprint` fires when the print preview closes.
-    const root = document.documentElement;
-    if (!printState.current.active) {
-      printState.current = {
-        active: true,
-        theme: root.getAttribute('data-theme'),
-        title: document.title,
-      };
-      document.title = fileName;
-      root.setAttribute('data-theme', 'light');
-      window.dispatchEvent(new Event('rt-theme'));
-    }
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        window.print();
-      });
-    });
-  };
-
-  const curDays = shown?.daily.length ?? 0;
-  const prevDays = shown?.compareDaily.length ?? 0;
-
   return (
     <div className="page report-page">
+      <style>{'@page { size: A4; margin: 0 }'}</style>
       <div className="report-controls no-print">
         <label>
-          {t('Periods')}
-          <select value={preset} onChange={e => update({ period: e.target.value, ...(e.target.value === 'custom' ? periods : {}) })}>
+          {t('Period')}
+          <select
+            value={preset}
+            onChange={e => update({ period: e.target.value, ...(e.target.value === 'custom' && range ? { from: range[0], to: range[1] } : {}) })}
+          >
             {PRESETS.map(p => (
               <option key={p.value} value={p.value}>
                 {t(p.label)}
@@ -430,266 +343,70 @@ export function Report() {
             ))}
           </select>
         </label>
-        <fieldset className="report-range">
-          <legend>{t('Period')}</legend>
-          <input type="date" value={periods.from} onChange={e => setDay('from', e.target.value)} />
-          <span>–</span>
-          <input type="date" value={periods.to} onChange={e => setDay('to', e.target.value)} />
-        </fieldset>
-        <fieldset className="report-range">
-          <legend>{t('Compared with')}</legend>
-          <input type="date" value={periods.cfrom} onChange={e => setDay('cfrom', e.target.value)} />
-          <span>–</span>
-          <input type="date" value={periods.cto} onChange={e => setDay('cto', e.target.value)} />
-        </fieldset>
-        <button className="button primary" onClick={printPdf} disabled={!shown}>
-          {t('Download PDF')}
-        </button>
+        {preset === 'custom' && range && (
+          <RangeFields legend={t('From – to')} range={range} onChange={r => update({ period: 'custom', from: r[0], to: r[1] })} />
+        )}
+        <label>
+          {t('Compared with')}
+          <select
+            value={mode}
+            onChange={e => {
+              const start = range && (compare ?? compareRange('previous', range));
+              update({ compare: e.target.value, ...(e.target.value === 'custom' && start ? { cfrom: start[0], cto: start[1] } : {}) });
+            }}
+          >
+            {COMPARE.map(c => (
+              <option key={c.value} value={c.value}>
+                {t(c.label)}
+              </option>
+            ))}
+          </select>
+        </label>
+        {mode === 'custom' && compare && (
+          <RangeFields legend={t('From – to')} range={compare} onChange={r => update({ compare: 'custom', cfrom: r[0], cto: r[1] })} />
+        )}
+        <div className="report-actions">
+          {admin && (
+            <button className="button" onClick={() => setSettings(true)} disabled={!config}>
+              {t('Report settings')}
+            </button>
+          )}
+          <button className="button primary" onClick={() => window.print()} disabled={!ready || loading}>
+            {t('Download PDF')}
+          </button>
+        </div>
       </div>
-      {!valid && <div className="error-message no-print">{t('A period must not end before it starts.')}</div>}
-      <ErrorMessage error={error} />
-      {loading && !shown && <Loading />}
-
-      {shown && (
-        <article className={`report-doc${loading ? ' loading' : ''}`}>
-          <header className="report-head">
-            <div className="report-brand">
-              {hideBrand ? <Favicon websiteId={shown.website.id} name={shown.website.name} /> : <Brand size={30} />}
-            </div>
-            <div>
-              <h1 className="report-title">{t('Report for {name}', { name: shown.website.name })}</h1>
-              <div className="report-sub">
-                {shown.website.domain && <span>{shown.website.domain} · </span>}
-                <b>{fmtPeriod(periods.from, periods.to)}</b> {t('compared with')} {fmtPeriod(periods.cfrom, periods.cto)}
-              </div>
-              {curDays > 0 && prevDays > 0 && curDays !== prevDays && (
-                <div className="report-sub-days muted">
-                  {t('{days} days (Ø {avg}/day) vs. {prevDays} days (Ø {prevAvg}/day)', {
-                    days: curDays,
-                    avg: formatNumber(Math.round(shown.stats.visitors / curDays)),
-                    prevDays,
-                    prevAvg: formatNumber(Math.round(shown.compareStats.visitors / prevDays)),
-                  })}
-                </div>
-              )}
-            </div>
-          </header>
-
-          <Section title={t('At a glance')}>
-            <ul className="report-highlights">
-              {highlights(shown).map((h, i) => (
-                <li key={i}>{h}</li>
-              ))}
-            </ul>
-          </Section>
-
-          <Section title={t('Visitors')}>
-            <div className="report-kpis">
-              <Kpi label={t('Visitors')} cur={shown.stats.visitors} prev={shown.compareStats.visitors} format={formatNumber} />
-              <Kpi label={t('Visits')} cur={shown.stats.visits} prev={shown.compareStats.visits} format={formatNumber} />
-              <Kpi label={t('Views')} cur={shown.stats.pageviews} prev={shown.compareStats.pageviews} format={formatNumber} />
-              <Kpi
-                label={t('Bounce rate')}
-                cur={bounceRate(shown.stats)}
-                prev={bounceRate(shown.compareStats)}
-                format={n => `${Math.round(n)}%`}
-                reverse
-                mode="points"
-              />
-              <Kpi label={t('Visit duration')} cur={visitTime(shown.stats)} prev={visitTime(shown.compareStats)} format={formatShortTime} />
-            </div>
-            <ComparisonChart
-              current={shown.daily}
-              previous={shown.compareDaily}
-              currentLabel={fmtPeriod(periods.from, periods.to)}
-              previousLabel={fmtPeriod(periods.cfrom, periods.cto)}
-            />
-          </Section>
-
-          <div className="report-grid">
-            <Section title={t('Sources')}>
-              <CompareTable type="channel" rows={shown.lists.channel} label={t('Channel')} metric={t('Visitors')} />
-            </Section>
-            <Section title={t('Referrers')}>
-              <CompareTable type="referrer" rows={shown.lists.referrer} label={t('Website')} metric={t('Visitors')} />
-            </Section>
-            <Section title={t('Pages')}>
-              <CompareTable type="path" rows={shown.lists.path} label={t('Page')} metric={t('Visitors')} />
-            </Section>
-            <Section title={t('Entry pages')}>
-              <CompareTable type="entry" rows={shown.lists.entry} label={t('Page')} metric={t('Visits')} />
-            </Section>
-            <Section title={t('Countries')}>
-              <CompareTable type="country" rows={shown.lists.country} label={t('Country')} metric={t('Visitors')} />
-            </Section>
-            <Section title={t('Devices')}>
-              <CompareTable type="device" rows={shown.lists.device} label={t('Device')} metric={t('Visitors')} />
-            </Section>
-          </div>
-
-          {shown.conversions && (
-            <Section title={t('Conversions')}>
-              <div className="report-kpis">
-                <Kpi label={t('Converted visitors')} cur={shown.conversions.converted} prev={shown.conversions.prevConverted} format={formatNumber} />
-                <Kpi
-                  label={t('Conversion rate')}
-                  cur={shown.conversions.visitors ? (shown.conversions.converted / shown.conversions.visitors) * 100 : null}
-                  prev={shown.conversions.prevVisitors ? (shown.conversions.prevConverted / shown.conversions.prevVisitors) * 100 : null}
-                  format={n => pct(Math.round(n * 10) / 10)}
-                  mode="points"
-                />
-              </div>
-              <div className="report-grid">
-                <CompareTable
-                  type="goal"
-                  rows={shown.conversions.goals.map(g => ({ x: g.name, y: g.converted, prev: g.prev }))}
-                  label={t('Goal')}
-                  metric={t('Visitors')}
-                />
-                {shown.conversions.channels.length > 0 && (
-                  <table className="table report-table">
-                    <thead>
-                      <tr>
-                        <th>{t('Channel')}</th>
-                        <th className="num">{t('Converted')}</th>
-                        <th className="num">{t('Rate')}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {shown.conversions.channels.map(c => (
-                        <tr key={c.x ?? ''}>
-                          <td>{channelLabel(c.x)}</td>
-                          <td className="num">{formatNumber(c.converted)}</td>
-                          <td className="num">{pct(Math.round((c.converted / Math.max(1, c.visitors)) * 1000) / 10)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            </Section>
-          )}
-
-          {shown.lists.event.length > 0 && (
-            <Section title={t('Events')}>
-              <CompareTable type="event" rows={shown.lists.event} label={t('Event')} metric={t('Count')} />
-            </Section>
-          )}
-
-          {shown.search && (
-            <Section
-              title={t('Google search')}
-              note={
-                !shown.search.hasData
-                  ? shown.search.dataUntil
-                    ? t('Google reports with a delay of 2–3 days; no data for this period yet (available up to {d}).', {
-                        d: fmtDay(shown.search.dataUntil),
-                      })
-                    : t('Google Search Console has not finished its first sync yet.')
-                  : shown.search.effectiveEnd && shown.search.compareEffectiveEnd
-                    ? t('Google reports with a delay of 2–3 days; both periods are compared up to {d} / {cd} for an equal span.', {
-                        d: fmtDay(shown.search.effectiveEnd),
-                        cd: fmtDay(shown.search.compareEffectiveEnd),
-                      })
-                    : undefined
-              }
-            >
-              {shown.search.hasData && (
-                <>
-                  <div className="report-kpis">
-                    <Kpi label={t('Clicks')} cur={shown.search.current.clicks} prev={shown.search.previous.clicks} format={formatNumber} />
-                    <Kpi label={t('Impressions')} cur={shown.search.current.impressions} prev={shown.search.previous.impressions} format={formatNumber} />
-                    <Kpi
-                      label={t('Click rate')}
-                      cur={shown.search.current.impressions ? shown.search.current.ctr * 100 : null}
-                      prev={shown.search.previous.impressions ? shown.search.previous.ctr * 100 : null}
-                      format={n => pct(Math.round(n * 10) / 10)}
-                      mode="points"
-                    />
-                    <Kpi
-                      label={t('Average position')}
-                      cur={shown.search.current.impressions ? shown.search.current.position : null}
-                      prev={shown.search.previous.impressions ? shown.search.previous.position : null}
-                      format={n => n.toLocaleString(locale(), { maximumFractionDigits: 1 })}
-                      reverse
-                      mode="plain"
-                    />
-                  </div>
-                  {shown.search.queries.length > 0 && (
-                    <table className="table report-table">
-                      <thead>
-                        <tr>
-                          <th>{t('Search term')}</th>
-                          <th className="num">{t('Clicks')}</th>
-                          <th className="num">{t('Before')}</th>
-                          <th className="num">{t('Position')}</th>
-                          <th className="num">{t('Before')}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {shown.search.queries.map(q => (
-                          <tr key={q.query}>
-                            <td className="report-label">{q.query}</td>
-                            <td className="num">{formatNumber(q.clicks)}</td>
-                            <td className="num muted">{q.prevClicks == null ? '–' : formatNumber(q.prevClicks)}</td>
-                            <td className="num">{q.position.toLocaleString(locale())}</td>
-                            <td className="num muted">{q.prevPosition == null ? '–' : q.prevPosition.toLocaleString(locale())}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </>
-              )}
-            </Section>
-          )}
-
-          {shown.uptime && shown.uptime.current.monitored && (
-            <Section title={t('Availability')}>
-              <div className="report-kpis">
-                <Kpi
-                  label={t('Availability')}
-                  cur={shown.uptime.current.availability}
-                  prev={shown.uptime.previous.monitored ? shown.uptime.previous.availability : null}
-                  format={n => pct(Math.floor(n * 100) / 100)}
-                  mode="points"
-                />
-                <Kpi
-                  label={t('Outages')}
-                  cur={shown.uptime.current.incidents}
-                  prev={shown.uptime.previous.monitored ? shown.uptime.previous.incidents : null}
-                  format={formatNumber}
-                  reverse
-                />
-                <Kpi
-                  label={t('Downtime')}
-                  cur={shown.uptime.current.downtimeMs}
-                  prev={shown.uptime.previous.monitored ? shown.uptime.previous.downtimeMs : null}
-                  format={n => (n > 0 ? fmtDuration(n) : '0')}
-                  reverse
-                />
-                {(shown.uptime.current.maintenance > 0 || shown.uptime.previous.maintenance > 0) && (
-                  <Kpi
-                    label={t('Planned maintenance')}
-                    cur={shown.uptime.current.maintenance}
-                    prev={shown.uptime.previous.monitored ? shown.uptime.previous.maintenance : null}
-                    format={formatNumber}
-                  />
-                )}
-              </div>
-            </Section>
-          )}
-
-          <footer className="report-foot muted">
-            {hideBrand
-              ? t('Created on {date}.', { date: fmtDay(day(new Date())) })
-              : t('Created on {date} with {app}.', {
-                  date: fmtDay(day(new Date())),
-                  app: brand?.name || 'rustytracking',
-                })}
-          </footer>
-        </article>
+      {ready && (
+        <div className="report-sections no-print" role="group" aria-label={t('Contents')}>
+          {REPORT_MODULES.map(m => {
+            const filled = moduleHasData(data, m);
+            return (
+              <label key={m} className={filled ? '' : 'off'} title={filled ? undefined : t('No data in this period')}>
+                <input type="checkbox" checked={filled && modules.includes(m)} disabled={!filled} onChange={() => toggle(m)} />
+                {t(MODULE_LABELS[m])}
+              </label>
+            );
+          })}
+        </div>
       )}
+      {range && !valid && <div className="error-message no-print">{t('A period must not end before it starts.')}</div>}
+      <ErrorMessage error={error ?? configError ?? spanError ?? saveError} />
+      {!ready && !error && !configError && !spanError && (valid || !range) && <Loading />}
+
+      {ready && compare && !comparable && !loading && (
+        <p className="muted no-print">{t('There are no visitors in the comparison period, so the report is shown without a comparison.')}</p>
+      )}
+      {ready && data.stats.visitors === 0 && (
+        <div className="no-print">
+          <Empty>{t('There were no visitors in this period.')}</Empty>
+        </div>
+      )}
+      {ready && (
+        <div className={loading ? 'report-loading' : undefined}>
+          <ReportDocument data={data} config={config} modules={modules} period={range} compare={comparable ? compare : null} creator={creator} />
+        </div>
+      )}
+      {settings && config && <ReportSettings config={config} onSave={save} onClose={() => setSettings(false)} />}
     </div>
   );
 }

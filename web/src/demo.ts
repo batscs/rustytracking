@@ -812,19 +812,34 @@ export function handleDemoApi(path: string, params?: Params): any {
     };
   }
 
+  if (path === '/websites/demo/report/config') {
+    return { logo: '', accent: '', modules: null, exclude: [] };
+  }
+
   if (path === '/websites/demo/report') {
-    const startDate = String(params?.startDate || isoDate(new Date(now - 30 * 86_400_000)));
-    const endDate = String(params?.endDate || isoDate(new Date(now - 86_400_000)));
-    const cStart = String(params?.compareStartDate || isoDate(new Date(now - 61 * 86_400_000)));
-    const cEnd = String(params?.compareEndDate || isoDate(new Date(now - 31 * 86_400_000)));
-    const curDays = daysBetween(new Date(`${startDate}T12:00:00Z`).getTime(), new Date(`${endDate}T12:00:00Z`).getTime());
-    const prevDays = daysBetween(new Date(`${cStart}T12:00:00Z`).getTime(), new Date(`${cEnd}T12:00:00Z`).getTime());
+    const start = Number(params?.startAt) || now - 30 * 86_400_000;
+    const end = Number(params?.endAt) || now;
+    const days = Math.round((end - start) / 86_400_000);
+    const step = days <= 45 ? 1 : days <= 200 ? 7 : 30;
+    const localDay = (ms: number) => new Date(ms).toLocaleDateString('sv-SE');
+    const bars = Array.from({ length: Math.ceil(days / step) }, (_, i) => ({
+      from: localDay(start + i * step * 86_400_000 + 43_200_000),
+      to: localDay(Math.min(end, start + (i + 1) * step * 86_400_000 - 43_200_000)),
+      visitors: wave(i, 375 * step, 95 * step),
+    }));
     return {
       website: { id: 'demo', name: 'Muster GmbH', domain: 'muster-gmbh.de' },
       stats: { pageviews: 26420, visitors: 11240, visits: 13480, bounces: 4410, totaltime: 2102880 },
       compareStats: { pageviews: 22890, visitors: 9680, visits: 11720, bounces: 4210, totaltime: 1758000 },
-      daily: curDays.map((date, i) => ({ date, visitors: wave(i, 375, 95), views: wave(i, 880, 220) })),
-      compareDaily: prevDays.map((date, i) => ({ date, visitors: wave(i + 2, 320, 82), views: wave(i + 2, 760, 190) })),
+      buckets: { unit: step === 1 ? 'day' : step === 7 ? 'week' : 'month', rows: bars },
+      sources: [
+        { channel: 'organicSearch', x: 'google.com', y: 4820, prev: 4020 },
+        { channel: 'organicSearch', x: 'bing.com', y: 1000, prev: 820 },
+        { channel: 'organicSocial', x: 'linkedin.com', y: 790, prev: 710 },
+        { channel: 'llm', x: 'chatgpt.com', y: 360, prev: 210 },
+        { channel: 'llm', x: 'perplexity.ai', y: 130, prev: 70 },
+        { channel: 'organicSocial', x: 'xing.com', y: 100, prev: 100 },
+      ],
       lists: {
         path: [
           { x: '/', y: 7420, prev: 6510 },
@@ -843,7 +858,7 @@ export function handleDemoApi(path: string, params?: Params): any {
           { x: 'direct', y: 2980, prev: 2740 },
           { x: 'organicSocial', y: 890, prev: 810 },
           { x: 'email', y: 760, prev: 620 },
-          { x: 'ai', y: 490, prev: 280 },
+          { x: 'llm', y: 490, prev: 280 },
         ],
         referrer: [
           { x: 'google.com', y: 4820, prev: 4020 },
@@ -881,7 +896,7 @@ export function handleDemoApi(path: string, params?: Params): any {
           { x: 'organicSearch', visitors: 5820, converted: 640 },
           { x: 'email', visitors: 760, converted: 114 },
           { x: 'direct', visitors: 2980, converted: 268 },
-          { x: 'ai', visitors: 490, converted: 54 },
+          { x: 'llm', visitors: 490, converted: 54 },
         ],
       },
       search: {
@@ -889,9 +904,9 @@ export function handleDemoApi(path: string, params?: Params): any {
         current: { clicks: 1380, impressions: 36400, ctr: 0.0379, position: 7.2 },
         previous: { clicks: 1140, impressions: 31900, ctr: 0.0357, position: 8.1 },
         queries: [
-          { query: 'muster gmbh', clicks: 410, impressions: 1620, position: 1.2, prevClicks: 380, prevPosition: 1.3 },
-          { query: 'it beratung mittelstand', clicks: 265, impressions: 4850, position: 3.4, prevClicks: 175, prevPosition: 5.2 },
-          { query: 'prozessautomatisierung agentur', clicks: 210, impressions: 5400, position: 4.8, prevClicks: 155, prevPosition: 6.1 },
+          { query: 'muster gmbh', clicks: 410, impressions: 1620, position: 1.2, prevClicks: 380, prevImpressions: 1510, prevPosition: 1.3, page: '/', brand: true },
+          { query: 'it beratung mittelstand', clicks: 265, impressions: 4850, position: 3.4, prevClicks: 175, prevImpressions: 4100, prevPosition: 5.2, page: '/leistungen', brand: false },
+          { query: 'prozessautomatisierung agentur', clicks: 210, impressions: 5400, position: 4.8, prevClicks: 155, prevImpressions: 4720, prevPosition: 6.1, page: '/projekte', brand: false },
         ],
         completedActions: 1,
         dataUntil: isoDate(new Date(now - 2 * 86_400_000)),

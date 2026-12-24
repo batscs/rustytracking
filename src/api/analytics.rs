@@ -143,7 +143,7 @@ pub fn metrics_query(conn: &rusqlite::Connection, website: i64, kind: &str, f: &
         let from = f.from_where(website, true, VIEWS, &mut params);
         let sql = format!(
             "SELECT {col} AS x, count(DISTINCT e.session_id) AS y{} {from} AND {col} != ''
-             GROUP BY x{} ORDER BY y DESC{page}",
+             GROUP BY x{} ORDER BY y DESC, x{page}",
             if with_country { ", s.country" } else { "" },
             if with_country { ", s.country" } else { "" },
         );
@@ -152,7 +152,7 @@ pub fn metrics_query(conn: &rusqlite::Connection, website: i64, kind: &str, f: &
 
     if kind == "event" {
         let from = f.from_where(website, false, " AND e.event_type = 2", &mut params);
-        let sql = format!("SELECT e.event_name AS x, count(*) AS y {from} AND e.event_name != '' GROUP BY x ORDER BY y DESC{page}");
+        let sql = format!("SELECT e.event_name AS x, count(*) AS y {from} AND e.event_name != '' GROUP BY x ORDER BY y DESC, x{page}");
         return Ok(metric_rows(conn, &sql, &params, false)?);
     }
 
@@ -163,7 +163,7 @@ pub fn metrics_query(conn: &rusqlite::Connection, website: i64, kind: &str, f: &
             "SELECT x, count(DISTINCT session_id) AS y FROM (
                SELECT e.session_id, e.visit_id, {agg}(e.created_at), e.url_path AS x {from}
                GROUP BY e.session_id, e.visit_id
-             ) WHERE x != '' GROUP BY x ORDER BY y DESC{page}"
+             ) WHERE x != '' GROUP BY x ORDER BY y DESC, x{page}"
         );
         return Ok(metric_rows(conn, &sql, &params, false)?);
     }
@@ -176,7 +176,7 @@ pub fn metrics_query(conn: &rusqlite::Connection, website: i64, kind: &str, f: &
         },
     };
     let from = f.from_where(website, false, VIEWS, &mut params);
-    let sql = format!("SELECT {col} AS x, count(DISTINCT e.session_id) AS y {from} AND {col} != '' GROUP BY x ORDER BY y DESC{page}");
+    let sql = format!("SELECT {col} AS x, count(DISTINCT e.session_id) AS y {from} AND {col} != '' GROUP BY x ORDER BY y DESC, x{page}");
     Ok(metric_rows(conn, &sql, &params, false)?)
 }
 
@@ -257,10 +257,15 @@ pub fn classify_channel(referrer: &str, query: &str, medium: &str, source: &str,
     }
 }
 
-fn channel_metrics(conn: &rusqlite::Connection, website: i64, f: &Filters) -> rusqlite::Result<Vec<Value>> {
+/// Calls `each(session, channel, referrer)` once per visit; the visit's first event decides.
+fn visit_channels(
+    conn: &rusqlite::Connection,
+    website: i64,
+    f: &Filters,
+    mut each: impl FnMut(i64, &'static str, &str),
+) -> rusqlite::Result<()> {
     let mut params = Vec::new();
     let from = f.from_where(website, false, VIEWS, &mut params);
-    // One row per visit: the visit's first event decides its channel.
     let sql = format!(
         "SELECT e.session_id, min(e.created_at), coalesce(e.referrer_domain, ''), coalesce(e.url_query, ''),
                 coalesce(e.utm_medium, ''), coalesce(e.utm_source, ''), coalesce(e.hostname, '')
@@ -268,7 +273,6 @@ fn channel_metrics(conn: &rusqlite::Connection, website: i64, f: &Filters) -> ru
     );
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query(params_from_iter(params.iter()))?;
-    let mut sets: HashMap<&'static str, HashSet<i64>> = HashMap::new();
     while let Some(r) = rows.next()? {
         let sid: i64 = r.get(0)?;
         let referrer: String = r.get(2)?;
@@ -277,11 +281,50 @@ fn channel_metrics(conn: &rusqlite::Connection, website: i64, f: &Filters) -> ru
         let source: String = r.get(5)?;
         let hostname: String = r.get(6)?;
         let ch = classify_channel(&referrer, &query, &medium, &source, &hostname);
-        let ch = if ch.is_empty() { "direct" } else { ch };
-        sets.entry(ch).or_default().insert(sid);
+        each(sid, if ch.is_empty() { "direct" } else { ch }, &referrer);
     }
+    Ok(())
+}
+
+/// Registrable domain of a referrer, so `l.instagram.com` and `m.facebook.com` count for
+/// their website: `shop.example.co.uk` → `example.co.uk`, Android apps (`com.google.android.gm`)
+/// → `google.com`.
+pub fn source_site(referrer: &str) -> String {
+    let host = referrer.trim().to_ascii_lowercase();
+    let host = host.split(':').next().unwrap_or("").trim_matches('.');
+    if host.parse::<std::net::IpAddr>().is_ok() {
+        return host.to_string();
+    }
+    let p: Vec<&str> = host.split('.').collect();
+    if p.len() > 2 && matches!(p[0], "com" | "org" | "net") {
+        return format!("{}.{}", p[1], p[0]);
+    }
+    let two_part_tld = p.len() > 2
+        && p[p.len() - 1].len() == 2
+        && matches!(p[p.len() - 2], "co" | "com" | "org" | "net" | "ac" | "gov" | "edu");
+    let keep = if two_part_tld { 3 } else { 2 };
+    p[p.len().saturating_sub(keep)..].join(".")
+}
+
+/// Visitors per channel and website they came from. Nothing is listed by name here: any
+/// website that shows up in the data gets its own row under the channel it belongs to.
+pub fn source_metrics(conn: &rusqlite::Connection, website: i64, f: &Filters) -> rusqlite::Result<HashMap<(String, String), i64>> {
+    let mut sets: HashMap<(String, String), HashSet<i64>> = HashMap::new();
+    visit_channels(conn, website, f, |sid, channel, referrer| {
+        if !referrer.is_empty() {
+            sets.entry((channel.to_string(), source_site(referrer))).or_default().insert(sid);
+        }
+    })?;
+    Ok(sets.into_iter().map(|(k, v)| (k, v.len() as i64)).collect())
+}
+
+fn channel_metrics(conn: &rusqlite::Connection, website: i64, f: &Filters) -> rusqlite::Result<Vec<Value>> {
+    let mut sets: HashMap<&'static str, HashSet<i64>> = HashMap::new();
+    visit_channels(conn, website, f, |sid, channel, _| {
+        sets.entry(channel).or_default().insert(sid);
+    })?;
     let mut out: Vec<(&str, usize)> = sets.into_iter().map(|(k, v)| (k, v.len())).collect();
-    out.sort_by(|a, b| b.1.cmp(&a.1));
+    out.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
     Ok(out.into_iter().map(|(x, y)| json!({ "x": x, "y": y })).collect())
 }
 
@@ -466,4 +509,26 @@ pub async fn realtime(State(state): State<AppState>, user: AuthUser, Path(id): P
         })
         .await?;
     Ok(Json(out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::source_site;
+
+    #[test]
+    fn referrers_are_grouped_by_website() {
+        for (referrer, site) in [
+            ("l.instagram.com", "instagram.com"),
+            ("m.facebook.com", "facebook.com"),
+            ("facebook.com", "facebook.com"),
+            ("m.twitch.tv", "twitch.tv"),
+            ("com.google.android.googlequicksearchbox", "google.com"),
+            ("shop.example.co.uk", "example.co.uk"),
+            ("Some-New-Network.social", "some-new-network.social"),
+            ("192.168.0.10", "192.168.0.10"),
+            ("localhost:3000", "localhost"),
+        ] {
+            assert_eq!(source_site(referrer), site);
+        }
+    }
 }

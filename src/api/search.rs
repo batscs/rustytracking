@@ -384,19 +384,28 @@ pub(crate) fn report_summary(
     let b = totals(conn, wid, prev.0, eff_prev_end)?;
     let qa = query_map_range(conn, wid, cur.0, eff_cur_end)?;
     let qb = query_map_range(conn, wid, prev.0, eff_prev_end)?;
-    let mut top: Vec<(&String, &Agg)> = qa.iter().filter(|(_, x)| x.clicks > 0).collect();
-    top.sort_by(|x, y| y.1.clicks.cmp(&x.1.clicks).then(y.1.impressions.cmp(&x.1.impressions)));
-    let queries: Vec<Value> = top
-        .into_iter()
-        .take(10)
-        .map(|(q, x)| {
-            let p = qb.get(q);
-            json!({
-                "query": q, "clicks": x.clicks, "impressions": x.impressions, "position": round1(x.pos()),
-                "prevClicks": p.map(|p| p.clicks), "prevPosition": p.filter(|p| p.impressions > 0).map(|p| round1(p.pos())),
-            })
-        })
-        .collect();
+    // Young or small websites often have no term with a click yet: list the terms they were shown for.
+    let clicked = qa.values().any(|x| x.clicks > 0);
+    let mut top: Vec<(&String, &Agg)> = qa.iter().filter(|(_, x)| if clicked { x.clicks > 0 } else { x.impressions > 0 }).collect();
+    top.sort_by(|x, y| y.1.clicks.cmp(&x.1.clicks).then(y.1.impressions.cmp(&x.1.impressions)).then(x.0.cmp(y.0)));
+    let (site_name, domain): (String, Option<String>) =
+        conn.query_row("SELECT name, domain FROM website WHERE id = ?1", [wid], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    // The page Google showed most for a term.
+    let mut top_page = conn.prepare(
+        "SELECT page FROM gsc_query WHERE website_id = ?1 AND query = ?2 AND date BETWEEN ?3 AND ?4
+         GROUP BY page ORDER BY sum(clicks) DESC, sum(impressions) DESC, page LIMIT 1",
+    )?;
+    let mut queries: Vec<Value> = Vec::new();
+    for (q, x) in top.into_iter().take(10) {
+        let p = qb.get(q);
+        let page: Option<String> = top_page.query_row(params![wid, q, day(cur.0), day(eff_cur_end)], |r| r.get(0)).optional()?;
+        queries.push(json!({
+            "query": q, "clicks": x.clicks, "impressions": x.impressions, "position": round1(x.pos()),
+            "prevClicks": p.map(|p| p.clicks), "prevImpressions": p.map(|p| p.impressions),
+            "prevPosition": p.filter(|p| p.impressions > 0).map(|p| round1(p.pos())),
+            "page": page, "brand": is_brand_query(q, &site_name, domain.as_deref()),
+        }));
+    }
     let completed_actions: i64 = conn.query_row(
         "SELECT count(*) FROM gsc_action WHERE website_id = ?1 AND status = 'done' AND acted_date BETWEEN ?2 AND ?3",
         params![wid, day(cur.0), day(cur.1)],
