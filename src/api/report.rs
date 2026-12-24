@@ -6,12 +6,14 @@ use std::collections::HashMap;
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
+use axum::http::header::HOST;
 use chrono::{Days, NaiveDate, TimeZone};
 use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::analytics::{metrics_query, series, source_metrics, stats_query};
+use super::analytics::{metrics_query, series, source_metrics, source_site, stats_query};
 use super::auth::{AuthUser, iso};
 use super::filters::Filters;
 use super::goals::{compute, load_goals};
@@ -29,22 +31,62 @@ const LISTS: [(&str, i64); 7] =
 const MAX_DAYS: i64 = 5 * 366;
 /// Sections a report can contain besides the visitor numbers.
 const MODULES: [&str; 8] = ["sources", "pages", "devices", "countries", "goals", "events", "search", "uptime"];
-const MAX_LOGO_BYTES: usize = 1_400_000;
 
-#[derive(Default)]
 struct ReportConfig {
-    logo: String,
-    accent: String,
     /// `None`: never chosen, the dashboard uses its default sections.
     modules: Option<String>,
     exclude: String,
+    /// `de`, `en` or "" for the dashboard's language.
+    lang: String,
+    /// Show the installation's name and logo as the author.
+    branded: bool,
+    /// Drop symbols in front of the website's name that only serve sorting ("# Name").
+    clean_name: bool,
+    /// Colour the report after the website's favicon.
+    brand_colors: bool,
+}
+
+impl Default for ReportConfig {
+    fn default() -> Self {
+        ReportConfig {
+            modules: None,
+            exclude: String::new(),
+            lang: String::new(),
+            branded: true,
+            clean_name: true,
+            brand_colors: true,
+        }
+    }
+}
+
+/// Domain this installation runs on (`analytics.example.com` → `example.com`), unless the
+/// website belongs to it too. Clicks from there are the operator's own, not the client's.
+fn own_domain(headers: &HeaderMap, website_domain: Option<&str>) -> Option<String> {
+    let host = headers.get(HOST)?.to_str().ok()?;
+    let name = host.rsplit_once(':').map_or(host, |(h, port)| if port.bytes().all(|b| b.is_ascii_digit()) { h } else { host });
+    if !name.contains('.') || name.parse::<std::net::IpAddr>().is_ok() {
+        return None;
+    }
+    let own = source_site(name);
+    (website_domain.map(source_site).as_deref() != Some(own.as_str())).then_some(own)
+}
+
+fn website_domain(conn: &rusqlite::Connection, wid: i64) -> rusqlite::Result<Option<String>> {
+    conn.query_row("SELECT domain FROM website WHERE id = ?1", [wid], |r| r.get(0))
 }
 
 impl ReportConfig {
     fn load(conn: &rusqlite::Connection, wid: i64) -> rusqlite::Result<Self> {
         Ok(conn
-            .query_row("SELECT logo, accent, modules, exclude FROM report_config WHERE website_id = ?1", [wid], |r| {
-                Ok(ReportConfig { logo: r.get(0)?, accent: r.get(1)?, modules: r.get(2)?, exclude: r.get(3)? })
+            .query_row("SELECT modules, exclude, lang, branded, clean_name, brand_colors FROM report_config WHERE website_id = ?1", [wid], |r| {
+                Ok(ReportConfig {
+                    modules: r.get(0)?,
+                    exclude: r.get(1)?,
+                    lang: r.get(2)?,
+                    branded: r.get(3)?,
+                    clean_name: r.get(4)?,
+                    brand_colors: r.get(5)?,
+                })
             })
             .optional()?
             .unwrap_or_default())
@@ -56,32 +98,48 @@ impl ReportConfig {
 
     fn json(&self) -> Value {
         json!({
-            "logo": self.logo,
-            "accent": self.accent,
             "modules": self.modules.as_ref().map(|m| m.split(',').filter(|s| !s.is_empty()).collect::<Vec<_>>()),
             "exclude": self.excluded(),
+            "lang": self.lang,
+            "branded": self.branded,
+            "cleanName": self.clean_name,
+            "brandColors": self.brand_colors,
         })
     }
 }
 
-pub async fn get_config(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+pub async fn get_config(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
     let wid = website_for(&state, &user, &id)?.id;
-    let mut out = state.db.run(move |conn| Ok(ReportConfig::load(conn, wid)?.json())).await?;
+    let mut out = state
+        .db
+        .run(move |conn| {
+            let mut out = ReportConfig::load(conn, wid)?.json();
+            out["own"] = json!(own_domain(&headers, website_domain(conn, wid)?.as_deref()));
+            Ok(out)
+        })
+        .await?;
     if user.share.is_some() {
         // Which sources are left out is between the admin and the numbers.
         out["exclude"] = json!([]);
+        out["own"] = Value::Null;
     }
     Ok(Json(out))
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ConfigBody {
-    /// `data:image/png;base64,...`, or "" for none.
-    logo: String,
-    /// `#rrggbb`, or "" for the default.
-    accent: String,
     modules: Vec<String>,
     exclude: String,
+    lang: String,
+    branded: bool,
+    clean_name: bool,
+    brand_colors: bool,
 }
 
 pub async fn set_config(
@@ -91,12 +149,8 @@ pub async fn set_config(
     Json(body): Json<ConfigBody>,
 ) -> ApiResult<Json<Value>> {
     let wid = website_admin(&state, &user, &id)?.id;
-    if !body.logo.is_empty() && (!body.logo.starts_with("data:image/png;base64,") || body.logo.len() > MAX_LOGO_BYTES) {
-        return Err(AppError::bad_request("Invalid report logo"));
-    }
-    let hex_colour = |s: &str| s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit());
-    if !body.accent.is_empty() && !hex_colour(&body.accent) {
-        return Err(AppError::bad_request("Invalid colour"));
+    if !matches!(body.lang.as_str(), "" | "de" | "en") {
+        return Err(AppError::bad_request("Invalid language"));
     }
     let modules = MODULES.into_iter().filter(|m| body.modules.iter().any(|b| b == m)).collect::<Vec<_>>().join(",");
     let mut exclude: Vec<String> = parse_allowed_domains(Some(&body.exclude))
@@ -107,14 +161,23 @@ pub async fn set_config(
     exclude.sort();
     exclude.dedup();
     exclude.truncate(50);
-    let cfg = ReportConfig { logo: body.logo, accent: body.accent, modules: Some(modules), exclude: exclude.join(",") };
+    let cfg = ReportConfig {
+        modules: Some(modules),
+        exclude: exclude.join(","),
+        lang: body.lang,
+        branded: body.branded,
+        clean_name: body.clean_name,
+        brand_colors: body.brand_colors,
+    };
     let out = state
         .db
         .run(move |conn| {
             conn.execute(
-                "INSERT INTO report_config (website_id, logo, accent, modules, exclude) VALUES (?1, ?2, ?3, ?4, ?5)
-                 ON CONFLICT(website_id) DO UPDATE SET logo = ?2, accent = ?3, modules = ?4, exclude = ?5",
-                params![wid, cfg.logo, cfg.accent, cfg.modules, cfg.exclude],
+                "INSERT INTO report_config (website_id, modules, exclude, lang, branded, clean_name, brand_colors)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(website_id) DO UPDATE SET modules = ?2, exclude = ?3, lang = ?4, branded = ?5,
+                   clean_name = ?6, brand_colors = ?7",
+                params![wid, cfg.modules, cfg.exclude, cfg.lang, cfg.branded, cfg.clean_name, cfg.brand_colors],
             )?;
             Ok(cfg.json())
         })
@@ -243,7 +306,13 @@ fn clamp_reset(f: &mut Filters, reset_at: Option<i64>) {
     }
 }
 
-pub async fn report(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
+pub async fn report(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Query(q): Q,
+) -> ApiResult<Json<Value>> {
     let website = website_for(&state, &user, &id)?;
     // Parse raw requested ranges first so a recent `reset_at` does not turn a valid
     // comparison period into a 400 error.
@@ -273,7 +342,8 @@ pub async fn report(State(state): State<AppState>, user: AuthUser, Path(id): Pat
             let tz = parse_tz(&cur.tz);
             let date = |ms: i64| tz.timestamp_millis_opt(ms).single().map(|d| d.date_naive()).unwrap_or(NaiveDate::MIN);
 
-            let excluded = ReportConfig::load(conn, wid)?.excluded();
+            let mut excluded = ReportConfig::load(conn, wid)?.excluded();
+            excluded.extend(own_domain(&headers, website_domain(conn, wid)?.as_deref()));
             cur.exclude_sources = excluded.clone();
             prev.exclude_sources = excluded;
 
@@ -350,4 +420,25 @@ pub async fn report(State(state): State<AppState>, user: AuthUser, Path(id): Pat
         })
         .await?;
     Ok(Json(out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn own_domain_comes_from_the_host() {
+        let own = |host: &str, website: Option<&str>| {
+            let mut h = HeaderMap::new();
+            h.insert(HOST, host.parse().unwrap());
+            own_domain(&h, website)
+        };
+        assert_eq!(own("analytics.example.com", Some("www.client.de")).as_deref(), Some("example.com"));
+        assert_eq!(own("analytics.example.com:8443", None).as_deref(), Some("example.com"));
+        // The operator's own website keeps its visits.
+        assert_eq!(own("analytics.example.com", Some("www.example.com")), None);
+        assert_eq!(own("localhost:3000", None), None);
+        assert_eq!(own("192.168.0.4:3000", None), None);
+        assert_eq!(own("[::1]:3000", None), None);
+    }
 }

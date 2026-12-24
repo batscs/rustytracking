@@ -202,15 +202,15 @@ prevent.
   altering stored data. Hides vulnerability/CMS scanners (`/.env`, `/wp-*`, 404-only
   probes), headless/webdriver browsers and (in Strict mode) silent 1-page direct hits
   with no interaction or referrer — retroactively on existing data too.
-* **Reports**: a client-ready PDF per website, shown page by page as it will print: cover
-  with the client's logo and contents, visitors over time, origin (every source that
+* **Reports**: a client-ready PDF per website in German or English, shown page by page
+  as it will print: cover with contents, visitors over time, origin (every source that
   shows up in the data gets its own row), pages, devices, goals, countries, events,
   Google Search and availability. Pick the period and the sections; a comparison with
   the period before, last year or custom dates is optional. All sentences follow fixed
-  rules, and the accent color is calculated from the logo. Admins can leave out visits
-  from certain websites (e.g. their own). **Download PDF** opens the browser's print
-  dialog ("Save as PDF"). Off by default on public share links, and can be turned on per
-  website under Sharing.
+  rules, and the colors come from the website's favicon. Your own name and logo can be
+  hidden. Visits from the domain the dashboard runs on are left out, and admins can add
+  further websites. **Download PDF** opens the browser's print dialog ("Save as PDF").
+  Off by default on public share links, and can be turned on per website under Sharing.
 * **Incidents**: every outage found by uptime monitoring, plus entries made by hand
   (e.g. a maintenance window, also in the future), with a category and an internal note.
   Categories and their colors are editable (Settings → Incident categories); "expected"

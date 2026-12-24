@@ -6,7 +6,8 @@
  * Placeholders: `t('{n} visits', { n: 5 })`.
  *
  * The language is read once at startup; switching reloads the page, so every component
- * renders with the new language without needing a context.
+ * renders with the new language without needing a context. Printed reports can have their own
+ * language, see `withLang`.
  */
 
 export type Lang = 'en' | 'de';
@@ -46,6 +47,17 @@ document.documentElement.lang = lang;
 
 export function getLang(): Lang {
   return lang;
+}
+
+/** Renders with another language, e.g. a report for a client. `render` must be synchronous. */
+export function withLang<T>(other: Lang, render: () => T): T {
+  const own = lang;
+  lang = other;
+  try {
+    return render();
+  } finally {
+    lang = own;
+  }
 }
 
 /** BCP 47 locale for dates and numbers. */

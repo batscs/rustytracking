@@ -41,17 +41,18 @@ export default {
   'There are no visitors in the comparison period, so the report is shown without a comparison.':
     'Im Vergleichszeitraum gibt es keine Besucher, deshalb erscheint der Bericht ohne Vergleich.',
   'Grey figures: comparison period ({period}).': 'Graue Zahlen: Vergleichszeitraum ({period}).',
-  'Client logo': 'Logo des Kunden',
-  'No logo': 'Kein Logo',
-  'Accent colour': 'Akzentfarbe',
-  'Take from logo': 'Aus Logo übernehmen',
-  'Calculated from the logo when you upload it, and darkened until it is readable on white.':
-    'Wird beim Hochladen aus dem Logo berechnet und so weit abgedunkelt, bis sie auf Weiß lesbar ist.',
   'Leave out visitors from these websites': 'Besucher von diesen Websites weglassen',
-  'For example your own website, if it links to this one. One domain per line, subdomains included. Google figures are not affected.':
-    'Zum Beispiel deine eigene Website, wenn sie auf diese verlinkt. Eine Domain pro Zeile, Subdomains zählen mit. Die Google-Zahlen bleiben davon unberührt.',
-  'This image could not be used. Please pick a PNG, JPG, WebP or SVG that is not completely white.':
-    'Dieses Bild konnte nicht verwendet werden. Bitte nimm ein PNG, JPG, WebP oder SVG, das nicht komplett weiß ist.',
+  'One domain per line, subdomains included. Google figures are not affected.':
+    'Eine Domain pro Zeile, Subdomains zählen mit. Die Google-Zahlen bleiben davon unberührt.',
+  '{domain} is always left out because this dashboard runs there.': '{domain} wird immer weggelassen, weil dieses Dashboard dort läuft.',
+  "Use the client's brand colours (from the favicon)": 'Markenfarben des Kunden verwenden (aus dem Favicon)',
+  'Show my name and logo in the report': 'Meinen Namen und mein Logo im Bericht zeigen',
+  'Remove sorting signs such as # in front of the name': 'Sortierzeichen wie # vor dem Namen entfernen',
+  'PDF language': 'Sprache der PDF',
+  'Previous pages': 'Vorherige Seiten',
+  'Next pages': 'Nächste Seiten',
+  'Pages {a}–{b} of {n}': 'Seiten {a}–{b} von {n}',
+  'Page {a} of {n}': 'Seite {a} von {n}',
   'Origin of visitors': 'Herkunft der Besucher',
   'Goals reached': 'Erreichte Ziele',
   'Direct visits': 'Direkte Aufrufe',
@@ -61,26 +62,32 @@ export default {
   'Other websites': 'Andere Websites',
   'Emails': 'E-Mails',
   'Other sources': 'Weitere Quellen',
-  'Most visitors opened the address directly ({n}).': 'Die meisten Besucher haben die Adresse direkt aufgerufen ({n}).',
-  'Most visitors came via search engines ({n}).': 'Die meisten Besucher kamen über Suchmaschinen ({n}).',
-  'Most visitors came via social media ({n}).': 'Die meisten Besucher kamen über soziale Medien ({n}).',
-  'Most visitors came via video platforms ({n}).': 'Die meisten Besucher kamen über Videoplattformen ({n}).',
-  'Most visitors came via shopping platforms ({n}).': 'Die meisten Besucher kamen über Shopping-Plattformen ({n}).',
-  'Most visitors came via links on other websites ({n}).': 'Die meisten Besucher kamen über Links auf anderen Websites ({n}).',
-  'Most visitors came via emails ({n}).': 'Die meisten Besucher kamen über E-Mails ({n}).',
-  'Most visitors came via AI assistants ({n}).': 'Die meisten Besucher kamen über KI-Assistenten ({n}).',
+  'Most visitors opened the address directly ({n}).': 'Am häufigsten wurde die Adresse direkt aufgerufen ({n} Besucher).',
+  'Most visitors came via search engines ({n}).':
+    'Am häufigsten wurde die Website über Suchmaschinen gefunden ({n} Besucher).',
+  'Most visitors came via social media ({n}).':
+    'Am häufigsten wurde die Website über soziale Medien aufgerufen ({n} Besucher).',
+  'Most visitors came via video platforms ({n}).':
+    'Am häufigsten wurde die Website über Videoplattformen aufgerufen ({n} Besucher).',
+  'Most visitors came via shopping platforms ({n}).':
+    'Am häufigsten wurde die Website über Shopping-Plattformen aufgerufen ({n} Besucher).',
+  'Most visitors came via links on other websites ({n}).':
+    'Am häufigsten wurde die Website über Links auf anderen Websites aufgerufen ({n} Besucher).',
+  'Most visitors came via emails ({n}).': 'Am häufigsten wurde die Website über E-Mails aufgerufen ({n} Besucher).',
+  'Most visitors came via AI assistants ({n}).':
+    'Am häufigsten wurde die Website über KI-Assistenten aufgerufen ({n} Besucher).',
   'Home page': 'Startseite',
   '{n} visitors made {v} visits and viewed {p} pages.':
-    '{n} Besucher haben die Website {v}-mal besucht und dabei {p} Seiten aufgerufen.',
-  'Viewed most: {a} ({n} visitors) and {b} ({m}).': 'Am häufigsten angesehen: {a} ({n} Besucher) und {b} ({m}).',
-  'Visitors who reached a goal: {n} ({p}).': 'Besucher, die ein Ziel erreicht haben: {n} ({p}).',
+    'Die Website wurde von {n} Besuchern {v}-mal besucht, dabei wurden {p} Seiten aufgerufen.',
+  'Viewed most: {a} ({n} visitors) and {b} ({m}).': 'Am häufigsten angesehen wurden {a} ({n} Besucher) und {b} ({m}).',
+  'Visitors who reached a goal: {n} ({p}).': 'Ein Ziel wurde von {n} Besuchern erreicht ({p}).',
   '{n} of the {total} clicks in this list came from search terms with your name.':
-    '{n} der {total} Klicks in dieser Liste kamen über Suchbegriffe mit Ihrem Namen.',
+    '{n} der {total} Klicks in dieser Liste entfallen auf Suchbegriffe mit eigenem Namen.',
   '{n} of {total} search terms are at position 3 or better on average.':
     '{n} von {total} Suchbegriffen stehen im Schnitt auf Position 3 oder besser.',
   'Furthest behind: {list}.': 'Am weitesten hinten: {list}.',
   'Google names the search term for only {n} of {total} impressions. It withholds rare terms for privacy.':
-    'Google nennt den Suchbegriff nur bei {n} von {total} Einblendungen. Seltene Begriffe hält Google aus Datenschutzgründen zurück.',
+    'Nur bei {n} von {total} Einblendungen wird der Suchbegriff von Google genannt. Seltene Begriffe werden aus Datenschutzgründen zurückgehalten.',
   '{n} of {total} search terms are behind position 10 on average, so usually not on the first results page.':
     '{n} von {total} Suchbegriffen stehen im Schnitt hinter Position 10, also meist nicht auf der ersten Ergebnisseite.',
   '{query} leads to the page {page}.': '{query} führt zur Seite {page}.',
@@ -92,23 +99,24 @@ export default {
   'Strongest month: {d}, with {n} visitors.': 'Stärkster Monat: {d} mit {n} Besuchern.',
   'The date below each bar is the first day of the week.': 'Unter jedem Balken steht der erste Tag der Woche.',
   '{n} more': '{n} weitere',
-  'How do they find the website?': 'Wie finden sie die Website?',
+  'How do they find the website?': 'Wie wird die Website gefunden?',
   'Visitors who came via several sources are counted for each of them.':
-    'Besucher, die über mehrere Quellen kamen, zählen bei jeder davon.',
-  'What do they search for on Google?': 'Wonach suchen sie bei Google?',
+    'Besucher aus mehreren Quellen werden bei jeder davon gezählt.',
+  'What do they search for on Google?': 'Wonach wird bei Google gesucht?',
   'Shown in results': 'Einblendungen',
-  'Google reports with a delay; these figures run until {d}.': 'Google liefert Daten verzögert; diese Zahlen reichen bis {d}.',
+  'Google reports with a delay; these figures run until {d}.':
+    'Daten von Google werden verzögert geliefert; diese Zahlen reichen bis {d}.',
   'Most frequent search terms': 'Häufigste Suchbegriffe',
-  'Search terms the website was shown for': 'Suchbegriffe, bei denen die Website erschien',
-  'with your name': 'mit Ihrem Namen',
-  'without your name': 'ohne Ihren Namen',
+  'Search terms the website was shown for': 'Suchbegriffe, bei denen die Website angezeigt wurde',
+  'with your name': 'mit eigenem Namen',
+  'without your name': 'ohne eigenen Namen',
   'What the numbers show': 'Was die Zahlen zeigen',
-  'How many people visit the website?': 'Wie viele Menschen besuchen die Website?',
+  'How many people visit the website?': 'Wie oft wird die Website besucht?',
   'Page views': 'Seitenaufrufe',
   'Time per visit': 'Zeit pro Besuch',
   'Visitors are counted anonymously and without cookies. People who return later may therefore be counted more than once.':
-    'Besucher werden anonym und ohne Cookies gezählt. Wer später wiederkommt, kann deshalb mehrfach gezählt werden.',
-  'What do they look at?': 'Was sehen sie sich an?',
+    'Besucher werden anonym und ohne Cookies gezählt. Bei späteren Besuchen kann dieselbe Person deshalb erneut gezählt werden.',
+  'What do they look at?': 'Welche Seiten werden angesehen?',
   'Was the website available?': 'War die Website erreichbar?',
   'Computer': 'Computer',
   'Smartphone': 'Smartphone',

@@ -1,10 +1,16 @@
 /**
- * Prepares a client's logo for the report: crops the empty border and derives the accent
- * colour. Both follow fixed rules, so the same file always gives the same result.
+ * Look of a client's report, taken from the website's favicon: the accent colour, and the
+ * icon itself for the cover if it is sharp enough to print. Both follow fixed rules, so the
+ * same icon always gives the same result.
  */
 
-const MAX_SIDE = 900;
-const MAX_CHARS = 1_350_000;
+export type ReportBrand = { icon: string; accent: string };
+export const NO_BRAND: ReportBrand = { icon: '', accent: '' };
+
+/** Smaller icons still give a colour, but would look blurred on paper. */
+const MIN_PRINT_SIDE = 128;
+
+const MAX_SIDE = 600;
 
 /** Linear value of an sRGB channel (0–255). */
 const linear = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
@@ -22,8 +28,8 @@ function draw(source: CanvasImageSource, sx: number, sy: number, sw: number, sh:
 }
 
 /**
- * The most common hue of the logo, preferring shades that are readable on white, darkened
- * until text in it is readable too. Empty for logos without colour.
+ * The most common hue of the icon, preferring shades that are readable on white, darkened
+ * until text in it is readable too. Empty for icons without colour.
  */
 function accentOf(px: Uint8ClampedArray): string {
   type Pixel = { c: number[]; bin: number; weight: number };
@@ -54,7 +60,10 @@ function accentOf(px: Uint8ClampedArray): string {
   return `#${colour.map(v => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
 }
 
-export async function prepareLogo(file: Blob): Promise<{ logo: string; accent: string }> {
+export async function loadReportBrand(websiteId: string): Promise<ReportBrand> {
+  const response = await fetch(`/api/websites/${websiteId}/favicon`);
+  if (!response.ok) return NO_BRAND;
+  const file = await response.blob();
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -73,7 +82,7 @@ export async function prepareLogo(file: Blob): Promise<{ logo: string; accent: s
     g.drawImage(img, 0, 0, full.width, full.height);
     const px = g.getImageData(0, 0, full.width, full.height).data;
 
-    // Transparent or white margins would push the logo out of line with the text.
+    // Transparent or white margins would push the icon out of line with the text.
     let [x0, y0, x1, y1] = [full.width, full.height, -1, -1];
     for (let y = 0; y < full.height; y++) {
       for (let x = 0; x < full.width; x++) {
@@ -85,18 +94,13 @@ export async function prepareLogo(file: Blob): Promise<{ logo: string; accent: s
         y1 = Math.max(y1, y);
       }
     }
-    if (x1 < 0) throw new Error('This image is empty or completely white.');
+    if (x1 < 0) return NO_BRAND;
     const [cw, ch] = [x1 - x0 + 1, y1 - y0 + 1];
 
     const small = Math.min(1, 160 / Math.max(cw, ch));
     const accent = accentOf(draw(full, x0, y0, cw, ch, cw * small, ch * small).data);
-    let scale = 1;
-    let logo = '';
-    do {
-      logo = draw(full, x0, y0, cw, ch, cw * scale, ch * scale).canvas.toDataURL('image/png');
-      scale *= 0.8;
-    } while (logo.length > MAX_CHARS);
-    return { logo, accent };
+    const icon = vector || longest >= MIN_PRINT_SIDE ? draw(full, x0, y0, cw, ch, cw, ch).canvas.toDataURL('image/png') : '';
+    return { icon, accent };
   } finally {
     URL.revokeObjectURL(url);
   }

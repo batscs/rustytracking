@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 
 use crate::error::AppError;
 
-const SCHEMA_VERSION: i64 = 17;
+const SCHEMA_VERSION: i64 = 18;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS user (
@@ -459,6 +459,13 @@ CREATE TABLE IF NOT EXISTS report_config (
 );
 "#;
 
+/// v18: language, branding and name handling of the client report. The logo and accent of v17
+/// are no longer used: both come from the website's favicon.
+const SCHEMA_V18: &str = "ALTER TABLE report_config ADD COLUMN lang TEXT NOT NULL DEFAULT '';
+ALTER TABLE report_config ADD COLUMN branded INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE report_config ADD COLUMN clean_name INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE report_config ADD COLUMN brand_colors INTEGER NOT NULL DEFAULT 1;";
+
 /// Live collection already drops them; Umami stored them, so imported data has them.
 pub const CLEAR_SELF_REFERRERS: &str = r#"
 UPDATE website_event SET referrer_domain = NULL
@@ -526,6 +533,9 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     }
     if version < 17 {
         conn.execute_batch(SCHEMA_V17)?;
+    }
+    if version < 18 {
+        conn.execute_batch(SCHEMA_V18)?;
     }
     if version < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;

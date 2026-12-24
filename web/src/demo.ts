@@ -813,7 +813,7 @@ export function handleDemoApi(path: string, params?: Params): any {
   }
 
   if (path === '/websites/demo/report/config') {
-    return { logo: '', accent: '', modules: null, exclude: [] };
+    return { logo: '', accent: '', modules: null, exclude: [], lang: '', branded: true, cleanName: true, brandColors: true };
   }
 
   if (path === '/websites/demo/report') {

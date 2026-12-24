@@ -1,7 +1,8 @@
-import { CSSProperties, ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { CSSProperties, FunctionComponent, ReactNode, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { channelLabel, countryName, deviceLabel, formatNumber, formatShortTime } from '../format';
-import { getLang, locale, t } from '../i18n';
+import { Lang, getLang, locale, t, withLang } from '../i18n';
 import { fmtDuration } from '../pages/Monitoring';
+import type { ReportBrand } from '../reportBrand';
 
 // ---------------------------------------------------------------------------
 // Data
@@ -84,16 +85,29 @@ export function moduleHasData(d: ReportData, m: ReportModule): boolean {
   }
 }
 
-export type ReportConfig = { logo: string; accent: string; modules: ReportModule[] | null; exclude: string[] };
+export type ReportConfig = {
+  modules: ReportModule[] | null;
+  exclude: string[];
+  /** Empty: the language of the dashboard. */
+  lang: Lang | '';
+  branded: boolean;
+  cleanName: boolean;
+  /** Accent colour and cover icon from the website's favicon. */
+  brandColors: boolean;
+  /** Domain rustytracking runs on; its visits are always left out. */
+  own?: string | null;
+};
 
 type Props = {
   data: ReportData;
-  config: Pick<ReportConfig, 'logo' | 'accent'>;
+  look: ReportBrand;
   modules: ReportModule[];
   /** First and last day, YYYY-MM-DD. */
   period: [string, string];
   compare: [string, string] | null;
   creator: { name: string | null; logo: string | null } | null;
+  /** The client's name as printed. */
+  name: string;
 };
 
 // ---------------------------------------------------------------------------
@@ -270,6 +284,15 @@ const tint = (hex: string, k: number) =>
     .map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * k + 255 * (1 - k)).toString(16).padStart(2, '0'))
     .join('')}`;
 
+/** Language of the document, which may differ from the app around it. */
+const DocumentLang = createContext<Lang>('en');
+function localized<P extends object>(render: (props: P) => ReactNode): FunctionComponent<P> {
+  return props => {
+    const lang = useContext(DocumentLang);
+    return withLang(lang, () => render(props));
+  };
+}
+
 type Figure = { label: string; value: string; prev?: string | null; cur?: number; before?: number | null; relative?: boolean };
 
 function changeText(cur?: number, before?: number | null): string {
@@ -278,7 +301,7 @@ function changeText(cur?: number, before?: number | null): string {
   return ` (${c > 0 ? '+' : c < 0 ? '−' : '±'}${percent(Math.abs(c))})`;
 }
 
-function Figures({ items, compare }: { items: Figure[]; compare: boolean }) {
+const Figures = localized(function Figures({ items, compare }: { items: Figure[]; compare: boolean }) {
   return (
     <div className="rp-figures">
       {items.map(f => (
@@ -296,9 +319,9 @@ function Figures({ items, compare }: { items: Figure[]; compare: boolean }) {
       ))}
     </div>
   );
-}
+});
 
-function Bars({ rows, max, colour, compare }: { rows: { label: string; y: number; prev: number }[]; max?: number; colour?: string; compare: boolean }) {
+const Bars = localized(function Bars({ rows, max, colour, compare }: { rows: { label: string; y: number; prev: number }[]; max?: number; colour?: string; compare: boolean }) {
   const top = max ?? Math.max(1, ...rows.map(r => r.y));
   return (
     <table className="rp-bars">
@@ -318,9 +341,9 @@ function Bars({ rows, max, colour, compare }: { rows: { label: string; y: number
       </tbody>
     </table>
   );
-}
+});
 
-function VisitorChart({ buckets, accent }: { buckets: NonNullable<ReportData['buckets']>; accent: string }) {
+const VisitorChart = localized(function VisitorChart({ buckets, accent }: { buckets: NonNullable<ReportData['buckets']>; accent: string }) {
   const { unit, rows } = buckets;
   const [W, H, top, bottom] = [642, 230, 20, 20];
   const max = Math.max(1, ...rows.map(r => r.visitors));
@@ -379,11 +402,11 @@ function VisitorChart({ buckets, accent }: { buckets: NonNullable<ReportData['bu
       <p className="rp-caption">{caption}</p>
     </>
   );
-}
+});
 const periodLabelShort = (a: string, b: string) =>
   new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long' }).formatRange(noon(a), noon(b));
 
-function Facts({ title, items }: { title: string; items: string[] }) {
+const Facts = localized(function Facts({ title, items }: { title: string; items: string[] }) {
   if (!items.length) return null;
   return (
     <div className="rp-facts">
@@ -395,9 +418,9 @@ function Facts({ title, items }: { title: string; items: string[] }) {
       </ul>
     </div>
   );
-}
+});
 
-function Sources({ data, accent, compare }: { data: ReportData; accent: string; compare: boolean }) {
+const Sources = localized(function Sources({ data, accent, compare }: { data: ReportData; accent: string; compare: boolean }) {
   let channels = data.lists.channel.filter(c => c.y > 0);
   if (channels.length > 6) {
     const rest = channels.slice(5);
@@ -451,9 +474,9 @@ function Sources({ data, accent, compare }: { data: ReportData; accent: string; 
       {twice && <p className="rp-caption">{t('Visitors who came via several sources are counted for each of them.')}</p>}
     </>
   );
-}
+});
 
-function SearchSection({ search, accent, compare, name }: { search: NonNullable<ReportData['search']>; accent: string; compare: boolean; name: (p: string) => string }) {
+const SearchSection = localized(function SearchSection({ search, accent, compare, name }: { search: NonNullable<ReportData['search']>; accent: string; compare: boolean; name: (p: string) => string }) {
   const { current: c, previous: p, queries } = search;
   const clicked = queries.some(q => q.clicks > 0);
   const key = clicked ? 'clicks' : 'impressions';
@@ -520,7 +543,7 @@ function SearchSection({ search, accent, compare, name }: { search: NonNullable<
       )}
     </>
   );
-}
+});
 
 // ---------------------------------------------------------------------------
 // Document: blocks are measured and packed into A4 sheets
@@ -528,6 +551,9 @@ function SearchSection({ search, accent, compare, name }: { search: NonNullable<
 
 type Block = { key: string; toc: string[]; node: ReactNode };
 
+/** Reference length for measuring: 378 px are 100.01 mm. */
+const RULER = 378;
+const RULER_MM = (378 / 96) * 25.4;
 /** Height for content on a sheet: 297 mm minus margins, running head and footer. */
 const SHEET_MM = 248;
 const GAP_MM = 14;
@@ -656,8 +682,8 @@ export function packSheets(heights: number[], room: number, gap: number): number
   return sheets;
 }
 
-/** Equal optical size for wide and tall logos, at most 60 × 30 mm. */
-function LogoImage({ src }: { src: string }) {
+/** Equal optical size for wide and tall icons, at most 44 × 22 mm. */
+function CoverIcon({ src }: { src: string }) {
   const [size, setSize] = useState<CSSProperties>({ visibility: 'hidden' });
   return (
     <img
@@ -668,54 +694,173 @@ function LogoImage({ src }: { src: string }) {
       onLoad={e => {
         const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
         const ratio = w && h ? w / h : 1;
-        const height = Math.min(30, 60 / ratio, Math.sqrt(900 / ratio));
+        const height = Math.min(22, 44 / ratio, Math.sqrt(484 / ratio));
         setSize({ height: `${height}mm`, width: `${height * ratio}mm` });
       }}
     />
   );
 }
 
-export function ReportDocument(props: Props) {
-  const { data, config, period, compare, creator } = props;
-  const accent = config.accent || NEUTRAL;
+const TITLE_SORTING = /^(?:[#*!_~|•>\-–—]+\s*|[^\p{L}\p{N}\s]+\s+)+/u;
+/** "# Kronenhof" → "Kronenhof"; signs inside a name ("Gasthaus-Kronenhof") stay. */
+export const cleanName = (name: string) => name.replace(TITLE_SORTING, '') || name;
+
+export function ReportDocument({ lang, ...props }: Props & { lang: Lang }) {
+  return (
+    <DocumentLang.Provider value={lang}>
+      <Pages {...props} />
+    </DocumentLang.Provider>
+  );
+}
+
+/** Width and height of a sheet in CSS pixels, and the space between two. */
+const SHEET = { width: 793.7, height: 1122.5, gap: 20 };
+/** On very low screens the page scrolls rather than shrinking the sheets further. */
+const MIN_ZOOM = 0.4;
+
+/** The element that scrolls the page: the app's surface on wide screens, else the window. */
+function scroller(el: HTMLElement): HTMLElement {
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
+  }
+  return document.documentElement;
+}
+
+/** Lays sheets side by side on wide screens, as many whole ones as fit; below each other otherwise. */
+function Viewer({ count, ruler, children }: { count: number; ruler: () => number; children: ReactNode }) {
+  const strip = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState({ zoom: 1, visible: 0 });
+  const [first, setFirst] = useState(0);
+  const step = SHEET.width * fit.zoom + SHEET.gap;
+
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const wide = window.matchMedia('(min-width: 1000px)');
+    const measure = () => {
+      // Screen pixels per CSS pixel: the app itself is zoomed on large screens.
+      const scale = ruler();
+      if (!scale || window.matchMedia('print').matches) return;
+      let next = { zoom: Math.min(1, el.clientWidth / SHEET.width), visible: 0 };
+      if (wide.matches) {
+        const page = scroller(el);
+        const scrolled = page === document.documentElement ? window.scrollY : page.scrollTop * scale;
+        const top = (el.getBoundingClientRect().top + scrolled) / scale;
+        const zoom = Math.min(1, Math.max(MIN_ZOOM, (window.innerHeight / scale - top - 72) / SHEET.height));
+        const fits = Math.floor((el.clientWidth + SHEET.gap) / (SHEET.width * zoom + SHEET.gap));
+        next = { zoom, visible: Math.max(1, Math.min(fits, count)) };
+      }
+      setFit(old => (Math.abs(old.zoom - next.zoom) < 0.002 && old.visible === next.visible ? old : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    // The controls above can wrap onto another line and push the sheets down.
+    if (el.closest('.report-page')) observer.observe(el.closest('.report-page')!);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [count, ruler]);
+
+  const paged = fit.visible > 0 && count > fit.visible;
+  const last = count - fit.visible;
+  const turn = (direction: 1 | -1) => {
+    const to = Math.max(0, Math.min(last, first + direction * fit.visible));
+    if (to === first) return false;
+    strip.current?.scrollTo({ left: to * step, behavior: 'smooth' });
+    return true;
+  };
+  const turnRef = useRef(turn);
+  turnRef.current = turn;
+
+  useEffect(() => {
+    const el = strip.current;
+    if (!paged || !el) return;
+    let blocked = 0;
+    const onWheel = (e: WheelEvent) => {
+      const page = scroller(el);
+      // Sideways and zoom gestures work on their own; a page that scrolls itself keeps the wheel.
+      if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY) || page.scrollHeight > page.clientHeight + 4) return;
+      e.preventDefault();
+      if (e.timeStamp < blocked) return;
+      if (turnRef.current(e.deltaY > 0 ? 1 : -1)) blocked = e.timeStamp + 450;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (e.altKey || e.ctrlKey || e.metaKey || (target !== document.body && !root.current?.contains(target))) return;
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      e.preventDefault();
+      turnRef.current(e.key === 'ArrowRight' ? 1 : -1);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('keydown', onKey);
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [paged]);
+
+  return (
+    <div
+      ref={root}
+      className={fit.visible > 0 ? 'rp-viewer rp-book' : 'rp-viewer'}
+      style={{ '--rp-zoom': fit.zoom, '--rp-width': fit.visible > 0 ? `${Math.ceil(fit.visible * step - SHEET.gap)}px` : '100%' } as CSSProperties}
+    >
+      <div className="rp-strip" ref={strip} onScroll={e => setFirst(Math.round(e.currentTarget.scrollLeft / step))}>
+        {children}
+      </div>
+      {paged && (
+        <div className="rp-nav no-print">
+          <button type="button" className="button small" aria-label={t('Previous pages')} disabled={first <= 0} onClick={() => turn(-1)}>
+            ‹
+          </button>
+          <span>
+            {fit.visible > 1
+              ? t('Pages {a}–{b} of {n}', { a: first + 1, b: Math.min(count, first + fit.visible), n: count })
+              : t('Page {a} of {n}', { a: first + 1, n: count })}
+          </span>
+          <button type="button" className="button small" aria-label={t('Next pages')} disabled={first >= last} onClick={() => turn(1)}>
+            ›
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const Pages = localized(function Pages(props: Props) {
+  const { look, period, compare, creator } = props;
+  const accent = look.accent || NEUTRAL;
   const blocks = buildBlocks(props, accent);
   const measure = useRef<HTMLDivElement>(null);
-  const view = useRef<HTMLDivElement>(null);
+  const ruler = useCallback(() => (measure.current?.firstElementChild?.getBoundingClientRect().height ?? 0) / RULER, []);
   const [sheets, setSheets] = useState<number[][]>([]);
-  const [zoom, setZoom] = useState(1);
 
-  // Measured against a 100 mm ruler in the same box, so the app's zoom does not matter.
+  // Measured against a ruler in the same box, so the app's zoom does not matter.
   useLayoutEffect(() => {
     const box = measure.current;
     if (!box) return;
-    const [ruler, ...items] = Array.from(box.children).map(c => c.getBoundingClientRect().height);
-    if (!ruler) return;
-    const next = packSheets(items.map(h => (h / ruler) * 100), SHEET_MM, GAP_MM);
+    const [unit, ...items] = Array.from(box.children).map(c => c.getBoundingClientRect().height);
+    if (!unit) return;
+    const next = packSheets(items.map(h => (h / unit) * RULER_MM), SHEET_MM, GAP_MM);
     setSheets(old => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
   });
 
-  useLayoutEffect(() => {
-    const el = view.current;
-    if (!el) return;
-    const fit = () => setZoom(Math.min(1, el.clientWidth / 794));
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
   // Data can change a render before the sheets are repacked.
   const packed = sheets.flat().length === blocks.length ? sheets : blocks.map((_, i) => [i]);
-  const name = data.website.name;
+  const { name } = props;
   const label = periodLabel(...period);
   const longestWord = Math.max(...name.split(/\s+/).map(w => w.length), 13);
   const titleSize = Math.min(58, (58 * 13) / longestWord, name.length > 45 ? 42 : 58);
   const by = creator?.name ?? '';
 
   return (
-    <div className="rp" ref={view} style={{ '--rp-accent': accent, '--rp-zoom': zoom } as CSSProperties}>
+    <div className="rp" lang={getLang()} style={{ '--rp-accent': accent } as CSSProperties}>
       <div className="rp-measure" ref={measure} aria-hidden="true">
-        <div style={{ height: '100mm' }} />
+        <div style={{ height: RULER }} />
         {blocks.map(b => (
           <div className="rp-block" key={b.key}>
             {b.node}
@@ -723,8 +868,9 @@ export function ReportDocument(props: Props) {
         ))}
       </div>
 
+      <Viewer count={packed.length + 1} ruler={ruler}>
       <section className="rp-sheet rp-cover">
-        {config.logo && <LogoImage key={config.logo} src={config.logo} />}
+        {look.icon && <CoverIcon key={look.icon} src={look.icon} />}
         <div className="rp-title">
           <h1 style={{ fontSize: titleSize }}>{name}</h1>
         </div>
@@ -776,6 +922,7 @@ export function ReportDocument(props: Props) {
           </div>
         </section>
       ))}
+      </Viewer>
     </div>
   );
-}
+});

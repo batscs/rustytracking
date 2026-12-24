@@ -9,14 +9,15 @@ import {
   ReportData,
   ReportDocument,
   ReportModule,
+  cleanName,
   moduleHasData,
   periodLabel,
 } from '../components/ReportDocument';
 import { Empty, ErrorMessage, Loading, Modal } from '../components/ui';
 import { TIMEZONE } from '../dates';
 import { useDashboard } from '../hooks';
-import { t } from '../i18n';
-import { prepareLogo } from '../reportLogo';
+import { LANGS, Lang, getLang, t, withLang } from '../i18n';
+import { NO_BRAND, ReportBrand, loadReportBrand } from '../reportBrand';
 
 // ---------------------------------------------------------------------------
 // Periods
@@ -124,85 +125,48 @@ function RangeFields({ legend, range, onChange }: { legend: string; range: Range
 // ---------------------------------------------------------------------------
 
 function ReportSettings({ config, onSave, onClose }: { config: ReportConfig; onSave: (c: ReportConfig) => Promise<void>; onClose: () => void }) {
-  const [logo, setLogo] = useState(config.logo);
-  const [accent, setAccent] = useState(config.accent);
+  const [colors, setColors] = useState(config.brandColors);
   const [exclude, setExclude] = useState(config.exclude.join('\n'));
+  const [branded, setBranded] = useState(config.branded);
+  const [clean, setClean] = useState(config.cleanName);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const run = async (work: () => Promise<void>, message?: string) => {
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
     setBusy(true);
     setError('');
     try {
-      await work();
+      await onSave({ ...config, brandColors: colors, branded, cleanName: clean, exclude: exclude.split(/[\s,;]+/).filter(Boolean) });
+      onClose();
     } catch (err) {
-      setError(t(message ?? (err as Error).message));
-    } finally {
+      setError(t((err as Error).message));
       setBusy(false);
     }
-  };
-  const takeLogo = (file: Blob) =>
-    run(async () => {
-      const next = await prepareLogo(file);
-      setLogo(next.logo);
-      setAccent(next.accent);
-    }, 'This image could not be used. Please pick a PNG, JPG, WebP or SVG that is not completely white.');
-  const save = (e: FormEvent) => {
-    e.preventDefault();
-    run(async () => {
-      await onSave({ ...config, logo, accent, exclude: exclude.split(/[\s,;]+/).filter(Boolean) });
-      onClose();
-    });
   };
 
   return (
     <Modal onClose={onClose}>
       <h2>{t('Report settings')}</h2>
       <form className="form" onSubmit={save}>
-        <div className="form-field">
-          <span>{t('Client logo')}</span>
-          <div className="logo-picker">
-            <div className="logo-preview report-logo-preview">{logo ? <img src={logo} alt="" /> : <span className="small">{t('No logo')}</span>}</div>
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/svg+xml"
-              aria-label={t('Client logo')}
-              onChange={e => e.target.files?.[0] && takeLogo(e.target.files[0])}
-            />
-            {logo && (
-              <button
-                type="button"
-                className="button small"
-                onClick={() => {
-                  setLogo('');
-                  setAccent('');
-                }}
-              >
-                {t('Remove')}
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="form-field">
-          <span>{t('Accent colour')}</span>
-          <div className="report-accent">
-            <input type="color" aria-label={t('Accent colour')} value={accent || '#33373b'} onChange={e => setAccent(e.target.value)} />
-            <button
-              type="button"
-              className="button small"
-              disabled={busy}
-              onClick={() => (logo ? run(async () => takeLogo(await (await fetch(logo)).blob())) : setAccent(''))}
-            >
-              {t(logo ? 'Take from logo' : 'Default')}
-            </button>
-          </div>
-          <small className="muted">{t('Calculated from the logo when you upload it, and darkened until it is readable on white.')}</small>
-        </div>
+        <label className="inline-check">
+          <input type="checkbox" checked={colors} onChange={e => setColors(e.target.checked)} />
+          {t("Use the client's brand colours (from the favicon)")}
+        </label>
+        <label className="inline-check">
+          <input type="checkbox" checked={branded} onChange={e => setBranded(e.target.checked)} />
+          {t('Show my name and logo in the report')}
+        </label>
+        <label className="inline-check">
+          <input type="checkbox" checked={clean} onChange={e => setClean(e.target.checked)} />
+          {t('Remove sorting signs such as # in front of the name')}
+        </label>
         <label>
           {t('Leave out visitors from these websites')}
           <textarea rows={3} value={exclude} onChange={e => setExclude(e.target.value)} placeholder="example.com" />
           <small className="muted">
-            {t('For example your own website, if it links to this one. One domain per line, subdomains included. Google figures are not affected.')}
+            {t('One domain per line, subdomains included. Google figures are not affected.')}
+            {config.own && ` ${t('{domain} is always left out because this dashboard runs there.', { domain: config.own })}`}
           </small>
         </label>
         {error && <div className="error-message">{error}</div>}
@@ -277,33 +241,50 @@ function ReportPage({ websiteId }: { websiteId: string }) {
 
   const brand = useBranding();
   const creator =
-    !brand || (shareId && brand.hideOnShared) ? null : { name: brand.name || (brand.logo ? null : 'rustytracking'), logo: brand.logo };
+    !brand || !config?.branded || (shareId && brand.hideOnShared) ? null : { name: brand.name || (brand.logo ? null : 'rustytracking'), logo: brand.logo };
 
-  const save = async (next: ReportConfig) => {
-    const saved = await post<ReportConfig>(`/websites/${websiteId}/report/config`, {
-      logo: next.logo,
-      accent: next.accent,
+  const send = (next: ReportConfig) =>
+    post<ReportConfig>(`/websites/${websiteId}/report/config`, {
+      ...next,
       modules: next.modules ?? DEFAULT_MODULES,
       exclude: next.exclude.join(','),
     });
-    setChanged(saved);
+  const save = async (next: ReportConfig) => {
+    const saved = await send(next);
+    setChanged({ ...saved, own: next.own });
     if (saved.exclude.join() !== config?.exclude.join()) reload();
   };
-  const toggle = (m: ReportModule) => {
+  /** Applies a choice at once. */
+  const choose = (change: Partial<ReportConfig>) => {
     if (!config) return;
-    const next = { ...config, modules: REPORT_MODULES.filter(x => (x === m ? !modules.includes(m) : modules.includes(x))) };
+    const next = { ...config, ...change };
     setChanged(next);
     setSaveError(null);
     // Others can choose for their own print; only admins change the website's default.
     if (admin) {
-      post(`/websites/${websiteId}/report/config`, { ...next, exclude: next.exclude.join(',') }).catch(setSaveError);
+      send(next).catch(setSaveError);
     }
   };
+  const toggle = (m: ReportModule) =>
+    choose({ modules: REPORT_MODULES.filter(x => (x === m ? !modules.includes(m) : modules.includes(x))) });
 
-  const ready = data && config && brand && range && valid && !error;
+  const [favicon, setFavicon] = useState<ReportBrand | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadReportBrand(websiteId)
+      .catch(() => NO_BRAND)
+      .then(b => live && setFavicon(b));
+    return () => {
+      live = false;
+    };
+  }, [websiteId]);
+
+  const ready = data && config && brand && favicon && range && valid && !error;
   // A website that was not measured yet back then has nothing to compare with.
   const comparable = !!data && data.compareStats.visitors > 0;
-  const fileName = ready ? `${t('Website report')} ${data.website.name} ${periodLabel(...range)}` : '';
+  const lang: Lang = config?.lang || getLang();
+  const name = data && config?.cleanName ? cleanName(data.website.name) : (data?.website.name ?? '');
+  const fileName = ready ? withLang(lang, () => `${t('Website report')} ${name} ${periodLabel(...range)}`) : '';
 
   // The browser suggests the page title as the name of the PDF.
   useEffect(() => {
@@ -365,6 +346,16 @@ function ReportPage({ websiteId }: { websiteId: string }) {
         {mode === 'custom' && compare && (
           <RangeFields legend={t('From – to')} range={compare} onChange={r => update({ compare: 'custom', cfrom: r[0], cto: r[1] })} />
         )}
+        <label className="report-lang">
+          {t('PDF language')}
+          <select value={lang} disabled={!config} onChange={e => choose({ lang: e.target.value as Lang })}>
+            {LANGS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="report-actions">
           {admin && (
             <button className="button" onClick={() => setSettings(true)} disabled={!config}>
@@ -403,7 +394,16 @@ function ReportPage({ websiteId }: { websiteId: string }) {
       )}
       {ready && (
         <div className={loading ? 'report-loading' : undefined}>
-          <ReportDocument data={data} config={config} modules={modules} period={range} compare={comparable ? compare : null} creator={creator} />
+          <ReportDocument
+            data={data}
+            look={config.brandColors ? favicon : NO_BRAND}
+            modules={modules}
+            period={range}
+            compare={comparable ? compare : null}
+            creator={creator}
+            name={name}
+            lang={lang}
+          />
         </div>
       )}
       {settings && config && <ReportSettings config={config} onSave={save} onClose={() => setSettings(false)} />}

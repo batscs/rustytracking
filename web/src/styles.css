@@ -5686,8 +5686,16 @@ button.incident-summary-row:hover {
   flex-wrap: nowrap;
 }
 
+.report-page {
+  padding-bottom: 12px;
+}
+
 .report-controls select {
   min-width: 220px;
+}
+
+.report-controls .report-lang select {
+  min-width: 130px;
 }
 
 .report-sections {
@@ -5718,23 +5726,6 @@ button.incident-summary-row:hover {
   cursor: default;
 }
 
-.report-logo-preview {
-  background: #fff;
-  color: #666;
-}
-
-.report-accent {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.report-accent input {
-  width: 48px;
-  height: 32px;
-  padding: 2px;
-}
-
 .report-settings-actions {
   display: flex;
   justify-content: flex-end;
@@ -5752,10 +5743,6 @@ button.incident-summary-row:hover {
   --rp-ink: #1d1d1d;
   --rp-grey: #666;
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 20px;
   overflow: hidden;
   color-scheme: light;
   transition: opacity 0.15s;
@@ -5784,6 +5771,52 @@ button.incident-summary-row:hover {
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16), 0 8px 28px rgba(0, 0, 0, 0.12);
   zoom: var(--rp-zoom);
+}
+
+.rp-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+
+/* Wide screens: whole sheets side by side, turned like the pages of a book. */
+.rp-book .rp-strip {
+  flex-direction: row;
+  width: var(--rp-width);
+  max-width: 100%;
+  margin: 0 auto;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.rp-book .rp-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.rp-book .rp-sheet {
+  scroll-snap-align: start;
+  outline: 1px solid rgba(0, 0, 0, 0.12);
+  outline-offset: -1px;
+  box-shadow: none;
+}
+
+.rp-nav {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  padding-top: 10px;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rp-nav .button {
+  min-width: 36px;
+  justify-content: center;
 }
 
 .rp-measure {
@@ -6263,9 +6296,16 @@ button.incident-summary-row:hover {
     max-width: none !important;
   }
 
-  .rp {
+  .rp,
+  .rp-viewer .rp-strip {
     display: block;
+    width: auto;
+    max-width: none;
     overflow: visible;
+  }
+
+  .rp-viewer .rp-sheet {
+    outline: 0;
   }
 
   .rp-measure {
